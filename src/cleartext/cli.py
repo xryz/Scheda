@@ -144,7 +144,7 @@ def _compile_command(
                     "path": str(path),
                     "output_kind": output_kind,
                     "stdout": True,
-                    "warnings": [],
+                    "warnings": _warnings_payload(summary),
                     "output": ir_json,
                     "metadata": metadata,
                     "summary": _validation_summary_payload(summary),
@@ -164,7 +164,7 @@ def _compile_command(
                 "path": str(path),
                 "output_kind": output_kind,
                 "stdout": False,
-                "warnings": [],
+                "warnings": _warnings_payload(summary),
                 "output_path": str(output_path),
                 "metadata": metadata,
                 "summary": _validation_summary_payload(summary),
@@ -184,7 +184,7 @@ def _compile_command(
                 "path": str(path),
                 "output_kind": "python",
                 "stdout": True,
-                "warnings": [],
+                "warnings": _warnings_payload(summary),
                 "output": python,
                 "metadata": metadata,
                 "summary": _validation_summary_payload(summary),
@@ -204,7 +204,7 @@ def _compile_command(
             "path": str(path),
             "output_kind": "python",
             "stdout": False,
-            "warnings": [],
+            "warnings": _warnings_payload(summary),
             "output_path": str(output_path),
             "metadata": metadata,
             "summary": _validation_summary_payload(summary),
@@ -244,27 +244,8 @@ def _validate_command(path: Path, as_json: bool) -> int:
             "compat": COMPAT_VALIDATE,
             "ok": True,
             "path": str(path),
-            "warnings": [],
-            "summary": {
-                "libraries": summary.libraries,
-                "resolved_libraries": [
-                    {
-                        "selector": item.selector,
-                        "resolved_name": item.resolved_name,
-                        "namespace": item.namespace,
-                        "version": item.version,
-                    }
-                    for item in summary.resolved_libraries
-                ],
-                "source_sha256": summary.source_sha256,
-                "source_byte_count": summary.source_byte_count,
-                "source_line_count": summary.source_line_count,
-                "statement_count": summary.statement_count,
-                "function_count": summary.function_count,
-                "expression_count": summary.expression_count,
-                "ast_fingerprint": summary.ast_fingerprint,
-                "ir_fingerprint": summary.ir_fingerprint,
-            },
+            "warnings": _warnings_payload(summary),
+            "summary": _validation_summary_payload(summary),
         }
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -438,7 +419,27 @@ def _validation_summary_payload(summary) -> dict:
         "expression_count": summary.expression_count,
         "ast_fingerprint": summary.ast_fingerprint,
         "ir_fingerprint": summary.ir_fingerprint,
+        "warning_count": len(summary.warnings),
     }
+
+
+def _warnings_payload(summary) -> list[dict]:
+    if summary is None:
+        return []
+    return [
+        {
+            "code": warning.code,
+            "title": warning.title,
+            "message": warning.message,
+            "selector": warning.selector,
+            "span": {
+                "line": warning.span.line,
+                "column": warning.span.column,
+                "length": warning.span.length,
+            },
+        }
+        for warning in summary.warnings
+    ]
 
 
 if __name__ == "__main__":

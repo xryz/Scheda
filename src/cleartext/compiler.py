@@ -5,7 +5,9 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from cleartext import ast_nodes as nodes
 from cleartext import ir
+from cleartext.errors import SourceSpan
 from cleartext.ir import IRExpression, IRProgram, IRStatement
 from cleartext.libraries import get_library, resolve_library
 from cleartext.parser import parse_source
@@ -21,6 +23,15 @@ class ResolvedLibrarySummary:
 
 
 @dataclass(frozen=True)
+class ValidationWarning:
+    code: str
+    title: str
+    message: str
+    span: SourceSpan
+    selector: str
+
+
+@dataclass(frozen=True)
 class ValidationSummary:
     libraries: list[str]
     resolved_libraries: list[ResolvedLibrarySummary]
@@ -32,6 +43,7 @@ class ValidationSummary:
     expression_count: int
     ast_fingerprint: str
     ir_fingerprint: str
+    warnings: list[ValidationWarning]
 
 
 def compile_source(source: str) -> str:
@@ -76,6 +88,7 @@ def validate_source_with_summary(source: str) -> ValidationSummary:
     statement_count, function_count, expression_count = _count_ir_nodes(ir_program)
     ast_fingerprint = _fingerprint_jsonable(asdict(program))
     ir_fingerprint = _fingerprint_jsonable(ir.serialize_program(ir_program))
+    warnings = _collect_warnings(program, ir_program)
     source_sha256 = hashlib.sha256(source.encode("utf-8")).hexdigest()
     source_byte_count = len(source.encode("utf-8"))
     source_line_count = (
@@ -92,6 +105,7 @@ def validate_source_with_summary(source: str) -> ValidationSummary:
         expression_count=expression_count,
         ast_fingerprint=ast_fingerprint,
         ir_fingerprint=ir_fingerprint,
+        warnings=warnings,
     )
 
 
@@ -338,3 +352,88 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
 def _fingerprint_jsonable(payload: object) -> str:
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _collect_warnings(program: nodes.Program, ir_program: IRProgram) -> list[ValidationWarning]:
+    used_library_ids, uses_show = _collect_library_usage(ir_program)
+    warnings: list[ValidationWarning] = []
+    for using in program.usings:
+        selector = using.name if using.version is None else f"{using.name}@{using.version}"
+        library = resolve_library(using.name, using.version)
+        if library is None:
+            continue
+        if library.name == "core":
+            continue
+        library_id = f"{library.namespace}@{library.version}"
+        used = library_id in used_library_ids or (library.name == "io" and uses_show)
+        if used:
+            continue
+        warnings.append(
+            ValidationWarning(
+                code="CTW1001",
+                title="Unused library",
+                message=(
+                    f"The library `{selector}` is declared but no statement uses its contract."
+                ),
+                span=using.span,
+                selector=selector,
+            )
+        )
+    return warnings
+
+
+def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
+    library_ids: set[str] = set()
+    uses_show = False
+
+    def visit_statement(statement: IRStatement) -> None:
+        nonlocal uses_show
+        if isinstance(statement, ir.IRAssign):
+            visit_expression(statement.expression)
+            return
+        if isinstance(statement, ir.IRShow):
+            uses_show = True
+            visit_expression(statement.expression)
+            return
+        if isinstance(statement, ir.IRReturn):
+            visit_expression(statement.expression)
+            return
+        if isinstance(statement, ir.IRFunction):
+            for child in statement.body:
+                visit_statement(child)
+            return
+        if isinstance(statement, ir.IRIf):
+            visit_expression(statement.condition)
+            for child in statement.then_body:
+                visit_statement(child)
+            for child in statement.otherwise_body:
+                visit_statement(child)
+            return
+        if isinstance(statement, ir.IRRepeat):
+            visit_expression(statement.collection)
+            for child in statement.body:
+                visit_statement(child)
+            return
+        raise AssertionError(f"Unhandled IR statement: {statement!r}")
+
+    def visit_expression(expression: IRExpression) -> None:
+        if isinstance(expression, ir.IRCall):
+            if ":" in expression.target_id and not expression.target_id.startswith("local:"):
+                library_ids.add(expression.target_id.split(":", 1)[0])
+            for argument in expression.arguments:
+                visit_expression(argument)
+            return
+        if isinstance(expression, ir.IRBinary):
+            visit_expression(expression.left)
+            visit_expression(expression.right)
+            return
+        if isinstance(
+            expression,
+            (ir.IRString, ir.IRInteger, ir.IRFloat, ir.IRBoolean, ir.IRReference),
+        ):
+            return
+        raise AssertionError(f"Unhandled IR expression: {expression!r}")
+
+    for statement in program.statements:
+        visit_statement(statement)
+    return library_ids, uses_show
