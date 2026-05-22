@@ -374,6 +374,8 @@ def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "compile"
     assert payload["compat"] == "compile_json_v1"
+    assert payload["ok"] is False
+    assert payload["path"] == str(broken)
     assert payload["warnings"] == []
     assert payload["error"]["code"] == "CT1002"
     assert "possible_fixes" in payload["error"]
@@ -693,6 +695,8 @@ def test_cli_compile_json_errors_strict_warnings_fails_with_stderr_json(
     assert payload["schema_version"] == "1"
     assert payload["command"] == "compile"
     assert payload["compat"] == "compile_json_v1"
+    assert payload["ok"] is False
+    assert payload["path"] == str(source_path)
     assert payload["error"]["code"] == "CTW0001"
     assert payload["warnings"]
     assert payload["warnings"][0]["code"] == "CTW1002"
@@ -1016,6 +1020,8 @@ def test_cli_validate_json_errors_strict_warnings_fails_with_stderr_json(
     assert payload["schema_version"] == "1"
     assert payload["command"] == "validate"
     assert payload["compat"] == "validate_json_v1"
+    assert payload["ok"] is False
+    assert payload["path"] == str(source_path)
     assert payload["error"]["code"] == "CTW0001"
     assert payload["warnings"]
     assert payload["warnings"][0]["code"] == "CTW1002"
@@ -1173,6 +1179,8 @@ def test_cli_compile_emit_ir_json_errors_strict_warnings_fails_with_stderr_json(
     assert payload["schema_version"] == "1"
     assert payload["command"] == "compile"
     assert payload["compat"] == "compile_json_v1"
+    assert payload["ok"] is False
+    assert payload["path"] == str(source_path)
     assert payload["error"]["code"] == "CTW0001"
     assert payload["warnings"]
     assert payload["warnings"][0]["code"] == "CTW1002"
