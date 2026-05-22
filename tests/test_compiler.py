@@ -701,6 +701,49 @@ def test_cli_compile_json_errors_strict_warnings_fails_with_stderr_json(
     assert not (tmp_path / "warn.py").exists()
 
 
+def test_cli_compile_json_errors_strict_warnings_success_writes_output(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "clean.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--json-errors", "--strict-warnings"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.err == ""
+    assert (tmp_path / "clean.py").exists()
+
+
+def test_cli_compile_stdout_json_errors_strict_warnings_success_prints_output(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "clean.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "compile",
+            str(source_path),
+            "--stdout",
+            "--json-errors",
+            "--strict-warnings",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.err == ""
+    assert "name = 'Kris'" in captured.out
+    assert not (tmp_path / "clean.py").exists()
+
+
 def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
     source_path = tmp_path / "valid.ct"
     source_path.write_text(
@@ -977,6 +1020,97 @@ def test_cli_validate_json_errors_strict_warnings_fails_with_stderr_json(
     assert payload["warnings"]
     assert payload["warnings"][0]["code"] == "CTW1002"
     assert payload["summary"]["warning_count"] >= 1
+
+
+def test_cli_validate_json_errors_strict_warnings_success_is_silent(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "clean.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path), "--json-errors", "--strict-warnings"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_cli_compile_json_errors_strict_warning_order_is_deterministic(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn_order.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using database.\n\n"
+        "To helper:\n"
+        "  expect value as number.\n"
+        "  return 1.\n\n"
+        'Set name to "Kris".\n'
+        'Show "done".\n',
+        encoding="utf-8",
+    )
+
+    first_exit = main(
+        ["compile", str(source_path), "--json-errors", "--strict-warnings"]
+    )
+    first_payload = json.loads(capsys.readouterr().err)
+    second_exit = main(
+        ["compile", str(source_path), "--json-errors", "--strict-warnings"]
+    )
+    second_payload = json.loads(capsys.readouterr().err)
+
+    assert first_exit == 2
+    assert second_exit == 2
+    first_codes = [warning["code"] for warning in first_payload["warnings"]]
+    second_codes = [warning["code"] for warning in second_payload["warnings"]]
+    assert first_codes == ["CTW1001", "CTW1003", "CTW1004", "CTW1002"]
+    assert second_codes == first_codes
+    first_lines = [warning["span"]["line"] for warning in first_payload["warnings"]]
+    second_lines = [warning["span"]["line"] for warning in second_payload["warnings"]]
+    assert first_lines == [3, 5, 6, 9]
+    assert second_lines == first_lines
+
+
+def test_cli_validate_json_errors_strict_warning_order_is_deterministic(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn_order.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using database.\n\n"
+        "To helper:\n"
+        "  expect value as number.\n"
+        "  return 1.\n\n"
+        'Set name to "Kris".\n'
+        'Show "done".\n',
+        encoding="utf-8",
+    )
+
+    first_exit = main(
+        ["validate", str(source_path), "--json-errors", "--strict-warnings"]
+    )
+    first_payload = json.loads(capsys.readouterr().err)
+    second_exit = main(
+        ["validate", str(source_path), "--json-errors", "--strict-warnings"]
+    )
+    second_payload = json.loads(capsys.readouterr().err)
+
+    assert first_exit == 2
+    assert second_exit == 2
+    first_codes = [warning["code"] for warning in first_payload["warnings"]]
+    second_codes = [warning["code"] for warning in second_payload["warnings"]]
+    assert first_codes == ["CTW1001", "CTW1003", "CTW1004", "CTW1002"]
+    assert second_codes == first_codes
+    first_lines = [warning["span"]["line"] for warning in first_payload["warnings"]]
+    second_lines = [warning["span"]["line"] for warning in second_payload["warnings"]]
+    assert first_lines == [3, 5, 6, 9]
+    assert second_lines == first_lines
 
 
 def test_cli_compile_emit_ir_strict_warnings_plain_fails_and_skips_ir_file(
