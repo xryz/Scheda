@@ -1050,6 +1050,72 @@ def test_cli_validate_strict_warnings_plain_fails(tmp_path: Path, capsys) -> Non
     assert "Warnings treated as errors" in stderr_output
 
 
+def test_cli_compile_strict_warnings_plain_lists_deterministic_multi_warning_order(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn_many.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using database.\n\n"
+        "To helper:\n"
+        "  expect value as number.\n"
+        "  return 1.\n\n"
+        'Set name to "Kris".\n'
+        'Show "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--strict-warnings"])
+
+    stderr_output = capsys.readouterr().err
+    assert exit_code == 2
+    assert "Total warnings: 4" in stderr_output
+    warning_lines = [
+        line.strip()
+        for line in stderr_output.splitlines()
+        if line.startswith("CTW")
+    ]
+    assert warning_lines[0].startswith("CTW1001")
+    assert warning_lines[1].startswith("CTW1003")
+    assert warning_lines[2].startswith("CTW1004")
+    assert warning_lines[3].startswith("CTW1002")
+    assert "Warnings treated as errors" in stderr_output
+
+
+def test_cli_validate_strict_warnings_plain_lists_deterministic_multi_warning_order(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn_many.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using database.\n\n"
+        "To helper:\n"
+        "  expect value as number.\n"
+        "  return 1.\n\n"
+        'Set name to "Kris".\n'
+        'Show "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path), "--strict-warnings"])
+
+    stderr_output = capsys.readouterr().err
+    assert exit_code == 2
+    assert "Total warnings: 4" in stderr_output
+    warning_lines = [
+        line.strip()
+        for line in stderr_output.splitlines()
+        if line.startswith("CTW")
+    ]
+    assert warning_lines[0].startswith("CTW1001")
+    assert warning_lines[1].startswith("CTW1003")
+    assert warning_lines[2].startswith("CTW1004")
+    assert warning_lines[3].startswith("CTW1002")
+    assert "Warnings treated as errors" in stderr_output
+
+
 def test_cli_validate_json_strict_warnings_fails(tmp_path: Path, capsys) -> None:
     source_path = tmp_path / "warn.ct"
     source_path.write_text(
