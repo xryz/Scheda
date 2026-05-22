@@ -113,6 +113,7 @@ def _compile_command(
                 "compat": COMPAT_COMPILE,
                 "ok": False,
                 "path": str(path),
+                "warnings": [],
                 "error": _error_payload(error, source),
             }
             print(json.dumps(payload, indent=2, sort_keys=True))
@@ -122,6 +123,7 @@ def _compile_command(
                 "schema_version": JSON_SCHEMA_VERSION,
                 "command": "compile",
                 "compat": COMPAT_COMPILE,
+                "warnings": [],
                 "error": _error_payload(error, source),
             }
             print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
@@ -142,6 +144,7 @@ def _compile_command(
                     "path": str(path),
                     "output_kind": output_kind,
                     "stdout": True,
+                    "warnings": [],
                     "output": ir_json,
                     "metadata": metadata,
                     "summary": _validation_summary_payload(summary),
@@ -161,6 +164,7 @@ def _compile_command(
                 "path": str(path),
                 "output_kind": output_kind,
                 "stdout": False,
+                "warnings": [],
                 "output_path": str(output_path),
                 "metadata": metadata,
                 "summary": _validation_summary_payload(summary),
@@ -180,6 +184,7 @@ def _compile_command(
                 "path": str(path),
                 "output_kind": "python",
                 "stdout": True,
+                "warnings": [],
                 "output": python,
                 "metadata": metadata,
                 "summary": _validation_summary_payload(summary),
@@ -199,6 +204,7 @@ def _compile_command(
             "path": str(path),
             "output_kind": "python",
             "stdout": False,
+            "warnings": [],
             "output_path": str(output_path),
             "metadata": metadata,
             "summary": _validation_summary_payload(summary),
@@ -224,6 +230,7 @@ def _validate_command(path: Path, as_json: bool) -> int:
                 "compat": COMPAT_VALIDATE,
                 "ok": False,
                 "path": str(path),
+                "warnings": [],
                 "error": _error_payload(error, source),
             }
             print(json.dumps(payload, indent=2, sort_keys=True))
@@ -237,6 +244,7 @@ def _validate_command(path: Path, as_json: bool) -> int:
             "compat": COMPAT_VALIDATE,
             "ok": True,
             "path": str(path),
+            "warnings": [],
             "summary": {
                 "libraries": summary.libraries,
                 "resolved_libraries": [
@@ -312,6 +320,7 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
             "schema_version": JSON_SCHEMA_VERSION,
             "command": "libraries",
             "compat": COMPAT_LIBRARIES,
+            "warnings": [],
             "summary": {
                 "library_count": len(library_entries),
                 "function_count": function_count,

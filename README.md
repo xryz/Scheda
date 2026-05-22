@@ -52,7 +52,7 @@ cleartext validate examples/hello.ct --json
 
 Without `--stdout`, the compiler writes a `.py` file next to the source file.
 With `--json-errors`, compiler errors are emitted as machine-readable JSON on stderr.
-With `--json`, compile emits machine-readable success/error payloads on stdout, including deterministic output metadata (`sha256`, byte count, line count) and validation summary fields (resolved libraries, source metadata, structural counts, fingerprints) on success. JSON envelopes include `schema_version`, `command`, and `compat` (endpoint contract tag).
+With `--json`, compile emits machine-readable success/error payloads on stdout, including deterministic output metadata (`sha256`, byte count, line count) and validation summary fields (resolved libraries, source metadata, structural counts, fingerprints) on success. JSON envelopes include `schema_version`, `command`, `compat` (endpoint contract tag), and `warnings` (currently empty).
 `libraries --json` includes a deterministic summary (`library_count`, `function_count`, `required_option_count`, `schema_error_count`, `registry_fingerprint`).
 Compile and validate JSON error payloads include `source_excerpt` with `line_text` and `caret`.
 With `--emit-ir`, typed IR JSON is emitted instead of Python (`.ir.json` file unless `--stdout` is used).

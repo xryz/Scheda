@@ -318,6 +318,7 @@ def test_cli_libraries_json_output(capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "libraries"
     assert payload["compat"] == "libraries_json_v1"
+    assert payload["warnings"] == []
     assert payload["summary"]["library_count"] >= 4
     assert payload["summary"]["function_count"] >= 1
     assert payload["summary"]["required_option_count"] >= 1
@@ -346,6 +347,7 @@ def test_cli_libraries_json_error_output(monkeypatch, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "libraries"
     assert payload["compat"] == "libraries_json_v1"
+    assert payload["warnings"] == []
     assert payload["summary"]["schema_error_count"] == 1
     assert len(payload["summary"]["registry_fingerprint"]) == 64
     assert payload["schema_load_errors"][0]["library_name"] == "broken"
@@ -372,6 +374,7 @@ def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "compile"
     assert payload["compat"] == "compile_json_v1"
+    assert payload["warnings"] == []
     assert payload["error"]["code"] == "CT1002"
     assert "possible_fixes" in payload["error"]
     assert payload["error"]["source_excerpt"]["line"] == 4
@@ -392,6 +395,7 @@ def test_cli_compile_json_success_stdout(tmp_path: Path, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "compile"
     assert payload["compat"] == "compile_json_v1"
+    assert payload["warnings"] == []
     assert payload["ok"] is True
     assert payload["output_kind"] == "python"
     assert payload["stdout"] is True
@@ -421,6 +425,7 @@ def test_cli_compile_json_success_file(tmp_path: Path, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "compile"
     assert payload["compat"] == "compile_json_v1"
+    assert payload["warnings"] == []
     assert payload["ok"] is True
     assert payload["output_kind"] == "python"
     assert payload["stdout"] is False
@@ -445,6 +450,7 @@ def test_cli_compile_json_error_payload(tmp_path: Path, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "compile"
     assert payload["compat"] == "compile_json_v1"
+    assert payload["warnings"] == []
     assert payload["ok"] is False
     assert payload["error"]["code"] == "CT1002"
     assert "possible_fixes" in payload["error"]
@@ -482,6 +488,7 @@ def test_cli_emit_ir_json_success_stdout(tmp_path: Path, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "compile"
     assert payload["compat"] == "compile_json_v1"
+    assert payload["warnings"] == []
     assert payload["ok"] is True
     assert payload["output_kind"] == "ir"
     assert payload["stdout"] is True
@@ -524,6 +531,7 @@ def test_cli_emit_ir_json_success_file(tmp_path: Path, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "compile"
     assert payload["compat"] == "compile_json_v1"
+    assert payload["warnings"] == []
     assert payload["ok"] is True
     assert payload["output_kind"] == "ir"
     assert payload["stdout"] is False
@@ -556,6 +564,7 @@ def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "validate"
     assert payload["compat"] == "validate_json_v1"
+    assert payload["warnings"] == []
     assert payload["ok"] is True
     assert payload["path"] == str(source_path)
     assert payload["summary"]["libraries"] == ["core", "io"]
@@ -603,9 +612,11 @@ def test_cli_validate_json_fingerprints_are_stable(tmp_path: Path, capsys) -> No
     assert first_payload["schema_version"] == "1"
     assert first_payload["command"] == "validate"
     assert first_payload["compat"] == "validate_json_v1"
+    assert first_payload["warnings"] == []
     assert second_payload["schema_version"] == "1"
     assert second_payload["command"] == "validate"
     assert second_payload["compat"] == "validate_json_v1"
+    assert second_payload["warnings"] == []
     assert first_payload["summary"]["source_sha256"] == second_payload["summary"]["source_sha256"]
     assert (
         first_payload["summary"]["ast_fingerprint"]
@@ -628,6 +639,7 @@ def test_cli_validate_json_error(tmp_path: Path, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "validate"
     assert payload["compat"] == "validate_json_v1"
+    assert payload["warnings"] == []
     assert payload["ok"] is False
     assert payload["error"]["code"] == "CT1002"
     assert "possible_fixes" in payload["error"]
