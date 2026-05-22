@@ -318,6 +318,11 @@ def test_cli_libraries_json_output(capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "libraries"
     assert payload["compat"] == "libraries_json_v1"
+    assert payload["summary"]["library_count"] >= 4
+    assert payload["summary"]["function_count"] >= 1
+    assert payload["summary"]["required_option_count"] >= 1
+    assert payload["summary"]["schema_error_count"] == 0
+    assert len(payload["summary"]["registry_fingerprint"]) == 64
     assert "libraries" in payload
     core = next(library for library in payload["libraries"] if library["name"] == "core")
     assert core["namespace"] == "cleartext.core"
@@ -341,6 +346,8 @@ def test_cli_libraries_json_error_output(monkeypatch, capsys) -> None:
     assert payload["schema_version"] == "1"
     assert payload["command"] == "libraries"
     assert payload["compat"] == "libraries_json_v1"
+    assert payload["summary"]["schema_error_count"] == 1
+    assert len(payload["summary"]["registry_fingerprint"]) == 64
     assert payload["schema_load_errors"][0]["library_name"] == "broken"
 
 

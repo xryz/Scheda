@@ -268,44 +268,58 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
     libraries = list_libraries()
     load_errors = list_library_load_errors()
     if as_json:
+        library_entries = [
+            {
+                "name": library.name,
+                "description": library.description,
+                "namespace": library.namespace,
+                "version": library.version,
+                "python_imports": list(library.python_imports),
+                "functions": [
+                    {
+                        "source_name": function.source_name,
+                        "symbol_name": function.symbol_name,
+                        "parameter_types": list(function.parameter_types),
+                        "return_type": function.return_type,
+                    }
+                    for function in library.functions
+                ],
+                "required_options": [
+                    {
+                        "name": option.name,
+                        "expected_values": list(option.expected_values),
+                    }
+                    for option in library.required_options
+                ],
+            }
+            for library in libraries
+        ]
+        schema_error_entries = [
+            {
+                "library_name": error.library_name,
+                "schema_path": str(error.schema_path),
+                "message": error.message,
+            }
+            for error in load_errors
+        ]
+        payload_root = {
+            "libraries": library_entries,
+            "schema_load_errors": schema_error_entries,
+        }
+        function_count = sum(len(entry["functions"]) for entry in library_entries)
+        required_option_count = sum(len(entry["required_options"]) for entry in library_entries)
         payload = {
             "schema_version": JSON_SCHEMA_VERSION,
             "command": "libraries",
             "compat": COMPAT_LIBRARIES,
-            "libraries": [
-                {
-                    "name": library.name,
-                    "description": library.description,
-                    "namespace": library.namespace,
-                    "version": library.version,
-                    "python_imports": list(library.python_imports),
-                    "functions": [
-                        {
-                            "source_name": function.source_name,
-                            "symbol_name": function.symbol_name,
-                            "parameter_types": list(function.parameter_types),
-                            "return_type": function.return_type,
-                        }
-                        for function in library.functions
-                    ],
-                    "required_options": [
-                        {
-                            "name": option.name,
-                            "expected_values": list(option.expected_values),
-                        }
-                        for option in library.required_options
-                    ],
-                }
-                for library in libraries
-            ],
-            "schema_load_errors": [
-                {
-                    "library_name": error.library_name,
-                    "schema_path": str(error.schema_path),
-                    "message": error.message,
-                }
-                for error in load_errors
-            ],
+            "summary": {
+                "library_count": len(library_entries),
+                "function_count": function_count,
+                "required_option_count": required_option_count,
+                "schema_error_count": len(schema_error_entries),
+                "registry_fingerprint": _fingerprint_jsonable(payload_root),
+            },
+            **payload_root,
         }
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 1 if load_errors else 0
@@ -386,6 +400,11 @@ def _output_metadata(output: str) -> dict:
         "byte_count": len(encoded),
         "line_count": line_count,
     }
+
+
+def _fingerprint_jsonable(payload: object) -> str:
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _validation_summary_payload(summary) -> dict:
