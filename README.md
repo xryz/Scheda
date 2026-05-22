@@ -67,6 +67,7 @@ When combined with `--json-errors`, strict warning failures are emitted as JSON 
 Plain `--strict-warnings` mode prints warning details and a total warning count on stderr.
 `--strict-warnings` fails before writing Python or IR output files.
 With `--emit-ir`, typed IR JSON is emitted instead of Python (`.ir.json` file unless `--stdout` is used).
+Exit codes are stable: `0` success, `1` compile/validate error, `2` strict-warnings failure.
 `validate` parses and type-checks without writing output files.
 `validate --json` includes a summary with resolved library identities, source metadata (`sha256`, bytes, lines), structural counts, and deterministic AST/IR fingerprints for cache and pipeline checks.
 

@@ -421,6 +421,35 @@ def test_cli_compile_emit_ir_json_errors_failure_is_stderr_json(
     assert payload["error"]["code"] == "CT1002"
 
 
+def test_cli_exit_code_contract(tmp_path: Path, capsys) -> None:
+    success = tmp_path / "success.ct"
+    success.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+    warning = tmp_path / "warning.ct"
+    warning.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+    error = tmp_path / "error.ct"
+    error.write_text("using core.\nusing io.\n\nShow total.\n", encoding="utf-8")
+
+    assert main(["compile", str(success), "--stdout"]) == 0
+    capsys.readouterr()
+    assert main(["compile", str(error), "--json-errors"]) == 1
+    capsys.readouterr()
+    assert main(["compile", str(warning), "--strict-warnings"]) == 2
+    capsys.readouterr()
+
+    assert main(["validate", str(success)]) == 0
+    capsys.readouterr()
+    assert main(["validate", str(error), "--json-errors"]) == 1
+    capsys.readouterr()
+    assert main(["validate", str(warning), "--strict-warnings"]) == 2
+    capsys.readouterr()
+
+
 def test_cli_compile_json_success_stdout(tmp_path: Path, capsys) -> None:
     source_path = tmp_path / "hello.ct"
     source_path.write_text(
