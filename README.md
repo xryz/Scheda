@@ -116,6 +116,8 @@ Supported expressions:
 - `plus`, `minus`, `times`, `divided by`
 - `is equal to`, `is greater than`, `is less than`
 - function calls such as `calculate sales tax using 24.99 and 0.06`
+- explicit function composition such as `3 then increment then square`
+  - each `then <function name>` step passes the previous value as a single argument
 
 ## Philosophy
 

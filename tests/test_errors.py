@@ -184,3 +184,31 @@ def test_contract_composition_rejects_non_iterable_argument() -> None:
 
     assert error.value.code == "CT2002"
     assert "Expected `iterable[number]` but got `integer`." in error.value.message
+
+
+def test_then_composition_requires_single_argument_function() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "To add numbers:\n"
+            "  expect left as number.\n"
+            "  expect right as number.\n"
+            "  return left plus right.\n\n"
+            "Set result to 3 then add numbers.\n"
+        )
+
+    assert error.value.code == "CT2002"
+    assert "`add numbers` expects 2 argument(s), but got 1." in error.value.message
+
+
+def test_then_composition_requires_function_name_segment() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set result to 3 then 4.\n"
+        )
+
+    assert error.value.code == "CT1001"
+    assert "Expected a function name after `then`." in error.value.message

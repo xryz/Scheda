@@ -206,6 +206,26 @@ class Parser:
 
     def _parse_expression(self, text: str, span: SourceSpan) -> nodes.Expression:
         text = text.strip()
+        chain_parts = _split_all_outside_string(text, " then ")
+        if len(chain_parts) > 1:
+            offsets = _part_offsets(text, chain_parts)
+            current = self._parse_expression(
+                chain_parts[0],
+                _offset_span(span, offsets[0]),
+            )
+            for part, offset in zip(chain_parts[1:], offsets[1:]):
+                if not _FUNCTION_NAME_RE.fullmatch(part):
+                    raise syntax_error(
+                        "Expected a function name after `then`.",
+                        _offset_span(span, offset),
+                    )
+                current = nodes.FunctionCall(
+                    name=part,
+                    python_name=_python_name(part),
+                    arguments=[current],
+                    span=_offset_span(span, offset),
+                )
+            return current
         for phrase, operator in [
             (" is equal to ", "=="),
             (" is greater than ", ">"),
@@ -380,3 +400,44 @@ def _split_arguments(text: str) -> list[str]:
     if any(not arg for arg in args):
         raise syntax_error("Function call arguments cannot be empty.", SourceSpan(1, 1))
     return args
+
+
+def _split_all_outside_string(text: str, phrase: str) -> list[str]:
+    pieces: list[str] = []
+    start = 0
+    in_string = False
+    escaped = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            index += 1
+            continue
+        if text.startswith(phrase, index):
+            pieces.append(text[start:index].strip())
+            index += len(phrase)
+            start = index
+            continue
+        index += 1
+    pieces.append(text[start:].strip())
+    return pieces
+
+
+def _part_offsets(text: str, parts: list[str]) -> list[int]:
+    offsets: list[int] = []
+    cursor = 0
+    for part in parts:
+        index = text.find(part, cursor)
+        offsets.append(index if index >= 0 else cursor)
+        cursor = (index if index >= 0 else cursor) + len(part)
+    return offsets
