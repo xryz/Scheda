@@ -1,0 +1,11 @@
+using core.
+using io.
+
+To calculate sales tax:
+  expect price as number.
+  expect rate as number.
+  return price times rate.
+
+Set tax to calculate sales tax using 24.99 and 0.06.
+Show tax.
+

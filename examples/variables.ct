@@ -1,0 +1,9 @@
+using core.
+using io.
+
+Set price to 24.99.
+Set tax_rate to 0.06.
+Set tax to price times tax_rate.
+Set total to price plus tax.
+Show total.
+

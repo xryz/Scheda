@@ -1,0 +1,11 @@
+using core.
+using io.
+
+Set threshold to 10.
+Set current to 12.
+
+If current is greater than threshold:
+  Show current.
+Otherwise:
+  Show threshold.
+

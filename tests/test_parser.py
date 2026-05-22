@@ -1,0 +1,66 @@
+import pytest
+
+from cleartext import ast_nodes as nodes
+from cleartext.errors import ClearTextError
+from cleartext.parser import parse_source
+
+
+def test_parses_set_and_show() -> None:
+    program = parse_source(
+        'using core.\n'
+        'using io.\n\n'
+        'Set name to "Kris".\n'
+        'Show name.\n'
+    )
+
+    assert [using.name for using in program.usings] == ["core", "io"]
+    assert isinstance(program.statements[0], nodes.SetStatement)
+    assert isinstance(program.statements[1], nodes.ShowStatement)
+
+
+def test_parses_function_definition_and_call() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To calculate sales tax:\n"
+        "  expect price as number.\n"
+        "  expect rate as number.\n"
+        "  return price times rate.\n\n"
+        "Set tax to calculate sales tax using 24.99 and 0.06.\n"
+    )
+
+    function = program.statements[0]
+    assert isinstance(function, nodes.FunctionDef)
+    assert function.python_name == "calculate_sales_tax"
+    set_statement = program.statements[1]
+    assert isinstance(set_statement, nodes.SetStatement)
+    assert isinstance(set_statement.expression, nodes.FunctionCall)
+
+
+def test_parses_if_and_repeat_blocks() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "If true:\n"
+        "  Show 1.\n"
+        "Otherwise:\n"
+        "  Show 0.\n\n"
+        "Repeat for each item in items:\n"
+        "  Show item.\n"
+    )
+
+    if_statement = program.statements[0]
+    repeat_statement = program.statements[1]
+
+    assert isinstance(if_statement, nodes.IfStatement)
+    assert len(if_statement.then_body) == 1
+    assert len(if_statement.otherwise_body) == 1
+    assert isinstance(repeat_statement, nodes.RepeatStatement)
+    assert repeat_statement.item_name == "item"
+
+
+def test_rejects_ambiguous_text() -> None:
+    with pytest.raises(ClearTextError) as error:
+        parse_source("using core.\nPlease show the total somehow.\n")
+
+    assert error.value.code == "CT1001"

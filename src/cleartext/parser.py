@@ -1,0 +1,381 @@
+from __future__ import annotations
+
+import ast
+import re
+from dataclasses import dataclass
+
+from cleartext import ast_nodes as nodes
+from cleartext.errors import SourceSpan, syntax_error
+from cleartext.lexer import LexedLine, lex_lines
+
+_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+_FUNCTION_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?: [A-Za-z_][A-Za-z0-9_]*)*\Z")
+
+
+@dataclass
+class Parser:
+    source: str
+
+    def __post_init__(self) -> None:
+        self.lines = lex_lines(self.source)
+        self.index = 0
+
+    def parse(self) -> nodes.Program:
+        usings: list[nodes.Using] = []
+        statements: list[nodes.Statement] = []
+        while not self._at_end():
+            line = self._peek()
+            if line.indent != 0:
+                raise syntax_error("Top-level statements must not be indented.", line.span)
+            if line.text.startswith("using "):
+                if statements:
+                    raise syntax_error(
+                        "Library declarations must appear before statements.",
+                        line.span,
+                    )
+                usings.append(self._parse_using(self._advance()))
+            else:
+                statements.append(self._parse_statement(indent=0))
+        span = usings[0].span if usings else SourceSpan(1, 1)
+        return nodes.Program(span=span, usings=usings, statements=statements)
+
+    def _parse_block(self, indent: int) -> list[nodes.Statement]:
+        body: list[nodes.Statement] = []
+        while not self._at_end() and self._peek().indent == indent:
+            if self._peek().text == "Otherwise:":
+                break
+            body.append(self._parse_statement(indent))
+        if not body:
+            raise syntax_error("Expected an indented block.", self._previous().span)
+        return body
+
+    def _parse_statement(self, indent: int) -> nodes.Statement:
+        line = self._peek()
+        if line.indent != indent:
+            raise syntax_error("Unexpected indentation.", line.span)
+        if line.text.startswith("Set "):
+            return self._parse_set(self._advance())
+        if line.text.startswith("Show "):
+            return self._parse_show(self._advance())
+        if line.text.startswith("To "):
+            return self._parse_function(indent)
+        if line.text.startswith("expect "):
+            return self._parse_expect_as_statement(self._advance())
+        if line.text.startswith("return "):
+            return self._parse_return(self._advance())
+        if line.text.startswith("If "):
+            return self._parse_if(indent)
+        if line.text.startswith("Repeat for each "):
+            return self._parse_repeat(indent)
+        raise syntax_error("This line does not match ClearText grammar.", line.span)
+
+    def _parse_using(self, line: LexedLine) -> nodes.Using:
+        match = re.fullmatch(r"using ([A-Za-z_][A-Za-z0-9_]*).", line.text)
+        if not match:
+            raise syntax_error("Expected `using library.`.", line.span)
+        return nodes.Using(name=match.group(1), span=self._span_for(line, match.group(1)))
+
+    def _parse_set(self, line: LexedLine) -> nodes.SetStatement:
+        match = re.fullmatch(r"Set ([A-Za-z_][A-Za-z0-9_]*) to (.+).", line.text)
+        if not match:
+            raise syntax_error("Expected `Set name to expression.`.", line.span)
+        name = match.group(1)
+        expression_text = match.group(2)
+        return nodes.SetStatement(
+            name=name,
+            expression=self._parse_expression(
+                expression_text,
+                self._span_for(line, expression_text),
+            ),
+            span=line.span,
+        )
+
+    def _parse_show(self, line: LexedLine) -> nodes.ShowStatement:
+        match = re.fullmatch(r"Show (.+).", line.text)
+        if not match:
+            raise syntax_error("Expected `Show expression.`.", line.span)
+        expression_text = match.group(1)
+        return nodes.ShowStatement(
+            expression=self._parse_expression(
+                expression_text,
+                self._span_for(line, expression_text),
+            ),
+            span=line.span,
+        )
+
+    def _parse_function(self, indent: int) -> nodes.FunctionDef:
+        line = self._advance()
+        match = re.fullmatch(r"To (.+):", line.text)
+        if not match:
+            raise syntax_error("Expected `To function name:`.", line.span)
+        name = match.group(1)
+        if not _FUNCTION_NAME_RE.fullmatch(name):
+            raise syntax_error(
+                "Function names must contain only words separated by single spaces.",
+                line.span,
+            )
+        body_indent = self._require_child_indent(indent, line)
+        expects: list[nodes.Expect] = []
+        body: list[nodes.Statement] = []
+        while not self._at_end() and self._peek().indent == body_indent:
+            current = self._peek()
+            if current.text.startswith("expect "):
+                expects.append(self._parse_expect(self._advance()))
+            else:
+                body.append(self._parse_statement(body_indent))
+        if not body or not any(isinstance(statement, nodes.ReturnStatement) for statement in body):
+            raise syntax_error("Function definitions must contain a return statement.", line.span)
+        return nodes.FunctionDef(
+            name=name,
+            python_name=_python_name(name),
+            expects=expects,
+            body=body,
+            span=line.span,
+        )
+
+    def _parse_expect(self, line: LexedLine) -> nodes.Expect:
+        match = re.fullmatch(
+            r"expect ([A-Za-z_][A-Za-z0-9_]*) as ([A-Za-z_][A-Za-z0-9_]*).",
+            line.text,
+        )
+        if not match:
+            raise syntax_error("Expected `expect name as type.`.", line.span)
+        return nodes.Expect(name=match.group(1), type_name=match.group(2), span=line.span)
+
+    def _parse_expect_as_statement(self, line: LexedLine) -> nodes.Statement:
+        raise syntax_error("`expect` is only valid inside a function definition.", line.span)
+
+    def _parse_return(self, line: LexedLine) -> nodes.ReturnStatement:
+        match = re.fullmatch(r"return (.+).", line.text)
+        if not match:
+            raise syntax_error("Expected `return expression.`.", line.span)
+        expression_text = match.group(1)
+        return nodes.ReturnStatement(
+            expression=self._parse_expression(
+                expression_text,
+                self._span_for(line, expression_text),
+            ),
+            span=line.span,
+        )
+
+    def _parse_if(self, indent: int) -> nodes.IfStatement:
+        line = self._advance()
+        match = re.fullmatch(r"If (.+):", line.text)
+        if not match:
+            raise syntax_error("Expected `If expression:`.", line.span)
+        body_indent = self._require_child_indent(indent, line)
+        then_body = self._parse_block(body_indent)
+        otherwise_body: list[nodes.Statement] = []
+        if (
+            not self._at_end()
+            and self._peek().indent == indent
+            and self._peek().text == "Otherwise:"
+        ):
+            otherwise_line = self._advance()
+            otherwise_indent = self._require_child_indent(indent, otherwise_line)
+            otherwise_body = self._parse_block(otherwise_indent)
+        expression_text = match.group(1)
+        return nodes.IfStatement(
+            condition=self._parse_expression(
+                expression_text,
+                self._span_for(line, expression_text),
+            ),
+            then_body=then_body,
+            otherwise_body=otherwise_body,
+            span=line.span,
+        )
+
+    def _parse_repeat(self, indent: int) -> nodes.RepeatStatement:
+        line = self._advance()
+        match = re.fullmatch(r"Repeat for each ([A-Za-z_][A-Za-z0-9_]*) in (.+):", line.text)
+        if not match:
+            raise syntax_error("Expected `Repeat for each item in collection:`.", line.span)
+        body_indent = self._require_child_indent(indent, line)
+        body = self._parse_block(body_indent)
+        collection_text = match.group(2)
+        return nodes.RepeatStatement(
+            item_name=match.group(1),
+            collection=self._parse_expression(
+                collection_text,
+                self._span_for(line, collection_text),
+            ),
+            body=body,
+            span=line.span,
+        )
+
+    def _parse_expression(self, text: str, span: SourceSpan) -> nodes.Expression:
+        text = text.strip()
+        for phrase, operator in [
+            (" is equal to ", "=="),
+            (" is greater than ", ">"),
+            (" is less than ", "<"),
+        ]:
+            split = _split_last_outside_string(text, phrase)
+            if split:
+                left, right = split
+                return nodes.BinaryExpression(
+                    left=self._parse_expression(left, span),
+                    operator=operator,
+                    right=self._parse_expression(
+                        right,
+                        _offset_span(span, len(left) + len(phrase)),
+                    ),
+                    span=span,
+                )
+        for phrase, operator in [(" plus ", "+"), (" minus ", "-")]:
+            split = _split_last_outside_string(text, phrase)
+            if split:
+                left, right = split
+                return nodes.BinaryExpression(
+                    left=self._parse_expression(left, span),
+                    operator=operator,
+                    right=self._parse_expression(
+                        right,
+                        _offset_span(span, len(left) + len(phrase)),
+                    ),
+                    span=span,
+                )
+        for phrase, operator in [(" times ", "*"), (" divided by ", "/")]:
+            split = _split_last_outside_string(text, phrase)
+            if split:
+                left, right = split
+                return nodes.BinaryExpression(
+                    left=self._parse_expression(left, span),
+                    operator=operator,
+                    right=self._parse_expression(
+                        right,
+                        _offset_span(span, len(left) + len(phrase)),
+                    ),
+                    span=span,
+                )
+        call = _split_last_outside_string(text, " using ")
+        if call:
+            name, argument_text = call
+            if not _FUNCTION_NAME_RE.fullmatch(name):
+                raise syntax_error("Function call names must contain only words.", span)
+            arguments = [
+                self._parse_expression(arg.strip(), _offset_span(span, text.index(arg.strip())))
+                for arg in _split_arguments(argument_text)
+            ]
+            return nodes.FunctionCall(
+                name=name,
+                python_name=_python_name(name),
+                arguments=arguments,
+                span=span,
+            )
+        if text.startswith('"'):
+            try:
+                value = ast.literal_eval(text)
+            except (SyntaxError, ValueError) as exc:
+                raise syntax_error("Invalid string literal.", span) from exc
+            if not isinstance(value, str):
+                raise syntax_error("Expected a string literal.", span)
+            return nodes.StringLiteral(value=value, span=span)
+        if text in {"true", "false"}:
+            return nodes.BooleanLiteral(value=text == "true", span=span)
+        if re.fullmatch(r"\d+", text):
+            return nodes.IntegerLiteral(value=int(text), span=span)
+        if re.fullmatch(r"\d+\.\d+", text):
+            return nodes.FloatLiteral(value=float(text), span=span)
+        if _IDENTIFIER_RE.fullmatch(text):
+            return nodes.Identifier(name=text, span=span)
+        raise syntax_error("This expression does not match ClearText grammar.", span)
+
+    def _require_child_indent(self, parent_indent: int, line: LexedLine) -> int:
+        if self._at_end() or self._peek().indent <= parent_indent:
+            raise syntax_error("Expected an indented block.", line.span)
+        return self._peek().indent
+
+    def _span_for(self, line: LexedLine, text: str) -> SourceSpan:
+        offset = line.text.index(text)
+        return SourceSpan(line.line_no, line.column + offset, len(text))
+
+    def _peek(self) -> LexedLine:
+        return self.lines[self.index]
+
+    def _previous(self) -> LexedLine:
+        return self.lines[self.index - 1]
+
+    def _advance(self) -> LexedLine:
+        line = self.lines[self.index]
+        self.index += 1
+        return line
+
+    def _at_end(self) -> bool:
+        return self.index >= len(self.lines)
+
+
+def parse_source(source: str) -> nodes.Program:
+    return Parser(source).parse()
+
+
+def _python_name(name: str) -> str:
+    return name.replace(" ", "_")
+
+
+def _offset_span(span: SourceSpan, offset: int) -> SourceSpan:
+    return SourceSpan(span.line, span.column + offset, max(span.length - offset, 1))
+
+
+def _split_last_outside_string(text: str, phrase: str) -> tuple[str, str] | None:
+    in_string = False
+    escaped = False
+    matches: list[int] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            index += 1
+            continue
+        if text.startswith(phrase, index):
+            matches.append(index)
+            index += len(phrase)
+            continue
+        index += 1
+    if not matches:
+        return None
+    split_at = matches[-1]
+    return text[:split_at].strip(), text[split_at + len(phrase) :].strip()
+
+
+def _split_arguments(text: str) -> list[str]:
+    args: list[str] = []
+    start = 0
+    in_string = False
+    escaped = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            index += 1
+            continue
+        if text.startswith(" and ", index):
+            args.append(text[start:index].strip())
+            index += 5
+            start = index
+            continue
+        index += 1
+    args.append(text[start:].strip())
+    if any(not arg for arg in args):
+        raise syntax_error("Function call arguments cannot be empty.", SourceSpan(1, 1))
+    return args

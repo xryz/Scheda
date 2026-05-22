@@ -1,0 +1,134 @@
+# ClearText
+
+ClearText is a deterministic controlled-English programming language that compiles to readable Python.
+
+It is a compiler project, not an AI prompt interpreter. ClearText only accepts source text that is valid according to its grammar, type system, and loaded library contracts. It does not infer unstated business logic, intentions, safety policies, or edge-case behavior.
+
+## Install for Development
+
+```powershell
+.\setup.ps1
+```
+
+The default setup creates a Conda environment named `cleartext-py312`, builds a project-local `.venv` from that Conda Python with `uv`, and installs the package plus dev dependencies into the `.venv`.
+
+Useful options:
+
+```powershell
+.\setup.ps1 -Recreate
+.\setup.ps1 -SkipVenv
+.\setup.ps1 -EnvName cleartext-dev -PythonVersion 3.12
+```
+
+## Activate and Run
+
+Open a nested shell with Conda and `.venv` already active:
+
+```powershell
+.\run.ps1 -EnvName cleartext-py312 -UseVenv
+```
+
+Run a command through the activated environment in one step:
+
+```powershell
+.\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "cleartext compile examples/hello.ct --stdout"
+.\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "python -m pytest -q"
+.\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "python -c 'import sys; print(sys.version)'"
+```
+
+## Compile a File
+
+```powershell
+cleartext compile examples/hello.ct
+cleartext compile examples/hello.ct --stdout
+```
+
+Without `--stdout`, the compiler writes a `.py` file next to the source file.
+
+## Syntax
+
+```cleartext
+using core.
+using io.
+
+Set name to "Kris".
+Show name.
+```
+
+```cleartext
+using core.
+using io.
+
+Set price to 24.99.
+Set tax_rate to 0.06.
+Set tax to price times tax_rate.
+Set total to price plus tax.
+Show total.
+```
+
+```cleartext
+using core.
+
+To calculate sales tax:
+  expect price as number.
+  expect rate as number.
+  return price times rate.
+
+Set tax to calculate sales tax using 24.99 and 0.06.
+```
+
+Supported v1 statements:
+
+- `using library.`
+- `Set name to expression.`
+- `Show expression.`
+- `To function name:` with indented `expect` and `return` statements
+- `If expression:` and optional `Otherwise:`
+- `Repeat for each item in collection:`
+
+Supported expressions:
+
+- strings, integers, floats, booleans
+- identifiers
+- `plus`, `minus`, `times`, `divided by`
+- `is equal to`, `is greater than`, `is less than`
+- function calls such as `calculate sales tax using 24.99 and 0.06`
+
+## Philosophy
+
+ClearText makes only mechanical assumptions defined by the language, such as obvious literal types:
+
+- `5` is an integer
+- `5.2` is a float
+- `"hello"` is a string
+- `true` and `false` are booleans
+
+It does not "think through" application consequences. If duplicate email handling, database uniqueness, or another domain rule is required, that requirement must be declared by a loaded library contract.
+
+## Error Style
+
+ClearText reports compiler errors with source locations:
+
+```text
+Error CT1002: Unknown variable
+
+  line 4:
+    Show total.
+         ^^^^^
+
+The name `total` has not been set.
+
+Possible fixes:
+  - Set total before using it.
+  - Check for a spelling mistake.
+```
+
+Possible fixes are limited to syntax or declared-contract fixes. The compiler does not suggest domain behavior that was not declared.
+
+## Roadmap
+
+- Phase 1: lexer, parser, AST, Set/Show/literals/variables/arithmetic, CLI, tests
+- Phase 2: fuller type checker, function definitions and calls, If/Otherwise
+- Phase 3: repeat loops, library registry, `using` validation, core/io libraries
+- Phase 4: email/database example libraries with explicit contracts
+- Phase 5: optional formatter, language server diagnostics, VS Code syntax highlighting

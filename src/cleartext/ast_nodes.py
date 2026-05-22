@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal, Union
+
+from cleartext.errors import SourceSpan
+
+
+@dataclass(frozen=True)
+class Node:
+    span: SourceSpan
+
+
+@dataclass(frozen=True)
+class Program(Node):
+    usings: list[Using]
+    statements: list[Statement]
+
+
+@dataclass(frozen=True)
+class Using(Node):
+    name: str
+
+
+@dataclass(frozen=True)
+class Expect(Node):
+    name: str
+    type_name: str
+
+
+@dataclass(frozen=True)
+class SetStatement(Node):
+    name: str
+    expression: Expression
+
+
+@dataclass(frozen=True)
+class ShowStatement(Node):
+    expression: Expression
+
+
+@dataclass(frozen=True)
+class ReturnStatement(Node):
+    expression: Expression
+
+
+@dataclass(frozen=True)
+class FunctionDef(Node):
+    name: str
+    python_name: str
+    expects: list[Expect]
+    body: list[Statement]
+
+
+@dataclass(frozen=True)
+class IfStatement(Node):
+    condition: Expression
+    then_body: list[Statement]
+    otherwise_body: list[Statement]
+
+
+@dataclass(frozen=True)
+class RepeatStatement(Node):
+    item_name: str
+    collection: Expression
+    body: list[Statement]
+
+
+Statement = Union[
+    SetStatement,
+    ShowStatement,
+    ReturnStatement,
+    FunctionDef,
+    IfStatement,
+    RepeatStatement,
+]
+
+
+@dataclass(frozen=True)
+class StringLiteral(Node):
+    value: str
+
+
+@dataclass(frozen=True)
+class IntegerLiteral(Node):
+    value: int
+
+
+@dataclass(frozen=True)
+class FloatLiteral(Node):
+    value: float
+
+
+@dataclass(frozen=True)
+class BooleanLiteral(Node):
+    value: bool
+
+
+@dataclass(frozen=True)
+class Identifier(Node):
+    name: str
+
+
+@dataclass(frozen=True)
+class BinaryExpression(Node):
+    left: Expression
+    operator: Literal["+", "-", "*", "/", "==", ">", "<"]
+    right: Expression
+
+
+@dataclass(frozen=True)
+class FunctionCall(Node):
+    name: str
+    python_name: str
+    arguments: list[Expression]
+
+
+Expression = Union[
+    StringLiteral,
+    IntegerLiteral,
+    FloatLiteral,
+    BooleanLiteral,
+    Identifier,
+    BinaryExpression,
+    FunctionCall,
+]
