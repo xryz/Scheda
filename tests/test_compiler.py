@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -374,6 +375,11 @@ def test_cli_compile_json_success_stdout(tmp_path: Path, capsys) -> None:
     assert payload["output_kind"] == "python"
     assert payload["stdout"] is True
     assert "print(name)" in payload["output"]
+    assert payload["metadata"]["byte_count"] == len(payload["output"].encode("utf-8"))
+    assert payload["metadata"]["line_count"] == _line_count(payload["output"])
+    assert payload["metadata"]["sha256"] == hashlib.sha256(
+        payload["output"].encode("utf-8")
+    ).hexdigest()
 
 
 def test_cli_compile_json_success_file(tmp_path: Path, capsys) -> None:
@@ -391,6 +397,12 @@ def test_cli_compile_json_success_file(tmp_path: Path, capsys) -> None:
     assert payload["output_kind"] == "python"
     assert payload["stdout"] is False
     assert payload["output_path"].endswith("hello.py")
+    output_text = (tmp_path / "hello.py").read_text(encoding="utf-8")
+    assert payload["metadata"]["byte_count"] == len(output_text.encode("utf-8"))
+    assert payload["metadata"]["line_count"] == _line_count(output_text)
+    assert payload["metadata"]["sha256"] == hashlib.sha256(
+        output_text.encode("utf-8")
+    ).hexdigest()
 
 
 def test_cli_compile_json_error_payload(tmp_path: Path, capsys) -> None:
@@ -424,6 +436,28 @@ def test_cli_emit_ir_stdout(tmp_path: Path, capsys) -> None:
     assert first_statement["expression"]["resolved_type"] == "string"
 
 
+def test_cli_emit_ir_json_success_stdout(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "hello.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--emit-ir", "--stdout", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["output_kind"] == "ir"
+    assert payload["stdout"] is True
+    ir_text = payload["output"]
+    ir_payload = json.loads(ir_text)
+    assert ir_payload["kind"] == "program"
+    assert payload["metadata"]["byte_count"] == len(ir_text.encode("utf-8"))
+    assert payload["metadata"]["line_count"] == _line_count(ir_text)
+    assert payload["metadata"]["sha256"] == hashlib.sha256(ir_text.encode("utf-8")).hexdigest()
+
+
 def test_cli_emit_ir_writes_file(tmp_path: Path) -> None:
     source_path = tmp_path / "hello.ct"
     source_path.write_text(
@@ -438,6 +472,29 @@ def test_cli_emit_ir_writes_file(tmp_path: Path) -> None:
     payload = json.loads(ir_path.read_text(encoding="utf-8"))
     assert payload["kind"] == "program"
     assert payload["statements"][1]["kind"] == "show"
+
+
+def test_cli_emit_ir_json_success_file(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "hello.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--emit-ir", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["output_kind"] == "ir"
+    assert payload["stdout"] is False
+    assert payload["output_path"].endswith("hello.ir.json")
+    output_text = (tmp_path / "hello.ir.json").read_text(encoding="utf-8")
+    assert payload["metadata"]["byte_count"] == len(output_text.encode("utf-8"))
+    assert payload["metadata"]["line_count"] == _line_count(output_text)
+    assert payload["metadata"]["sha256"] == hashlib.sha256(
+        output_text.encode("utf-8")
+    ).hexdigest()
 
 
 def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
@@ -531,3 +588,7 @@ def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:
     for statement in program.statements:
         visit_statement(statement)
     return ids
+
+
+def _line_count(text: str) -> int:
+    return 0 if not text else text.count("\n") + (0 if text.endswith("\n") else 1)

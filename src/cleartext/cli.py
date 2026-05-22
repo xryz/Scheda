@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -111,6 +112,7 @@ def _compile_command(
     if emit_ir:
         ir_json = json.dumps(ir_payload, indent=2, sort_keys=True)
         output_kind = "ir"
+        metadata = _output_metadata(ir_json)
         if stdout:
             if as_json:
                 payload = {
@@ -119,13 +121,14 @@ def _compile_command(
                     "output_kind": output_kind,
                     "stdout": True,
                     "output": ir_json,
+                    "metadata": metadata,
                 }
                 print(json.dumps(payload, indent=2, sort_keys=True))
                 return 0
             print(ir_json)
             return 0
         output_path = path.with_suffix(".ir.json")
-        output_path.write_text(ir_json + "\n", encoding="utf-8")
+        output_path.write_text(ir_json, encoding="utf-8")
         if as_json:
             payload = {
                 "ok": True,
@@ -133,11 +136,13 @@ def _compile_command(
                 "output_kind": output_kind,
                 "stdout": False,
                 "output_path": str(output_path),
+                "metadata": metadata,
             }
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 0
         print(f"Wrote {output_path}")
         return 0
+    metadata = _output_metadata(python)
     if stdout:
         if as_json:
             payload = {
@@ -146,6 +151,7 @@ def _compile_command(
                 "output_kind": "python",
                 "stdout": True,
                 "output": python,
+                "metadata": metadata,
             }
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 0
@@ -160,6 +166,7 @@ def _compile_command(
             "output_kind": "python",
             "stdout": False,
             "output_path": str(output_path),
+            "metadata": metadata,
         }
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -286,6 +293,16 @@ def _error_payload(error: ClearTextError) -> dict:
             "length": error.span.length,
         },
         "possible_fixes": error.possible_fixes,
+    }
+
+
+def _output_metadata(output: str) -> dict:
+    encoded = output.encode("utf-8")
+    line_count = 0 if not output else output.count("\n") + (0 if output.endswith("\n") else 1)
+    return {
+        "sha256": hashlib.sha256(encoded).hexdigest(),
+        "byte_count": len(encoded),
+        "line_count": line_count,
     }
 
 
