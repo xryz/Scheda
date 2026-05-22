@@ -382,6 +382,10 @@ def test_cli_compile_json_success_stdout(tmp_path: Path, capsys) -> None:
     assert payload["metadata"]["sha256"] == hashlib.sha256(
         payload["output"].encode("utf-8")
     ).hexdigest()
+    assert payload["summary"]["libraries"] == ["core", "io"]
+    assert payload["summary"]["source_line_count"] == _line_count(
+        source_path.read_text(encoding="utf-8")
+    )
 
 
 def test_cli_compile_json_success_file(tmp_path: Path, capsys) -> None:
@@ -405,6 +409,7 @@ def test_cli_compile_json_success_file(tmp_path: Path, capsys) -> None:
     assert payload["metadata"]["sha256"] == hashlib.sha256(
         output_text.encode("utf-8")
     ).hexdigest()
+    assert payload["summary"]["libraries"] == ["core", "io"]
 
 
 def test_cli_compile_json_error_payload(tmp_path: Path, capsys) -> None:
@@ -458,6 +463,7 @@ def test_cli_emit_ir_json_success_stdout(tmp_path: Path, capsys) -> None:
     assert payload["metadata"]["byte_count"] == len(ir_text.encode("utf-8"))
     assert payload["metadata"]["line_count"] == _line_count(ir_text)
     assert payload["metadata"]["sha256"] == hashlib.sha256(ir_text.encode("utf-8")).hexdigest()
+    assert payload["summary"]["libraries"] == ["core", "io"]
 
 
 def test_cli_emit_ir_writes_file(tmp_path: Path) -> None:
@@ -497,6 +503,7 @@ def test_cli_emit_ir_json_success_file(tmp_path: Path, capsys) -> None:
     assert payload["metadata"]["sha256"] == hashlib.sha256(
         output_text.encode("utf-8")
     ).hexdigest()
+    assert payload["summary"]["libraries"] == ["core", "io"]
 
 
 def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:

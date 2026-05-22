@@ -12,6 +12,7 @@ from cleartext.compiler import (
     lower_file_to_ir,
     validate_file,
     validate_file_with_summary,
+    validate_source_with_summary,
 )
 from cleartext.errors import ClearTextError
 from cleartext.libraries import list_libraries, list_library_load_errors
@@ -93,6 +94,7 @@ def _compile_command(
 ) -> int:
     try:
         source = path.read_text(encoding="utf-8")
+        summary = validate_source_with_summary(source) if as_json else None
         if emit_ir:
             compiled_ir = lower_file_to_ir(path)
             ir_payload = ir.serialize_program(compiled_ir)
@@ -126,6 +128,7 @@ def _compile_command(
                     "stdout": True,
                     "output": ir_json,
                     "metadata": metadata,
+                    "summary": _validation_summary_payload(summary),
                 }
                 print(json.dumps(payload, indent=2, sort_keys=True))
                 return 0
@@ -141,6 +144,7 @@ def _compile_command(
                 "stdout": False,
                 "output_path": str(output_path),
                 "metadata": metadata,
+                "summary": _validation_summary_payload(summary),
             }
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 0
@@ -156,6 +160,7 @@ def _compile_command(
                 "stdout": True,
                 "output": python,
                 "metadata": metadata,
+                "summary": _validation_summary_payload(summary),
             }
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 0
@@ -171,6 +176,7 @@ def _compile_command(
             "stdout": False,
             "output_path": str(output_path),
             "metadata": metadata,
+            "summary": _validation_summary_payload(summary),
         }
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
@@ -345,6 +351,31 @@ def _output_metadata(output: str) -> dict:
         "sha256": hashlib.sha256(encoded).hexdigest(),
         "byte_count": len(encoded),
         "line_count": line_count,
+    }
+
+
+def _validation_summary_payload(summary) -> dict:
+    if summary is None:
+        return {}
+    return {
+        "libraries": summary.libraries,
+        "resolved_libraries": [
+            {
+                "selector": item.selector,
+                "resolved_name": item.resolved_name,
+                "namespace": item.namespace,
+                "version": item.version,
+            }
+            for item in summary.resolved_libraries
+        ],
+        "source_sha256": summary.source_sha256,
+        "source_byte_count": summary.source_byte_count,
+        "source_line_count": summary.source_line_count,
+        "statement_count": summary.statement_count,
+        "function_count": summary.function_count,
+        "expression_count": summary.expression_count,
+        "ast_fingerprint": summary.ast_fingerprint,
+        "ir_fingerprint": summary.ir_fingerprint,
     }
 
 
