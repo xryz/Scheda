@@ -36,11 +36,17 @@ class FunctionSignature:
     return_type: str
 
 
+@dataclass(frozen=True)
+class TypeCheckResult:
+    expression_types: dict[int, str]
+
+
 @dataclass
 class TypeChecker:
     program: nodes.Program
 
-    def check(self) -> None:
+    def check(self) -> TypeCheckResult:
+        self._expression_types: dict[int, str] = {}
         library_contracts = self._check_libraries()
         env: dict[str, str] = {}
         functions = self._initial_function_signatures(library_contracts)
@@ -54,6 +60,7 @@ class TypeChecker:
                 )
         for statement in self.program.statements:
             self._check_statement(statement, env, functions, set(library_contracts.keys()))
+        return TypeCheckResult(expression_types=dict(self._expression_types))
 
     def _check_libraries(self) -> dict[str, LibraryContract]:
         loaded: dict[str, LibraryContract] = {}
@@ -196,17 +203,17 @@ class TypeChecker:
         functions: dict[str, FunctionSignature],
     ) -> str:
         if isinstance(expression, nodes.StringLiteral):
-            return "string"
+            return self._remember_expression_type(expression, "string")
         if isinstance(expression, nodes.IntegerLiteral):
-            return "integer"
+            return self._remember_expression_type(expression, "integer")
         if isinstance(expression, nodes.FloatLiteral):
-            return "float"
+            return self._remember_expression_type(expression, "float")
         if isinstance(expression, nodes.BooleanLiteral):
-            return "boolean"
+            return self._remember_expression_type(expression, "boolean")
         if isinstance(expression, nodes.Identifier):
             if expression.name not in env:
                 raise unknown_variable(expression.name, expression.span)
-            return env[expression.name]
+            return self._remember_expression_type(expression, env[expression.name])
         if isinstance(expression, nodes.FunctionCall):
             signature = functions.get(expression.name)
             if signature is None:
@@ -220,16 +227,18 @@ class TypeChecker:
             for expected, argument in zip(signature.parameter_types, expression.arguments):
                 actual = self._check_expression(argument, env, functions)
                 self._ensure_assignable(expected, actual, argument.span)
-            return signature.return_type
+            return self._remember_expression_type(expression, signature.return_type)
         if isinstance(expression, nodes.BinaryExpression):
             left = self._check_expression(expression.left, env, functions)
             right = self._check_expression(expression.right, env, functions)
             if expression.operator in {"+", "-", "*", "/"}:
                 if not (_is_number(left) and _is_number(right)):
                     raise type_error("Arithmetic expressions require numbers.", expression.span)
+                if "number" in {left, right}:
+                    return self._remember_expression_type(expression, "number")
                 if "float" in {left, right} or expression.operator == "/":
-                    return "float"
-                return "integer"
+                    return self._remember_expression_type(expression, "float")
+                return self._remember_expression_type(expression, "integer")
             if expression.operator in {"==", ">", "<"}:
                 if expression.operator == "==":
                     if not _types_compatible(left, right):
@@ -239,8 +248,12 @@ class TypeChecker:
                         )
                 elif not (_is_number(left) and _is_number(right)):
                     raise type_error("Ordering comparisons require numbers.", expression.span)
-                return "boolean"
+                return self._remember_expression_type(expression, "boolean")
         raise AssertionError(f"Unhandled expression: {expression!r}")
+
+    def _remember_expression_type(self, expression: nodes.Expression, type_name: str) -> str:
+        self._expression_types[id(expression)] = type_name
+        return type_name
 
     def _ensure_assignable(self, expected: str, actual: str, span: SourceSpan) -> None:
         if _is_assignable(expected, actual):
@@ -281,8 +294,8 @@ class TypeChecker:
         return self._resolve_return_type(merged, span)
 
 
-def check_program(program: nodes.Program) -> None:
-    TypeChecker(program).check()
+def check_program(program: nodes.Program) -> TypeCheckResult:
+    return TypeChecker(program).check()
 
 
 def _is_number(type_name: str) -> bool:

@@ -135,6 +135,7 @@ def test_lowers_to_ir_with_canonical_function_symbols() -> None:
     assert assignment.expression.target_id == "local:calculate_sales_tax"
     assert assignment.expression.expected_parameter_types == ("number", "number")
     assert assignment.expression.declared_return_type == "unknown"
+    assert assignment.expression.resolved_type == "number"
     assert assignment.expression.node_id.startswith("ir:call:")
 
 
@@ -155,6 +156,7 @@ def test_lowers_library_function_call_to_contract_symbol() -> None:
     assert assignment.expression.target_id == "cleartext.core@1.0.0:range_numbers"
     assert assignment.expression.expected_parameter_types == ("number", "number")
     assert assignment.expression.declared_return_type == "iterable[number]"
+    assert assignment.expression.resolved_type == "iterable[number]"
 
 
 def test_ir_node_ids_are_deterministic_for_same_source() -> None:
@@ -173,6 +175,39 @@ def test_ir_node_ids_are_deterministic_for_same_source() -> None:
     ids_b = _collect_ir_node_ids(program_b)
     assert ids_a == ids_b
     assert len(ids_a) == len(set(ids_a))
+
+
+def test_ir_expression_resolved_types_are_available() -> None:
+    program = lower_source_to_ir(
+        "using core.\n"
+        "using io.\n\n"
+        "Set price to 24.99.\n"
+        "Set tax_rate to 0.06.\n"
+        "Set tax to price times tax_rate.\n"
+        "Show tax.\n"
+    )
+
+    price_assign = program.statements[0]
+    rate_assign = program.statements[1]
+    tax_assign = program.statements[2]
+    show_statement = program.statements[3]
+
+    assert isinstance(price_assign, ir.IRAssign)
+    assert isinstance(price_assign.expression, ir.IRFloat)
+    assert price_assign.expression.resolved_type == "float"
+    assert isinstance(rate_assign, ir.IRAssign)
+    assert isinstance(rate_assign.expression, ir.IRFloat)
+    assert rate_assign.expression.resolved_type == "float"
+    assert isinstance(tax_assign, ir.IRAssign)
+    assert isinstance(tax_assign.expression, ir.IRBinary)
+    assert tax_assign.expression.resolved_type == "float"
+    assert isinstance(tax_assign.expression.left, ir.IRReference)
+    assert tax_assign.expression.left.resolved_type == "float"
+    assert isinstance(tax_assign.expression.right, ir.IRReference)
+    assert tax_assign.expression.right.resolved_type == "float"
+    assert isinstance(show_statement, ir.IRShow)
+    assert isinstance(show_statement.expression, ir.IRReference)
+    assert show_statement.expression.resolved_type == "float"
 
 
 def test_cli_stdout(capsys) -> None:

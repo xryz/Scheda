@@ -5,13 +5,13 @@ from pathlib import Path
 from cleartext import ir
 from cleartext.ir import IRExpression, IRProgram, IRStatement
 from cleartext.parser import parse_source
-from cleartext.typesys import check_program
+from cleartext.typesys import TypeCheckResult, check_program
 
 
 def compile_source(source: str) -> str:
     program = parse_source(source)
-    check_program(program)
-    return compile_program_to_python(program)
+    type_info = check_program(program)
+    return compile_program_to_python(program, type_info)
 
 
 def compile_file(path: str | Path) -> str:
@@ -21,12 +21,17 @@ def compile_file(path: str | Path) -> str:
 
 def lower_source_to_ir(source: str) -> IRProgram:
     program = parse_source(source)
-    check_program(program)
-    return ir.lower_program(program)
+    type_info = check_program(program)
+    return ir.lower_program(program, type_info.expression_types)
 
 
-def compile_program_to_python(program) -> str:
-    ir_program = ir.lower_program(program)
+def compile_program_to_python(
+    program,
+    type_info: TypeCheckResult | None = None,
+) -> str:
+    if type_info is None:
+        type_info = check_program(program)
+    ir_program = ir.lower_program(program, type_info.expression_types)
     return PythonBackend().compile(ir_program)
 
 

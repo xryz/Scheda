@@ -79,26 +79,31 @@ IRStatement = Union[IRAssign, IRShow, IRReturn, IRFunction, IRIf, IRRepeat]
 @dataclass(frozen=True)
 class IRString(IRNode):
     value: str
+    resolved_type: str
 
 
 @dataclass(frozen=True)
 class IRInteger(IRNode):
     value: int
+    resolved_type: str
 
 
 @dataclass(frozen=True)
 class IRFloat(IRNode):
     value: float
+    resolved_type: str
 
 
 @dataclass(frozen=True)
 class IRBoolean(IRNode):
     value: bool
+    resolved_type: str
 
 
 @dataclass(frozen=True)
 class IRReference(IRNode):
     name: str
+    resolved_type: str
 
 
 @dataclass(frozen=True)
@@ -106,6 +111,7 @@ class IRBinary(IRNode):
     left: IRExpression
     operator: Literal["+", "-", "*", "/", "==", ">", "<"]
     right: IRExpression
+    resolved_type: str
 
 
 @dataclass(frozen=True)
@@ -115,6 +121,7 @@ class IRCall(IRNode):
     target_id: str
     expected_parameter_types: tuple[str, ...]
     declared_return_type: str
+    resolved_type: str
     arguments: list[IRExpression]
 
 
@@ -129,13 +136,21 @@ IRExpression = Union[
 ]
 
 
-def lower_program(program: ast.Program) -> IRProgram:
-    return IRLowerer().lower_program(program)
+def lower_program(
+    program: ast.Program,
+    expression_types: dict[int, str] | None = None,
+) -> IRProgram:
+    return IRLowerer().lower_program(program, expression_types)
 
 
 class IRLowerer:
-    def lower_program(self, program: ast.Program) -> IRProgram:
+    def lower_program(
+        self,
+        program: ast.Program,
+        expression_types: dict[int, str] | None = None,
+    ) -> IRProgram:
         self._next_id = 0
+        self._expression_types = expression_types or {}
         self._function_targets = self._build_function_targets(program)
         libraries = [using.name for using in program.usings]
         statements = [self._lower_statement(statement) for statement in program.statements]
@@ -173,6 +188,9 @@ class IRLowerer:
     def _new_node_id(self, kind: str, span: SourceSpan) -> str:
         self._next_id += 1
         return f"ir:{kind}:{span.line}:{span.column}:{span.length}:{self._next_id}"
+
+    def _resolved_type(self, expression: ast.Expression, fallback: str = "unknown") -> str:
+        return self._expression_types.get(id(expression), fallback)
 
     def _lower_statement(self, statement: ast.Statement) -> IRStatement:
         if isinstance(statement, ast.SetStatement):
@@ -237,30 +255,35 @@ class IRLowerer:
         if isinstance(expression, ast.StringLiteral):
             return IRString(
                 value=expression.value,
+                resolved_type=self._resolved_type(expression, "string"),
                 span=expression.span,
                 node_id=self._new_node_id("string", expression.span),
             )
         if isinstance(expression, ast.IntegerLiteral):
             return IRInteger(
                 value=expression.value,
+                resolved_type=self._resolved_type(expression, "integer"),
                 span=expression.span,
                 node_id=self._new_node_id("integer", expression.span),
             )
         if isinstance(expression, ast.FloatLiteral):
             return IRFloat(
                 value=expression.value,
+                resolved_type=self._resolved_type(expression, "float"),
                 span=expression.span,
                 node_id=self._new_node_id("float", expression.span),
             )
         if isinstance(expression, ast.BooleanLiteral):
             return IRBoolean(
                 value=expression.value,
+                resolved_type=self._resolved_type(expression, "boolean"),
                 span=expression.span,
                 node_id=self._new_node_id("boolean", expression.span),
             )
         if isinstance(expression, ast.Identifier):
             return IRReference(
                 name=expression.name,
+                resolved_type=self._resolved_type(expression, "unknown"),
                 span=expression.span,
                 node_id=self._new_node_id("reference", expression.span),
             )
@@ -269,6 +292,7 @@ class IRLowerer:
                 left=self._lower_expression(expression.left),
                 operator=expression.operator,
                 right=self._lower_expression(expression.right),
+                resolved_type=self._resolved_type(expression, "unknown"),
                 span=expression.span,
                 node_id=self._new_node_id("binary", expression.span),
             )
@@ -288,6 +312,7 @@ class IRLowerer:
                 target_id=target.target_id,
                 expected_parameter_types=target.parameter_types,
                 declared_return_type=target.return_type,
+                resolved_type=self._resolved_type(expression, target.return_type),
                 arguments=[self._lower_expression(arg) for arg in expression.arguments],
                 span=expression.span,
                 node_id=self._new_node_id("call", expression.span),
