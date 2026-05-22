@@ -17,6 +17,8 @@ from cleartext.compiler import (
 from cleartext.errors import ClearTextError
 from cleartext.libraries import list_libraries, list_library_load_errors
 
+JSON_SCHEMA_VERSION = "1"
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cleartext")
@@ -103,6 +105,8 @@ def _compile_command(
     except ClearTextError as error:
         if as_json:
             payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "compile",
                 "ok": False,
                 "path": str(path),
                 "error": _error_payload(error, source),
@@ -110,7 +114,11 @@ def _compile_command(
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 1
         if json_errors:
-            payload = {"error": _error_payload(error, source)}
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "compile",
+                "error": _error_payload(error, source),
+            }
             print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
             return 1
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
@@ -122,6 +130,8 @@ def _compile_command(
         if stdout:
             if as_json:
                 payload = {
+                    "schema_version": JSON_SCHEMA_VERSION,
+                    "command": "compile",
                     "ok": True,
                     "path": str(path),
                     "output_kind": output_kind,
@@ -138,6 +148,8 @@ def _compile_command(
         output_path.write_text(ir_json, encoding="utf-8")
         if as_json:
             payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "compile",
                 "ok": True,
                 "path": str(path),
                 "output_kind": output_kind,
@@ -154,6 +166,8 @@ def _compile_command(
     if stdout:
         if as_json:
             payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "compile",
                 "ok": True,
                 "path": str(path),
                 "output_kind": "python",
@@ -170,6 +184,8 @@ def _compile_command(
     output_path.write_text(python, encoding="utf-8")
     if as_json:
         payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "compile",
             "ok": True,
             "path": str(path),
             "output_kind": "python",
@@ -194,6 +210,8 @@ def _validate_command(path: Path, as_json: bool) -> int:
     except ClearTextError as error:
         if as_json:
             payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "validate",
                 "ok": False,
                 "path": str(path),
                 "error": _error_payload(error, source),
@@ -204,6 +222,8 @@ def _validate_command(path: Path, as_json: bool) -> int:
         return 1
     if as_json:
         payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "validate",
             "ok": True,
             "path": str(path),
             "summary": {
@@ -238,6 +258,8 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
     load_errors = list_library_load_errors()
     if as_json:
         payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "libraries",
             "libraries": [
                 {
                     "name": library.name,
