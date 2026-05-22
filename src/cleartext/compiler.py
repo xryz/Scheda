@@ -7,14 +7,26 @@ from pathlib import Path
 
 from cleartext import ir
 from cleartext.ir import IRExpression, IRProgram, IRStatement
-from cleartext.libraries import get_library
+from cleartext.libraries import get_library, resolve_library
 from cleartext.parser import parse_source
 from cleartext.typesys import TypeCheckResult, check_program
 
 
 @dataclass(frozen=True)
+class ResolvedLibrarySummary:
+    selector: str
+    resolved_name: str
+    namespace: str
+    version: str
+
+
+@dataclass(frozen=True)
 class ValidationSummary:
     libraries: list[str]
+    resolved_libraries: list[ResolvedLibrarySummary]
+    source_sha256: str
+    source_byte_count: int
+    source_line_count: int
     statement_count: int
     function_count: int
     expression_count: int
@@ -47,11 +59,34 @@ def validate_source_with_summary(source: str) -> ValidationSummary:
     program = parse_source(source)
     type_info = check_program(program)
     ir_program = ir.lower_program(program, type_info.expression_types)
+    resolved_libraries: list[ResolvedLibrarySummary] = []
+    for using in program.usings:
+        selector = using.name if using.version is None else f"{using.name}@{using.version}"
+        resolved = resolve_library(using.name, using.version)
+        if resolved is None:
+            continue
+        resolved_libraries.append(
+            ResolvedLibrarySummary(
+                selector=selector,
+                resolved_name=resolved.name,
+                namespace=resolved.namespace,
+                version=resolved.version,
+            )
+        )
     statement_count, function_count, expression_count = _count_ir_nodes(ir_program)
     ast_fingerprint = _fingerprint_jsonable(asdict(program))
     ir_fingerprint = _fingerprint_jsonable(ir.serialize_program(ir_program))
+    source_sha256 = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    source_byte_count = len(source.encode("utf-8"))
+    source_line_count = (
+        0 if not source else source.count("\n") + (0 if source.endswith("\n") else 1)
+    )
     return ValidationSummary(
         libraries=list(ir_program.libraries),
+        resolved_libraries=resolved_libraries,
+        source_sha256=source_sha256,
+        source_byte_count=source_byte_count,
+        source_line_count=source_line_count,
         statement_count=statement_count,
         function_count=function_count,
         expression_count=expression_count,

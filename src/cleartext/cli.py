@@ -202,6 +202,18 @@ def _validate_command(path: Path, as_json: bool) -> int:
             "path": str(path),
             "summary": {
                 "libraries": summary.libraries,
+                "resolved_libraries": [
+                    {
+                        "selector": item.selector,
+                        "resolved_name": item.resolved_name,
+                        "namespace": item.namespace,
+                        "version": item.version,
+                    }
+                    for item in summary.resolved_libraries
+                ],
+                "source_sha256": summary.source_sha256,
+                "source_byte_count": summary.source_byte_count,
+                "source_line_count": summary.source_line_count,
                 "statement_count": summary.statement_count,
                 "function_count": summary.function_count,
                 "expression_count": summary.expression_count,

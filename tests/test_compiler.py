@@ -518,6 +518,26 @@ def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
     assert payload["ok"] is True
     assert payload["path"] == str(source_path)
     assert payload["summary"]["libraries"] == ["core", "io"]
+    assert payload["summary"]["resolved_libraries"] == [
+        {
+            "selector": "core",
+            "resolved_name": "core",
+            "namespace": "cleartext.core",
+            "version": "1.0.0",
+        },
+        {
+            "selector": "io",
+            "resolved_name": "io",
+            "namespace": "cleartext.io",
+            "version": "1.0.0",
+        },
+    ]
+    source_text = source_path.read_text(encoding="utf-8")
+    assert payload["summary"]["source_sha256"] == hashlib.sha256(
+        source_text.encode("utf-8")
+    ).hexdigest()
+    assert payload["summary"]["source_byte_count"] == len(source_text.encode("utf-8"))
+    assert payload["summary"]["source_line_count"] == _line_count(source_text)
     assert payload["summary"]["statement_count"] == 2
     assert payload["summary"]["function_count"] == 0
     assert payload["summary"]["expression_count"] == 2
@@ -539,6 +559,7 @@ def test_cli_validate_json_fingerprints_are_stable(tmp_path: Path, capsys) -> No
 
     assert first_exit == 0
     assert second_exit == 0
+    assert first_payload["summary"]["source_sha256"] == second_payload["summary"]["source_sha256"]
     assert (
         first_payload["summary"]["ast_fingerprint"]
         == second_payload["summary"]["ast_fingerprint"]
