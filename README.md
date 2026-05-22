@@ -41,9 +41,11 @@ Run a command through the activated environment in one step:
 ```powershell
 cleartext compile examples/hello.ct
 cleartext compile examples/hello.ct --stdout
+cleartext compile examples/hello.ct --json-errors
 ```
 
 Without `--stdout`, the compiler writes a `.py` file next to the source file.
+With `--json-errors`, compiler errors are emitted as machine-readable JSON on stderr.
 
 Inspect loaded library contracts and schema load health:
 
@@ -171,3 +173,11 @@ Possible fixes are limited to syntax or declared-contract fixes. The compiler do
 Release timeline and sprint/commit cadence:
 
 - `docs/release-plan.md`
+
+## Windows Line Endings
+
+The repo is configured for CRLF text files on Windows:
+
+- `.gitattributes` enforces `eol=crlf`
+- `.editorconfig` sets `end_of_line=crlf`
+- `setup.ps1` configures repository Git EOL defaults (`core.autocrlf=true`, `core.eol=crlf`)

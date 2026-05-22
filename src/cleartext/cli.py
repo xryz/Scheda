@@ -21,6 +21,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print Python instead of writing a file.",
     )
+    compile_parser.add_argument(
+        "--json-errors",
+        action="store_true",
+        help="Emit compiler errors as JSON.",
+    )
 
     libraries_parser = subcommands.add_parser(
         "libraries",
@@ -42,17 +47,33 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "compile":
-        return _compile_command(args.path, args.stdout)
+        return _compile_command(args.path, args.stdout, args.json_errors)
     if args.command == "libraries":
         return _libraries_command(verbose=args.verbose, as_json=args.json)
     raise AssertionError(f"Unhandled command: {args.command}")
 
 
-def _compile_command(path: Path, stdout: bool) -> int:
+def _compile_command(path: Path, stdout: bool, json_errors: bool) -> int:
     try:
         source = path.read_text(encoding="utf-8")
         python = compile_file(path)
     except ClearTextError as error:
+        if json_errors:
+            payload = {
+                "error": {
+                    "code": error.code,
+                    "title": error.title,
+                    "message": error.message,
+                    "span": {
+                        "line": error.span.line,
+                        "column": error.span.column,
+                        "length": error.span.length,
+                    },
+                    "possible_fixes": error.possible_fixes,
+                }
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
+            return 1
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
         return 1
     if stdout:

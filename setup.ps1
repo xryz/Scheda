@@ -25,6 +25,21 @@ function Get-RequiredCommand {
     return $command
 }
 
+function Set-GitLineEndingDefaults {
+    param([string]$RepoPath)
+
+    $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+    if (-not $gitCommand) {
+        Write-Step "Skipping Git line-ending setup (git not found on PATH)"
+        return
+    }
+
+    Write-Step "Configuring repository Git line-ending defaults (CRLF)"
+    & $gitCommand.Source -C $RepoPath config core.autocrlf true | Out-Null
+    & $gitCommand.Source -C $RepoPath config core.eol crlf | Out-Null
+    & $gitCommand.Source -C $RepoPath config core.safecrlf warn | Out-Null
+}
+
 function Test-CondaEnvExists {
     param([string]$Name)
 
@@ -46,6 +61,7 @@ function Get-CondaPythonPath {
 
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location -LiteralPath $repoRoot
+Set-GitLineEndingDefaults -RepoPath $repoRoot
 
 Write-Step "Checking required tools"
 $uvCommand = Get-RequiredCommand -Name "uv"

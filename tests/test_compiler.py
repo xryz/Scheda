@@ -197,3 +197,19 @@ def test_cli_libraries_json_error_output(monkeypatch, capsys) -> None:
     payload = json.loads(output)
     assert exit_code == 1
     assert payload["schema_load_errors"][0]["library_name"] == "broken"
+
+
+def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
+    exit_code = main(["compile", "examples/hello.ct", "--json-errors"])
+    assert exit_code == 0
+    assert capsys.readouterr().err == ""
+
+    broken = tmp_path / "broken.ct"
+    broken.write_text("using core.\nusing io.\n\nShow total.\n", encoding="utf-8")
+
+    exit_code = main(["compile", str(broken), "--json-errors"])
+    stderr_output = capsys.readouterr().err
+    payload = json.loads(stderr_output)
+    assert exit_code == 1
+    assert payload["error"]["code"] == "CT1002"
+    assert "possible_fixes" in payload["error"]
