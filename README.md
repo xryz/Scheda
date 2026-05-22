@@ -149,6 +149,7 @@ IR expressions also carry resolved type metadata from the checker, so downstream
 
 Library contracts are now schema-driven. Built-in contracts live under `src/cleartext/libraries/schemas/*.toml` and are loaded at compiler startup.
 Schema loading now includes semantic collision validation for function source names, symbol names, and library identity (`namespace@version`).
+If a used library contract declares `python_imports`, those imports are emitted deterministically in generated Python.
 
 ## Error Style
 

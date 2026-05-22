@@ -4,6 +4,8 @@ from pathlib import Path
 from cleartext import ir
 from cleartext.cli import main
 from cleartext.compiler import compile_source, lower_source_to_ir
+from cleartext.libraries import get_library as get_library_contract
+from cleartext.libraries.contracts import LibraryContract
 
 
 def test_compiles_set_show_and_arithmetic() -> None:
@@ -105,6 +107,35 @@ def test_compiles_then_composition_expression() -> None:
     )
 
     assert "result = square(increment(3))" in python
+
+
+def test_compiler_emits_python_imports_for_used_library(monkeypatch) -> None:
+    base_io = get_library_contract("io")
+    assert base_io is not None
+    io_with_import = LibraryContract(
+        name=base_io.name,
+        description=base_io.description,
+        namespace=base_io.namespace,
+        version=base_io.version,
+        python_imports=("from math import sqrt",),
+        functions=base_io.functions,
+        required_options=base_io.required_options,
+    )
+
+    def _patched_get_library(name: str):
+        if name == "io":
+            return io_with_import
+        return get_library_contract(name)
+
+    monkeypatch.setattr("cleartext.compiler.get_library", _patched_get_library)
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set value to 9.\n"
+        "Show value.\n"
+    )
+
+    assert "from math import sqrt" in python
 
 
 def test_lowers_to_ir_with_canonical_function_symbols() -> None:
