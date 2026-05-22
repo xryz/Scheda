@@ -383,6 +383,44 @@ def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     assert payload["error"]["source_excerpt"]["line_text"] == "Show total."
 
 
+def test_cli_compile_emit_ir_json_errors_success_stdout(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "hello.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--emit-ir", "--stdout", "--json-errors"])
+
+    captured = capsys.readouterr()
+    ir_payload = json.loads(captured.out)
+    assert exit_code == 0
+    assert captured.err == ""
+    assert ir_payload["kind"] == "program"
+    assert ir_payload["libraries"] == ["core", "io"]
+
+
+def test_cli_compile_emit_ir_json_errors_failure_is_stderr_json(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "broken.ct"
+    source_path.write_text("using core.\nusing io.\n\nShow total.\n", encoding="utf-8")
+
+    exit_code = main(["compile", str(source_path), "--emit-ir", "--json-errors"])
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.err)
+    assert exit_code == 1
+    assert captured.out == ""
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "compile"
+    assert payload["compat"] == "compile_json_v1"
+    assert payload["ok"] is False
+    assert payload["path"] == str(source_path)
+    assert payload["warnings"] == []
+    assert payload["error"]["code"] == "CT1002"
+
+
 def test_cli_compile_json_success_stdout(tmp_path: Path, capsys) -> None:
     source_path = tmp_path / "hello.ct"
     source_path.write_text(
