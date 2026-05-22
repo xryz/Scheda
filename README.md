@@ -44,10 +44,12 @@ Run a command through the activated environment in one step:
 cleartext compile examples/hello.ct
 cleartext compile examples/hello.ct --stdout
 cleartext compile examples/hello.ct --json-errors
+cleartext compile examples/hello.ct --emit-ir --stdout
 ```
 
 Without `--stdout`, the compiler writes a `.py` file next to the source file.
 With `--json-errors`, compiler errors are emitted as machine-readable JSON on stderr.
+With `--emit-ir`, typed IR JSON is emitted instead of Python (`.ir.json` file unless `--stdout` is used).
 
 Inspect loaded library contracts and schema load health:
 

@@ -318,6 +318,40 @@ def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     assert "possible_fixes" in payload["error"]
 
 
+def test_cli_emit_ir_stdout(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "hello.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--emit-ir", "--stdout"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["kind"] == "program"
+    assert payload["libraries"] == ["core", "io"]
+    first_statement = payload["statements"][0]
+    assert first_statement["kind"] == "assign"
+    assert first_statement["expression"]["resolved_type"] == "string"
+
+
+def test_cli_emit_ir_writes_file(tmp_path: Path) -> None:
+    source_path = tmp_path / "hello.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--emit-ir"])
+
+    assert exit_code == 0
+    ir_path = tmp_path / "hello.ir.json"
+    payload = json.loads(ir_path.read_text(encoding="utf-8"))
+    assert payload["kind"] == "program"
+    assert payload["statements"][1]["kind"] == "show"
+
+
 def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:
     ids: list[str] = [program.node_id]
 

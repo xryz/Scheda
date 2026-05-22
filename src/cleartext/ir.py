@@ -143,6 +143,10 @@ def lower_program(
     return IRLowerer().lower_program(program, expression_types)
 
 
+def serialize_program(program: IRProgram) -> dict:
+    return _serialize_statement_or_program(program)
+
+
 class IRLowerer:
     def lower_program(
         self,
@@ -318,3 +322,116 @@ class IRLowerer:
                 node_id=self._new_node_id("call", expression.span),
             )
         raise AssertionError(f"Unhandled AST expression: {expression!r}")
+
+
+def _base_payload(node: IRNode) -> dict:
+    return {
+        "node_id": node.node_id,
+        "span": {
+            "line": node.span.line,
+            "column": node.span.column,
+            "length": node.span.length,
+        },
+    }
+
+
+def _serialize_statement_or_program(node: IRProgram | IRStatement) -> dict:
+    payload = _base_payload(node)
+    if isinstance(node, IRProgram):
+        payload["kind"] = "program"
+        payload["libraries"] = list(node.libraries)
+        payload["statements"] = [_serialize_statement_or_program(stmt) for stmt in node.statements]
+        return payload
+    if isinstance(node, IRAssign):
+        payload["kind"] = "assign"
+        payload["name"] = node.name
+        payload["expression"] = _serialize_expression(node.expression)
+        return payload
+    if isinstance(node, IRShow):
+        payload["kind"] = "show"
+        payload["expression"] = _serialize_expression(node.expression)
+        return payload
+    if isinstance(node, IRReturn):
+        payload["kind"] = "return"
+        payload["expression"] = _serialize_expression(node.expression)
+        return payload
+    if isinstance(node, IRFunction):
+        payload["kind"] = "function"
+        payload["source_name"] = node.source_name
+        payload["symbol_name"] = node.symbol_name
+        payload["function_id"] = node.function_id
+        payload["parameters"] = [
+            {
+                **_base_payload(parameter),
+                "kind": "parameter",
+                "name": parameter.name,
+                "type_name": parameter.type_name,
+            }
+            for parameter in node.parameters
+        ]
+        payload["body"] = [_serialize_statement_or_program(stmt) for stmt in node.body]
+        return payload
+    if isinstance(node, IRIf):
+        payload["kind"] = "if"
+        payload["condition"] = _serialize_expression(node.condition)
+        payload["then_body"] = [_serialize_statement_or_program(stmt) for stmt in node.then_body]
+        payload["otherwise_body"] = [
+            _serialize_statement_or_program(stmt) for stmt in node.otherwise_body
+        ]
+        return payload
+    if isinstance(node, IRRepeat):
+        payload["kind"] = "repeat"
+        payload["item_name"] = node.item_name
+        payload["collection"] = _serialize_expression(node.collection)
+        payload["body"] = [_serialize_statement_or_program(stmt) for stmt in node.body]
+        return payload
+    raise AssertionError(f"Unhandled IR statement/program: {node!r}")
+
+
+def _serialize_expression(expression: IRExpression) -> dict:
+    payload = _base_payload(expression)
+    if isinstance(expression, IRString):
+        payload["kind"] = "string"
+        payload["value"] = expression.value
+        payload["resolved_type"] = expression.resolved_type
+        return payload
+    if isinstance(expression, IRInteger):
+        payload["kind"] = "integer"
+        payload["value"] = expression.value
+        payload["resolved_type"] = expression.resolved_type
+        return payload
+    if isinstance(expression, IRFloat):
+        payload["kind"] = "float"
+        payload["value"] = expression.value
+        payload["resolved_type"] = expression.resolved_type
+        return payload
+    if isinstance(expression, IRBoolean):
+        payload["kind"] = "boolean"
+        payload["value"] = expression.value
+        payload["resolved_type"] = expression.resolved_type
+        return payload
+    if isinstance(expression, IRReference):
+        payload["kind"] = "reference"
+        payload["name"] = expression.name
+        payload["resolved_type"] = expression.resolved_type
+        return payload
+    if isinstance(expression, IRBinary):
+        payload["kind"] = "binary"
+        payload["operator"] = expression.operator
+        payload["resolved_type"] = expression.resolved_type
+        payload["left"] = _serialize_expression(expression.left)
+        payload["right"] = _serialize_expression(expression.right)
+        return payload
+    if isinstance(expression, IRCall):
+        payload["kind"] = "call"
+        payload["source_name"] = expression.source_name
+        payload["symbol_name"] = expression.symbol_name
+        payload["target_id"] = expression.target_id
+        payload["expected_parameter_types"] = list(expression.expected_parameter_types)
+        payload["declared_return_type"] = expression.declared_return_type
+        payload["resolved_type"] = expression.resolved_type
+        payload["arguments"] = [
+            _serialize_expression(argument) for argument in expression.arguments
+        ]
+        return payload
+    raise AssertionError(f"Unhandled IR expression: {expression!r}")

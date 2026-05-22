@@ -5,7 +5,8 @@ import json
 import sys
 from pathlib import Path
 
-from cleartext.compiler import compile_file
+from cleartext import ir
+from cleartext.compiler import compile_file, lower_file_to_ir
 from cleartext.errors import ClearTextError
 from cleartext.libraries import list_libraries, list_library_load_errors
 
@@ -25,6 +26,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--json-errors",
         action="store_true",
         help="Emit compiler errors as JSON.",
+    )
+    compile_parser.add_argument(
+        "--emit-ir",
+        action="store_true",
+        help="Emit typed IR JSON instead of Python code.",
     )
 
     libraries_parser = subcommands.add_parser(
@@ -47,16 +53,20 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "compile":
-        return _compile_command(args.path, args.stdout, args.json_errors)
+        return _compile_command(args.path, args.stdout, args.json_errors, args.emit_ir)
     if args.command == "libraries":
         return _libraries_command(verbose=args.verbose, as_json=args.json)
     raise AssertionError(f"Unhandled command: {args.command}")
 
 
-def _compile_command(path: Path, stdout: bool, json_errors: bool) -> int:
+def _compile_command(path: Path, stdout: bool, json_errors: bool, emit_ir: bool) -> int:
     try:
         source = path.read_text(encoding="utf-8")
-        python = compile_file(path)
+        if emit_ir:
+            compiled_ir = lower_file_to_ir(path)
+            ir_payload = ir.serialize_program(compiled_ir)
+        else:
+            python = compile_file(path)
     except ClearTextError as error:
         if json_errors:
             payload = {
@@ -76,6 +86,15 @@ def _compile_command(path: Path, stdout: bool, json_errors: bool) -> int:
             return 1
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
         return 1
+    if emit_ir:
+        ir_json = json.dumps(ir_payload, indent=2, sort_keys=True)
+        if stdout:
+            print(ir_json)
+            return 0
+        output_path = path.with_suffix(".ir.json")
+        output_path.write_text(ir_json + "\n", encoding="utf-8")
+        print(f"Wrote {output_path}")
+        return 0
     if stdout:
         print(python, end="")
         return 0
