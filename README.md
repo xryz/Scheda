@@ -60,6 +60,7 @@ Compile and validate JSON error payloads include `source_excerpt` with `line_tex
 JSON `warnings` can include soft diagnostics such as `CTW1001` (unused non-core `using` library), `CTW1002` (unused top-level variable), `CTW1003` (unused function), and `CTW1004` (unused function parameter).
 `--strict-warnings` returns exit code `2` when warnings are present.
 When combined with `--json`, strict warning failures include the same validation `summary` shape as success payloads.
+When combined with `--json-errors`, strict warning failures are emitted as JSON on stderr.
 With `--emit-ir`, typed IR JSON is emitted instead of Python (`.ir.json` file unless `--stdout` is used).
 `validate` parses and type-checks without writing output files.
 `validate --json` includes a summary with resolved library identities, source metadata (`sha256`, bytes, lines), structural counts, and deterministic AST/IR fingerprints for cache and pipeline checks.

@@ -671,6 +671,33 @@ def test_cli_compile_json_strict_warnings_fails(tmp_path: Path, capsys) -> None:
     assert payload["summary"]["libraries"] == ["core", "io"]
 
 
+def test_cli_compile_json_errors_strict_warnings_fails_with_stderr_json(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--json-errors", "--strict-warnings"])
+
+    captured = capsys.readouterr()
+    stdout_output = captured.out
+    stderr_output = captured.err
+    payload = json.loads(stderr_output)
+    assert exit_code == 2
+    assert stdout_output == ""
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "compile"
+    assert payload["compat"] == "compile_json_v1"
+    assert payload["error"]["code"] == "CTW0001"
+    assert payload["warnings"]
+    assert payload["warnings"][0]["code"] == "CTW1002"
+    assert payload["summary"]["warning_count"] >= 1
+    assert payload["summary"]["libraries"] == ["core", "io"]
+
+
 def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
     source_path = tmp_path / "valid.ct"
     source_path.write_text(

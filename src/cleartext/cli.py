@@ -123,6 +123,11 @@ def _compile_command(
         source = path.read_text(encoding="utf-8")
         summary = validate_source_with_summary(source) if as_json or strict_warnings else None
         if strict_warnings and summary is not None and summary.warnings:
+            strict_warning_error = {
+                "code": "CTW0001",
+                "title": "Warnings treated as errors",
+                "message": "Compilation produced warnings while --strict-warnings was enabled.",
+            }
             if as_json:
                 payload = {
                     "schema_version": JSON_SCHEMA_VERSION,
@@ -132,15 +137,20 @@ def _compile_command(
                     "path": str(path),
                     "warnings": _warnings_payload(summary),
                     "summary": _validation_summary_payload(summary),
-                    "error": {
-                        "code": "CTW0001",
-                        "title": "Warnings treated as errors",
-                        "message": (
-                            "Compilation produced warnings while --strict-warnings was enabled."
-                        ),
-                    },
+                    "error": strict_warning_error,
                 }
                 print(json.dumps(payload, indent=2, sort_keys=True))
+                return 2
+            if json_errors:
+                payload = {
+                    "schema_version": JSON_SCHEMA_VERSION,
+                    "command": "compile",
+                    "compat": COMPAT_COMPILE,
+                    "warnings": _warnings_payload(summary),
+                    "summary": _validation_summary_payload(summary),
+                    "error": strict_warning_error,
+                }
+                print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
                 return 2
             _print_warnings(summary)
             print("Warnings treated as errors (--strict-warnings).", file=sys.stderr)
