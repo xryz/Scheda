@@ -45,11 +45,14 @@ cleartext compile examples/hello.ct
 cleartext compile examples/hello.ct --stdout
 cleartext compile examples/hello.ct --json-errors
 cleartext compile examples/hello.ct --emit-ir --stdout
+cleartext validate examples/hello.ct
+cleartext validate examples/hello.ct --json
 ```
 
 Without `--stdout`, the compiler writes a `.py` file next to the source file.
 With `--json-errors`, compiler errors are emitted as machine-readable JSON on stderr.
 With `--emit-ir`, typed IR JSON is emitted instead of Python (`.ir.json` file unless `--stdout` is used).
+`validate` parses and type-checks without writing output files.
 
 Inspect loaded library contracts and schema load health:
 

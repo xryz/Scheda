@@ -20,6 +20,16 @@ def compile_file(path: str | Path) -> str:
     return compile_source(source_path.read_text(encoding="utf-8"))
 
 
+def validate_source(source: str) -> TypeCheckResult:
+    program = parse_source(source)
+    return check_program(program)
+
+
+def validate_file(path: str | Path) -> TypeCheckResult:
+    source_path = Path(path)
+    return validate_source(source_path.read_text(encoding="utf-8"))
+
+
 def lower_file_to_ir(path: str | Path) -> IRProgram:
     source_path = Path(path)
     return lower_source_to_ir(source_path.read_text(encoding="utf-8"))

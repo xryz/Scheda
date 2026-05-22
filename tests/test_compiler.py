@@ -393,6 +393,39 @@ def test_cli_emit_ir_writes_file(tmp_path: Path) -> None:
     assert payload["statements"][1]["kind"] == "show"
 
 
+def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "valid.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path)])
+    plain_output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Validated" in plain_output
+
+    exit_code = main(["validate", str(source_path), "--json"])
+    json_output = capsys.readouterr().out
+    payload = json.loads(json_output)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["path"] == str(source_path)
+
+
+def test_cli_validate_json_error(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "broken.ct"
+    source_path.write_text("using core.\nusing io.\n\nShow total.\n", encoding="utf-8")
+
+    exit_code = main(["validate", str(source_path), "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "CT1002"
+    assert "possible_fixes" in payload["error"]
+
+
 def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:
     ids: list[str] = [program.node_id]
 

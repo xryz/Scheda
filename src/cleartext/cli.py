@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from cleartext import ir
-from cleartext.compiler import compile_file, lower_file_to_ir
+from cleartext.compiler import compile_file, lower_file_to_ir, validate_file
 from cleartext.errors import ClearTextError
 from cleartext.libraries import list_libraries, list_library_load_errors
 
@@ -33,6 +33,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit typed IR JSON instead of Python code.",
     )
 
+    validate_parser = subcommands.add_parser(
+        "validate",
+        help="Parse and type-check a .ct file without writing output files.",
+    )
+    validate_parser.add_argument("path", type=Path)
+    validate_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable validation diagnostics.",
+    )
+
     libraries_parser = subcommands.add_parser(
         "libraries",
         help="List loaded library contracts and schema load errors.",
@@ -54,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "compile":
         return _compile_command(args.path, args.stdout, args.json_errors, args.emit_ir)
+    if args.command == "validate":
+        return _validate_command(args.path, as_json=args.json)
     if args.command == "libraries":
         return _libraries_command(verbose=args.verbose, as_json=args.json)
     raise AssertionError(f"Unhandled command: {args.command}")
@@ -101,6 +114,24 @@ def _compile_command(path: Path, stdout: bool, json_errors: bool, emit_ir: bool)
     output_path = path.with_suffix(".py")
     output_path.write_text(python, encoding="utf-8")
     print(f"Wrote {output_path}")
+    return 0
+
+
+def _validate_command(path: Path, as_json: bool) -> int:
+    try:
+        source = path.read_text(encoding="utf-8")
+        validate_file(path)
+    except ClearTextError as error:
+        if as_json:
+            payload = {"ok": False, "path": str(path), "error": _error_payload(error)}
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
+        print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
+        return 1
+    if as_json:
+        print(json.dumps({"ok": True, "path": str(path)}, indent=2, sort_keys=True))
+    else:
+        print(f"Validated {path}")
     return 0
 
 
@@ -179,6 +210,20 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
 
     print("\nSchema load errors: none")
     return 0
+
+
+def _error_payload(error: ClearTextError) -> dict:
+    return {
+        "code": error.code,
+        "title": error.title,
+        "message": error.message,
+        "span": {
+            "line": error.span.line,
+            "column": error.span.column,
+            "length": error.span.length,
+        },
+        "possible_fixes": error.possible_fixes,
+    }
 
 
 if __name__ == "__main__":
