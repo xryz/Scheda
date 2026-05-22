@@ -64,6 +64,7 @@ JSON `warnings` can include soft diagnostics such as `CTW1001` (unused non-core 
 When combined with `--json`, strict warning failures include the same validation `summary` shape as success payloads.
 When combined with `--json-errors`, strict warning failures are emitted as JSON on stderr.
 Plain `--strict-warnings` mode prints warning details and a total warning count on stderr.
+`--strict-warnings` fails before writing Python or IR output files.
 With `--emit-ir`, typed IR JSON is emitted instead of Python (`.ir.json` file unless `--stdout` is used).
 `validate` parses and type-checks without writing output files.
 `validate --json` includes a summary with resolved library identities, source metadata (`sha256`, bytes, lines), structural counts, and deterministic AST/IR fingerprints for cache and pipeline checks.
