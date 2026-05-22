@@ -648,6 +648,7 @@ def test_cli_compile_strict_warnings_plain_fails_and_skips_output(
     stderr_output = capsys.readouterr().err
     assert exit_code == 2
     assert "CTW1002" in stderr_output
+    assert "Total warnings: 1" in stderr_output
     assert "Warnings treated as errors" in stderr_output
     assert not (tmp_path / "warn.py").exists()
 
@@ -929,6 +930,7 @@ def test_cli_validate_strict_warnings_plain_fails(tmp_path: Path, capsys) -> Non
     stderr_output = capsys.readouterr().err
     assert exit_code == 2
     assert "CTW1002" in stderr_output
+    assert "Total warnings: 1" in stderr_output
     assert "Warnings treated as errors" in stderr_output
 
 

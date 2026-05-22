@@ -159,7 +159,8 @@ def _compile_command(
                 }
                 print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
                 return 2
-            _print_warnings(summary)
+            warning_count = _print_warnings(summary)
+            print(f"Total warnings: {warning_count}", file=sys.stderr)
             print("Warnings treated as errors (--strict-warnings).", file=sys.stderr)
             return 2
         if emit_ir:
@@ -320,7 +321,8 @@ def _validate_command(
                 }
                 print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
                 return 2
-            _print_warnings(summary)
+            warning_count = _print_warnings(summary)
+            print(f"Total warnings: {warning_count}", file=sys.stderr)
             print("Warnings treated as errors (--strict-warnings).", file=sys.stderr)
             return 2
     except ClearTextError as error:
@@ -364,14 +366,16 @@ def _validate_command(
     return 0
 
 
-def _print_warnings(summary) -> None:
-    for warning in _warnings_payload(summary):
+def _print_warnings(summary) -> int:
+    warnings = _warnings_payload(summary)
+    for warning in warnings:
         span = warning["span"]
         print(
             f"{warning['code']} at line {span['line']}, column {span['column']}: "
             f"{warning['message']}",
             file=sys.stderr,
         )
+    return len(warnings)
 
 
 def _libraries_command(verbose: bool, as_json: bool) -> int:
