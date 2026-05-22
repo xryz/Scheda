@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+import json
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from cleartext import ir
@@ -16,6 +18,8 @@ class ValidationSummary:
     statement_count: int
     function_count: int
     expression_count: int
+    ast_fingerprint: str
+    ir_fingerprint: str
 
 
 def compile_source(source: str) -> str:
@@ -44,11 +48,15 @@ def validate_source_with_summary(source: str) -> ValidationSummary:
     type_info = check_program(program)
     ir_program = ir.lower_program(program, type_info.expression_types)
     statement_count, function_count, expression_count = _count_ir_nodes(ir_program)
+    ast_fingerprint = _fingerprint_jsonable(asdict(program))
+    ir_fingerprint = _fingerprint_jsonable(ir.serialize_program(ir_program))
     return ValidationSummary(
         libraries=list(ir_program.libraries),
         statement_count=statement_count,
         function_count=function_count,
         expression_count=expression_count,
+        ast_fingerprint=ast_fingerprint,
+        ir_fingerprint=ir_fingerprint,
     )
 
 
@@ -290,3 +298,8 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
         visit_statement(statement)
 
     return statement_count, function_count, expression_count
+
+
+def _fingerprint_jsonable(payload: object) -> str:
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

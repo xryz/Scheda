@@ -358,6 +358,8 @@ def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     assert exit_code == 1
     assert payload["error"]["code"] == "CT1002"
     assert "possible_fixes" in payload["error"]
+    assert payload["error"]["source_excerpt"]["line"] == 4
+    assert payload["error"]["source_excerpt"]["line_text"] == "Show total."
 
 
 def test_cli_compile_json_success_stdout(tmp_path: Path, capsys) -> None:
@@ -519,6 +521,32 @@ def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
     assert payload["summary"]["statement_count"] == 2
     assert payload["summary"]["function_count"] == 0
     assert payload["summary"]["expression_count"] == 2
+    assert len(payload["summary"]["ast_fingerprint"]) == 64
+    assert len(payload["summary"]["ir_fingerprint"]) == 64
+
+
+def test_cli_validate_json_fingerprints_are_stable(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "valid.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    first_exit = main(["validate", str(source_path), "--json"])
+    first_payload = json.loads(capsys.readouterr().out)
+    second_exit = main(["validate", str(source_path), "--json"])
+    second_payload = json.loads(capsys.readouterr().out)
+
+    assert first_exit == 0
+    assert second_exit == 0
+    assert (
+        first_payload["summary"]["ast_fingerprint"]
+        == second_payload["summary"]["ast_fingerprint"]
+    )
+    assert (
+        first_payload["summary"]["ir_fingerprint"]
+        == second_payload["summary"]["ir_fingerprint"]
+    )
 
 
 def test_cli_validate_json_error(tmp_path: Path, capsys) -> None:
@@ -532,6 +560,9 @@ def test_cli_validate_json_error(tmp_path: Path, capsys) -> None:
     assert payload["ok"] is False
     assert payload["error"]["code"] == "CT1002"
     assert "possible_fixes" in payload["error"]
+    assert payload["error"]["source_excerpt"]["line"] == 4
+    assert payload["error"]["source_excerpt"]["line_text"] == "Show total."
+    assert "^^^^^" in payload["error"]["source_excerpt"]["caret"]
 
 
 def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:

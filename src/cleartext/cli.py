@@ -100,11 +100,15 @@ def _compile_command(
             python = compile_file(path)
     except ClearTextError as error:
         if as_json:
-            payload = {"ok": False, "path": str(path), "error": _error_payload(error)}
+            payload = {
+                "ok": False,
+                "path": str(path),
+                "error": _error_payload(error, source),
+            }
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 1
         if json_errors:
-            payload = {"error": _error_payload(error)}
+            payload = {"error": _error_payload(error, source)}
             print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
             return 1
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
@@ -183,7 +187,11 @@ def _validate_command(path: Path, as_json: bool) -> int:
             validate_file(path)
     except ClearTextError as error:
         if as_json:
-            payload = {"ok": False, "path": str(path), "error": _error_payload(error)}
+            payload = {
+                "ok": False,
+                "path": str(path),
+                "error": _error_payload(error, source),
+            }
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 1
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
@@ -197,6 +205,8 @@ def _validate_command(path: Path, as_json: bool) -> int:
                 "statement_count": summary.statement_count,
                 "function_count": summary.function_count,
                 "expression_count": summary.expression_count,
+                "ast_fingerprint": summary.ast_fingerprint,
+                "ir_fingerprint": summary.ir_fingerprint,
             },
         }
         print(json.dumps(payload, indent=2, sort_keys=True))
@@ -282,8 +292,8 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
     return 0
 
 
-def _error_payload(error: ClearTextError) -> dict:
-    return {
+def _error_payload(error: ClearTextError, source: str | None = None) -> dict:
+    payload = {
         "code": error.code,
         "title": error.title,
         "message": error.message,
@@ -293,6 +303,26 @@ def _error_payload(error: ClearTextError) -> dict:
             "length": error.span.length,
         },
         "possible_fixes": error.possible_fixes,
+    }
+    if source is not None:
+        payload["source_excerpt"] = _source_excerpt(
+            source,
+            error.span.line,
+            error.span.column,
+            error.span.length,
+        )
+    return payload
+
+
+def _source_excerpt(source: str, line: int, column: int, length: int) -> dict:
+    lines = source.splitlines()
+    line_text = lines[line - 1] if 1 <= line <= len(lines) else ""
+    caret_start = max(column, 1)
+    caret_len = max(length, 1)
+    return {
+        "line": line,
+        "line_text": line_text,
+        "caret": (" " * (caret_start - 1)) + ("^" * caret_len),
     }
 
 
