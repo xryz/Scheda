@@ -133,6 +133,8 @@ def test_lowers_to_ir_with_canonical_function_symbols() -> None:
     assert isinstance(assignment.expression, ir.IRCall)
     assert assignment.expression.symbol_name == "calculate_sales_tax"
     assert assignment.expression.target_id == "local:calculate_sales_tax"
+    assert assignment.expression.expected_parameter_types == ("number", "number")
+    assert assignment.expression.declared_return_type == "unknown"
     assert assignment.expression.node_id.startswith("ir:call:")
 
 
@@ -151,6 +153,8 @@ def test_lowers_library_function_call_to_contract_symbol() -> None:
     assert assignment.expression.source_name == "range numbers"
     assert assignment.expression.symbol_name == "range_numbers"
     assert assignment.expression.target_id == "cleartext.core@1.0.0:range_numbers"
+    assert assignment.expression.expected_parameter_types == ("number", "number")
+    assert assignment.expression.declared_return_type == "iterable[number]"
 
 
 def test_ir_node_ids_are_deterministic_for_same_source() -> None:
@@ -258,7 +262,13 @@ def test_cli_libraries_json_error_output(monkeypatch, capsys) -> None:
 
 
 def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
-    exit_code = main(["compile", "examples/hello.ct", "--json-errors"])
+    valid = tmp_path / "valid.ct"
+    valid.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(valid), "--json-errors"])
     assert exit_code == 0
     assert capsys.readouterr().err == ""
 

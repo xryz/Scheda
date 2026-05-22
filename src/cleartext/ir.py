@@ -9,6 +9,14 @@ from cleartext.libraries import get_library
 
 
 @dataclass(frozen=True)
+class FunctionTarget:
+    symbol_name: str
+    target_id: str
+    parameter_types: tuple[str, ...]
+    return_type: str
+
+
+@dataclass(frozen=True)
 class IRNode:
     span: SourceSpan
     node_id: str
@@ -105,6 +113,8 @@ class IRCall(IRNode):
     source_name: str
     symbol_name: str
     target_id: str
+    expected_parameter_types: tuple[str, ...]
+    declared_return_type: str
     arguments: list[IRExpression]
 
 
@@ -136,23 +146,27 @@ class IRLowerer:
             statements=statements,
         )
 
-    def _build_function_targets(self, program: ast.Program) -> dict[str, tuple[str, str]]:
-        targets: dict[str, tuple[str, str]] = {}
+    def _build_function_targets(self, program: ast.Program) -> dict[str, FunctionTarget]:
+        targets: dict[str, FunctionTarget] = {}
         for using in program.usings:
             library = get_library(using.name)
             if library is None:
                 continue
             for function in library.functions:
                 library_id = f"{library.namespace}@{library.version}"
-                targets[function.source_name] = (
-                    function.symbol_name,
-                    f"{library_id}:{function.symbol_name}",
+                targets[function.source_name] = FunctionTarget(
+                    symbol_name=function.symbol_name,
+                    target_id=f"{library_id}:{function.symbol_name}",
+                    parameter_types=tuple(function.parameter_types),
+                    return_type=function.return_type,
                 )
         for statement in program.statements:
             if isinstance(statement, ast.FunctionDef):
-                targets[statement.name] = (
-                    statement.python_name,
-                    f"local:{statement.python_name}",
+                targets[statement.name] = FunctionTarget(
+                    symbol_name=statement.python_name,
+                    target_id=f"local:{statement.python_name}",
+                    parameter_types=tuple(expect.type_name for expect in statement.expects),
+                    return_type="unknown",
                 )
         return targets
 
@@ -259,14 +273,21 @@ class IRLowerer:
                 node_id=self._new_node_id("binary", expression.span),
             )
         if isinstance(expression, ast.FunctionCall):
-            symbol_name, target_id = self._function_targets.get(
+            target = self._function_targets.get(
                 expression.name,
-                (expression.python_name, f"local:{expression.python_name}"),
+                FunctionTarget(
+                    symbol_name=expression.python_name,
+                    target_id=f"local:{expression.python_name}",
+                    parameter_types=(),
+                    return_type="unknown",
+                ),
             )
             return IRCall(
                 source_name=expression.name,
-                symbol_name=symbol_name,
-                target_id=target_id,
+                symbol_name=target.symbol_name,
+                target_id=target.target_id,
+                expected_parameter_types=target.parameter_types,
+                declared_return_type=target.return_type,
                 arguments=[self._lower_expression(arg) for arg in expression.arguments],
                 span=expression.span,
                 node_id=self._new_node_id("call", expression.span),
