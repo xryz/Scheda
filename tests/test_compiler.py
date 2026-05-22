@@ -802,6 +802,36 @@ def test_cli_validate_json_error(tmp_path: Path, capsys) -> None:
     assert "^^^^^" in payload["error"]["source_excerpt"]["caret"]
 
 
+def test_cli_validate_json_errors(tmp_path: Path, capsys) -> None:
+    valid = tmp_path / "valid.ct"
+    valid.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(valid), "--json-errors"])
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert captured.out == ""
+    assert captured.err == ""
+
+    broken = tmp_path / "broken.ct"
+    broken.write_text("using core.\nusing io.\n\nShow total.\n", encoding="utf-8")
+
+    exit_code = main(["validate", str(broken), "--json-errors"])
+    captured = capsys.readouterr()
+    payload = json.loads(captured.err)
+    assert exit_code == 1
+    assert captured.out == ""
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "validate"
+    assert payload["compat"] == "validate_json_v1"
+    assert payload["warnings"] == []
+    assert payload["error"]["code"] == "CT1002"
+    assert payload["error"]["source_excerpt"]["line"] == 4
+    assert payload["error"]["source_excerpt"]["line_text"] == "Show total."
+
+
 def test_cli_validate_json_reports_unused_library_warning(tmp_path: Path, capsys) -> None:
     source_path = tmp_path / "warn.ct"
     source_path.write_text(
@@ -919,6 +949,30 @@ def test_cli_validate_json_strict_warnings_fails(tmp_path: Path, capsys) -> None
     assert payload["warnings"][0]["code"] == "CTW1002"
     assert payload["summary"]["warning_count"] >= 1
     assert payload["summary"]["libraries"] == ["core", "io"]
+
+
+def test_cli_validate_json_errors_strict_warnings_fails_with_stderr_json(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path), "--json-errors", "--strict-warnings"])
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.err)
+    assert exit_code == 2
+    assert captured.out == ""
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "validate"
+    assert payload["compat"] == "validate_json_v1"
+    assert payload["error"]["code"] == "CTW0001"
+    assert payload["warnings"]
+    assert payload["warnings"][0]["code"] == "CTW1002"
+    assert payload["summary"]["warning_count"] >= 1
 
 
 def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:

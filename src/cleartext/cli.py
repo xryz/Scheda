@@ -61,10 +61,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Parse and type-check a .ct file without writing output files.",
     )
     validate_parser.add_argument("path", type=Path)
-    validate_parser.add_argument(
+    validate_json_group = validate_parser.add_mutually_exclusive_group()
+    validate_json_group.add_argument(
         "--json",
         action="store_true",
         help="Emit machine-readable validation diagnostics.",
+    )
+    validate_json_group.add_argument(
+        "--json-errors",
+        action="store_true",
+        help="Emit validation errors as JSON.",
     )
     validate_parser.add_argument(
         "--strict-warnings",
@@ -104,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         return _validate_command(
             args.path,
             as_json=args.json,
+            json_errors=args.json_errors,
             strict_warnings=args.strict_warnings,
         )
     if args.command == "libraries":
@@ -270,7 +277,12 @@ def _compile_command(
     return 0
 
 
-def _validate_command(path: Path, as_json: bool, strict_warnings: bool) -> int:
+def _validate_command(
+    path: Path,
+    as_json: bool,
+    json_errors: bool,
+    strict_warnings: bool,
+) -> int:
     try:
         source = path.read_text(encoding="utf-8")
         if as_json or strict_warnings:
@@ -279,6 +291,11 @@ def _validate_command(path: Path, as_json: bool, strict_warnings: bool) -> int:
             validate_file(path)
             summary = None
         if strict_warnings and summary is not None and summary.warnings:
+            strict_warning_error = {
+                "code": "CTW0001",
+                "title": "Warnings treated as errors",
+                "message": "Validation produced warnings while --strict-warnings was enabled.",
+            }
             if as_json:
                 payload = {
                     "schema_version": JSON_SCHEMA_VERSION,
@@ -288,15 +305,20 @@ def _validate_command(path: Path, as_json: bool, strict_warnings: bool) -> int:
                     "path": str(path),
                     "warnings": _warnings_payload(summary),
                     "summary": _validation_summary_payload(summary),
-                    "error": {
-                        "code": "CTW0001",
-                        "title": "Warnings treated as errors",
-                        "message": (
-                            "Validation produced warnings while --strict-warnings was enabled."
-                        ),
-                    },
+                    "error": strict_warning_error,
                 }
                 print(json.dumps(payload, indent=2, sort_keys=True))
+                return 2
+            if json_errors:
+                payload = {
+                    "schema_version": JSON_SCHEMA_VERSION,
+                    "command": "validate",
+                    "compat": COMPAT_VALIDATE,
+                    "warnings": _warnings_payload(summary),
+                    "summary": _validation_summary_payload(summary),
+                    "error": strict_warning_error,
+                }
+                print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
                 return 2
             _print_warnings(summary)
             print("Warnings treated as errors (--strict-warnings).", file=sys.stderr)
@@ -314,6 +336,16 @@ def _validate_command(path: Path, as_json: bool, strict_warnings: bool) -> int:
             }
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 1
+        if json_errors:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "validate",
+                "compat": COMPAT_VALIDATE,
+                "warnings": [],
+                "error": _error_payload(error, source),
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
+            return 1
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
         return 1
     if as_json:
@@ -327,7 +359,7 @@ def _validate_command(path: Path, as_json: bool, strict_warnings: bool) -> int:
             "summary": _validation_summary_payload(summary),
         }
         print(json.dumps(payload, indent=2, sort_keys=True))
-    else:
+    elif not json_errors:
         print(f"Validated {path}")
     return 0
 
