@@ -150,3 +150,37 @@ def test_repeat_requires_explicit_iterable_contract() -> None:
         "`Repeat` requires a loop source with an explicit iterable contract."
         in error.value.message
     )
+
+
+def test_contract_composition_rejects_incompatible_composed_argument() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "To make label:\n"
+            "  expect value as number.\n"
+            '  return "x".\n\n'
+            "To increment:\n"
+            "  expect value as number.\n"
+            "  return value plus 1.\n\n"
+            "Set label to make label using 1.\n"
+            "Set result to increment using label.\n"
+        )
+
+    assert error.value.code == "CT2002"
+    assert "Expected `number` but got `string`." in error.value.message
+
+
+def test_contract_composition_rejects_non_iterable_argument() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "To count items:\n"
+            "  expect items as iterable[number].\n"
+            "  return 1.\n\n"
+            "Set count to count items using 5.\n"
+        )
+
+    assert error.value.code == "CT2002"
+    assert "Expected `iterable[number]` but got `integer`." in error.value.message

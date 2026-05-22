@@ -135,7 +135,8 @@ class Parser:
 
     def _parse_expect(self, line: LexedLine) -> nodes.Expect:
         match = re.fullmatch(
-            r"expect ([A-Za-z_][A-Za-z0-9_]*) as ([A-Za-z_][A-Za-z0-9_]*).",
+            r"expect ([A-Za-z_][A-Za-z0-9_]*) as "
+            r"([A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z_][A-Za-z0-9_]*\])?).",
             line.text,
         )
         if not match:

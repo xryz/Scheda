@@ -73,6 +73,23 @@ def test_compiles_repeat_with_core_iterable_contract() -> None:
     assert "    print(item)" in python
 
 
+def test_compiles_function_with_iterable_expect_contract() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To count items:\n"
+        "  expect items as iterable[number].\n"
+        "  return 1.\n\n"
+        "Set numbers to range numbers using 1 and 3.\n"
+        "Set total to count items using numbers.\n"
+        "Show total.\n"
+    )
+
+    assert "def count_items(items):" in python
+    assert "numbers = range_numbers(1, 3)" in python
+    assert "total = count_items(numbers)" in python
+
+
 def test_lowers_to_ir_with_canonical_function_symbols() -> None:
     program = lower_source_to_ir(
         "using core.\n"

@@ -173,7 +173,7 @@ class TypeChecker:
                     statement.collection.span,
                 )
             loop_env = env.copy()
-            loop_env[statement.item_name] = "unknown"
+            loop_env[statement.item_name] = _iterable_item_type(collection_type) or "unknown"
             return_types: list[str] = []
             for child in statement.body:
                 current_return = self._check_statement(
@@ -243,9 +243,7 @@ class TypeChecker:
         raise AssertionError(f"Unhandled expression: {expression!r}")
 
     def _ensure_assignable(self, expected: str, actual: str, span: SourceSpan) -> None:
-        if expected == "number" and _is_number(actual):
-            return
-        if expected == actual or actual == "unknown":
+        if _is_assignable(expected, actual):
             return
         raise type_error(f"Expected `{expected}` but got `{actual}`.", span)
 
@@ -312,6 +310,31 @@ def _types_compatible(left: str, right: str) -> bool:
     if _is_number(left) and _is_number(right):
         return True
     return False
+
+
+def _is_assignable(expected: str, actual: str) -> bool:
+    if actual == "unknown":
+        return True
+    if expected == actual:
+        return True
+    if expected == "number" and _is_number(actual):
+        return True
+
+    expected_item = _iterable_item_type(expected)
+    actual_item = _iterable_item_type(actual)
+    if expected_item is not None and actual_item is not None:
+        if expected_item == actual_item:
+            return True
+        if expected_item == "number" and _is_number(actual_item):
+            return True
+    return False
+
+
+def _iterable_item_type(type_name: str) -> str | None:
+    match = ITERABLE_DECLARED_TYPE_RE.fullmatch(type_name)
+    if not match:
+        return None
+    return match.group(1)
 
 
 def _format_available_libraries() -> list[str]:

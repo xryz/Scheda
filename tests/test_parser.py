@@ -37,6 +37,19 @@ def test_parses_function_definition_and_call() -> None:
     assert isinstance(set_statement.expression, nodes.FunctionCall)
 
 
+def test_parses_iterable_expect_type() -> None:
+    program = parse_source(
+        "using core.\n\n"
+        "To consume items:\n"
+        "  expect items as iterable[number].\n"
+        "  return 1.\n"
+    )
+
+    function = program.statements[0]
+    assert isinstance(function, nodes.FunctionDef)
+    assert function.expects[0].type_name == "iterable[number]"
+
+
 def test_parses_if_and_repeat_blocks() -> None:
     program = parse_source(
         "using core.\n"
