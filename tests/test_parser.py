@@ -50,6 +50,19 @@ def test_parses_iterable_expect_type() -> None:
     assert function.expects[0].type_name == "iterable[number]"
 
 
+def test_parses_using_with_namespace_and_version() -> None:
+    program = parse_source(
+        "using cleartext.core@1.0.0.\n"
+        "using io.\n\n"
+        "Set value to 1.\n"
+    )
+
+    assert program.usings[0].name == "cleartext.core"
+    assert program.usings[0].version == "1.0.0"
+    assert program.usings[1].name == "io"
+    assert program.usings[1].version is None
+
+
 def test_parses_if_and_repeat_blocks() -> None:
     program = parse_source(
         "using core.\n"

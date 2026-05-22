@@ -5,7 +5,7 @@ from typing import Literal, Union
 
 from cleartext import ast_nodes as ast
 from cleartext.errors import SourceSpan
-from cleartext.libraries import get_library
+from cleartext.libraries import resolve_library
 
 
 @dataclass(frozen=True)
@@ -156,7 +156,10 @@ class IRLowerer:
         self._next_id = 0
         self._expression_types = expression_types or {}
         self._function_targets = self._build_function_targets(program)
-        libraries = [using.name for using in program.usings]
+        libraries: list[str] = []
+        for using in program.usings:
+            library = resolve_library(using.name, using.version)
+            libraries.append(library.name if library is not None else using.name)
         statements = [self._lower_statement(statement) for statement in program.statements]
         return IRProgram(
             span=program.span,
@@ -168,7 +171,7 @@ class IRLowerer:
     def _build_function_targets(self, program: ast.Program) -> dict[str, FunctionTarget]:
         targets: dict[str, FunctionTarget] = {}
         for using in program.usings:
-            library = get_library(using.name)
+            library = resolve_library(using.name, using.version)
             if library is None:
                 continue
             for function in library.functions:

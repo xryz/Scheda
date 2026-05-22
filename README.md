@@ -94,6 +94,7 @@ Set tax to calculate sales tax using 24.99 and 0.06.
 Supported v1 statements:
 
 - `using library.`
+- `using library@version.` or `using namespace@version.`
 - `Set name to expression.`
 - `Show expression.`
 - `To function name:` with indented `expect` and `return` statements

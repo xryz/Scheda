@@ -16,10 +16,10 @@ from cleartext.errors import (
     unknown_variable,
 )
 from cleartext.libraries import (
-    get_library,
     get_library_load_error,
     list_libraries,
     list_library_names,
+    resolve_library,
 )
 from cleartext.libraries.contracts import LibraryContract
 
@@ -65,23 +65,25 @@ class TypeChecker:
     def _check_libraries(self) -> dict[str, LibraryContract]:
         loaded: dict[str, LibraryContract] = {}
         available = _format_available_libraries()
-        used_names: set[str] = set()
+        used_ids: set[str] = set()
         for using in self.program.usings:
-            if using.name in used_names:
-                raise duplicate_library_using(using.name, using.span)
+            selector = _format_using_selector(using.name, using.version)
             load_error = get_library_load_error(using.name)
             if load_error is not None:
                 schema_name = getattr(getattr(load_error, "schema_path", None), "name", "unknown")
                 raise invalid_library_schema(
-                    using.name,
+                    selector,
                     f"{load_error.message} (schema: {schema_name})",
                     using.span,
                 )
-            library = get_library(using.name)
+            library = resolve_library(using.name, using.version)
             if library is None:
-                raise unknown_library(using.name, using.span, available)
+                raise unknown_library(selector, using.span, available)
+            library_id = f"{library.namespace}@{library.version}"
+            if library_id in used_ids:
+                raise duplicate_library_using(selector, using.span)
             loaded[using.name] = library
-            used_names.add(using.name)
+            used_ids.add(library_id)
         return loaded
 
     def _initial_function_signatures(
@@ -357,3 +359,9 @@ def _format_available_libraries() -> list[str]:
     return sorted(
         f"{library.name} ({library.namespace}@{library.version})" for library in libraries
     )
+
+
+def _format_using_selector(name: str, version: str | None) -> str:
+    if version is None:
+        return name
+    return f"{name}@{version}"

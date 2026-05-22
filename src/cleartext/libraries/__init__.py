@@ -178,6 +178,19 @@ def get_library(name: str) -> LibraryContract | None:
     return REGISTRY.get(name)
 
 
+def resolve_library(selector: str, version: str | None = None) -> LibraryContract | None:
+    candidates: list[LibraryContract]
+    if "." in selector:
+        candidates = [library for library in REGISTRY.values() if library.namespace == selector]
+    else:
+        candidates = [library for library in REGISTRY.values() if library.name == selector]
+    if version is not None:
+        candidates = [library for library in candidates if library.version == version]
+    if len(candidates) != 1:
+        return None
+    return candidates[0]
+
+
 def get_library_load_error(name: str) -> LibrarySchemaLoadError | None:
     return LOAD_ERRORS.get(name)
 

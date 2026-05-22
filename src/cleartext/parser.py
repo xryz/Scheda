@@ -70,10 +70,22 @@ class Parser:
         raise syntax_error("This line does not match ClearText grammar.", line.span)
 
     def _parse_using(self, line: LexedLine) -> nodes.Using:
-        match = re.fullmatch(r"using ([A-Za-z_][A-Za-z0-9_]*).", line.text)
+        match = re.fullmatch(
+            r"using "
+            r"([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)"
+            r"(?:@(\d+\.\d+\.\d+))?.",
+            line.text,
+        )
         if not match:
             raise syntax_error("Expected `using library.`.", line.span)
-        return nodes.Using(name=match.group(1), span=self._span_for(line, match.group(1)))
+        selector = match.group(1)
+        version = match.group(2)
+        selector_text = selector if version is None else f"{selector}@{version}"
+        return nodes.Using(
+            name=selector,
+            version=version,
+            span=self._span_for(line, selector_text),
+        )
 
     def _parse_set(self, line: LexedLine) -> nodes.SetStatement:
         match = re.fullmatch(r"Set ([A-Za-z_][A-Za-z0-9_]*) to (.+).", line.text)

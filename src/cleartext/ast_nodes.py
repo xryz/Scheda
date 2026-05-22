@@ -20,6 +20,7 @@ class Program(Node):
 @dataclass(frozen=True)
 class Using(Node):
     name: str
+    version: str | None = None
 
 
 @dataclass(frozen=True)

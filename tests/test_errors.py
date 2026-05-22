@@ -43,6 +43,7 @@ def test_unknown_library_is_compile_error() -> None:
 def test_unknown_library_uses_dynamic_available_list(monkeypatch) -> None:
     monkeypatch.setattr(typesys, "list_libraries", lambda: [])
     monkeypatch.setattr(typesys, "list_library_names", lambda: ["alpha", "beta"])
+    monkeypatch.setattr(typesys, "resolve_library", lambda _selector, _version=None: None)
 
     with pytest.raises(ClearTextError) as error:
         compile_source("using mystery.\n\nSet value to 1.\n")
@@ -59,8 +60,23 @@ def test_duplicate_using_is_compile_error() -> None:
     assert "declared more than once" in error.value.message
 
 
+def test_duplicate_using_by_namespace_version_is_compile_error() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source("using core.\nusing cleartext.core@1.0.0.\n\nSet value to 1.\n")
+
+    assert error.value.code == "CT2005"
+
+
+def test_unknown_library_version_is_compile_error() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source("using core@9.9.9.\n\nSet value to 1.\n")
+
+    assert error.value.code == "CT2001"
+    assert "core (cleartext.core@1.0.0)" in error.value.possible_fixes[0]
+
+
 def test_invalid_library_schema_is_compile_error(monkeypatch) -> None:
-    monkeypatch.setattr(typesys, "get_library", lambda _name: None)
+    monkeypatch.setattr(typesys, "resolve_library", lambda _selector, _version=None: None)
     load_error = type("E", (), {"message": "missing name"})()
     monkeypatch.setattr(typesys, "get_library_load_error", lambda _name: load_error)
     monkeypatch.setattr(typesys, "list_library_names", lambda: [])

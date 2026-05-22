@@ -190,6 +190,16 @@ def test_lowers_library_function_call_to_contract_symbol() -> None:
     assert assignment.expression.resolved_type == "iterable[number]"
 
 
+def test_lowers_using_with_explicit_version_selector() -> None:
+    program = lower_source_to_ir(
+        "using core@1.0.0.\n"
+        "using io.\n\n"
+        "Set items to range numbers using 1 and 3.\n"
+    )
+
+    assert program.libraries == ["core", "io"]
+
+
 def test_ir_node_ids_are_deterministic_for_same_source() -> None:
     source = (
         "using core.\n"
