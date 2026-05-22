@@ -975,6 +975,68 @@ def test_cli_validate_json_errors_strict_warnings_fails_with_stderr_json(
     assert payload["summary"]["warning_count"] >= 1
 
 
+def test_cli_compile_json_warning_order_is_deterministic(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn_order.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using database.\n\n"
+        "To helper:\n"
+        "  expect value as number.\n"
+        "  return 1.\n\n"
+        'Set name to "Kris".\n'
+        'Show "done".\n',
+        encoding="utf-8",
+    )
+
+    first_exit = main(["compile", str(source_path), "--json", "--stdout"])
+    first_payload = json.loads(capsys.readouterr().out)
+    second_exit = main(["compile", str(source_path), "--json", "--stdout"])
+    second_payload = json.loads(capsys.readouterr().out)
+
+    assert first_exit == 0
+    assert second_exit == 0
+    first_codes = [warning["code"] for warning in first_payload["warnings"]]
+    second_codes = [warning["code"] for warning in second_payload["warnings"]]
+    assert first_codes == ["CTW1001", "CTW1003", "CTW1004", "CTW1002"]
+    assert second_codes == first_codes
+    first_lines = [warning["span"]["line"] for warning in first_payload["warnings"]]
+    second_lines = [warning["span"]["line"] for warning in second_payload["warnings"]]
+    assert first_lines == [3, 5, 6, 9]
+    assert second_lines == first_lines
+
+
+def test_cli_validate_json_warning_order_is_deterministic(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn_order.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using database.\n\n"
+        "To helper:\n"
+        "  expect value as number.\n"
+        "  return 1.\n\n"
+        'Set name to "Kris".\n'
+        'Show "done".\n',
+        encoding="utf-8",
+    )
+
+    first_exit = main(["validate", str(source_path), "--json"])
+    first_payload = json.loads(capsys.readouterr().out)
+    second_exit = main(["validate", str(source_path), "--json"])
+    second_payload = json.loads(capsys.readouterr().out)
+
+    assert first_exit == 0
+    assert second_exit == 0
+    first_codes = [warning["code"] for warning in first_payload["warnings"]]
+    second_codes = [warning["code"] for warning in second_payload["warnings"]]
+    assert first_codes == ["CTW1001", "CTW1003", "CTW1004", "CTW1002"]
+    assert second_codes == first_codes
+    first_lines = [warning["span"]["line"] for warning in first_payload["warnings"]]
+    second_lines = [warning["span"]["line"] for warning in second_payload["warnings"]]
+    assert first_lines == [3, 5, 6, 9]
+    assert second_lines == first_lines
+
+
 def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:
     ids: list[str] = [program.node_id]
 
