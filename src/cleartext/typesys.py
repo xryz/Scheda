@@ -7,6 +7,7 @@ from typing import Literal
 from cleartext import ast_nodes as nodes
 from cleartext.errors import (
     SourceSpan,
+    duplicate_library_using,
     invalid_library_schema,
     type_error,
     unknown_function,
@@ -14,7 +15,12 @@ from cleartext.errors import (
     unknown_type,
     unknown_variable,
 )
-from cleartext.libraries import get_library, get_library_load_error, list_library_names
+from cleartext.libraries import (
+    get_library,
+    get_library_load_error,
+    list_libraries,
+    list_library_names,
+)
 from cleartext.libraries.contracts import LibraryContract
 
 TypeName = Literal["integer", "float", "number", "string", "boolean", "unknown"]
@@ -51,15 +57,24 @@ class TypeChecker:
 
     def _check_libraries(self) -> dict[str, LibraryContract]:
         loaded: dict[str, LibraryContract] = {}
-        available = list_library_names()
+        available = _format_available_libraries()
+        used_names: set[str] = set()
         for using in self.program.usings:
+            if using.name in used_names:
+                raise duplicate_library_using(using.name, using.span)
             load_error = get_library_load_error(using.name)
             if load_error is not None:
-                raise invalid_library_schema(using.name, load_error.message, using.span)
+                schema_name = getattr(getattr(load_error, "schema_path", None), "name", "unknown")
+                raise invalid_library_schema(
+                    using.name,
+                    f"{load_error.message} (schema: {schema_name})",
+                    using.span,
+                )
             library = get_library(using.name)
             if library is None:
                 raise unknown_library(using.name, using.span, available)
             loaded[using.name] = library
+            used_names.add(using.name)
         return loaded
 
     def _initial_function_signatures(
@@ -297,3 +312,12 @@ def _types_compatible(left: str, right: str) -> bool:
     if _is_number(left) and _is_number(right):
         return True
     return False
+
+
+def _format_available_libraries() -> list[str]:
+    libraries = list_libraries()
+    if not libraries:
+        return list_library_names()
+    return sorted(
+        f"{library.name} ({library.namespace}@{library.version})" for library in libraries
+    )

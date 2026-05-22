@@ -121,6 +121,19 @@ def invalid_library_schema(name: str, details: str, span: SourceSpan) -> ClearTe
     )
 
 
+def duplicate_library_using(name: str, span: SourceSpan) -> ClearTextError:
+    return ClearTextError(
+        "CT2005",
+        "Duplicate library import",
+        f"The library `{name}` is declared more than once.",
+        span,
+        [
+            "Keep a single `using` line per library.",
+            "Remove the duplicate `using` declaration.",
+        ],
+    )
+
+
 def missing_required_option(option: str, span: SourceSpan, expected: list[str]) -> ClearTextError:
     return ClearTextError(
         "CT3004",

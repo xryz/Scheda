@@ -37,10 +37,11 @@ def test_unknown_library_is_compile_error() -> None:
         compile_source("using magic.\n\nSet value to 1.\n")
 
     assert error.value.code == "CT2001"
-    assert "core" in error.value.possible_fixes[0]
+    assert "core (cleartext.core@1.0.0)" in error.value.possible_fixes[0]
 
 
 def test_unknown_library_uses_dynamic_available_list(monkeypatch) -> None:
+    monkeypatch.setattr(typesys, "list_libraries", lambda: [])
     monkeypatch.setattr(typesys, "list_library_names", lambda: ["alpha", "beta"])
 
     with pytest.raises(ClearTextError) as error:
@@ -48,6 +49,14 @@ def test_unknown_library_uses_dynamic_available_list(monkeypatch) -> None:
 
     assert error.value.code == "CT2001"
     assert "alpha, beta" in error.value.possible_fixes[0]
+
+
+def test_duplicate_using_is_compile_error() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source("using core.\nusing core.\n\nSet value to 1.\n")
+
+    assert error.value.code == "CT2005"
+    assert "declared more than once" in error.value.message
 
 
 def test_invalid_library_schema_is_compile_error(monkeypatch) -> None:
