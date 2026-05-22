@@ -1,3 +1,5 @@
+import pytest
+
 import cleartext.libraries as libraries
 from cleartext.libraries import REGISTRY, get_library
 from cleartext.libraries.contracts import FunctionContract, LibraryContract
@@ -6,6 +8,7 @@ from cleartext.libraries.contracts import FunctionContract, LibraryContract
 def test_validate_contract_collisions_rejects_duplicate_source_name_in_library() -> None:
     libraries._FUNCTION_SOURCE_OWNERS.clear()
     libraries._FUNCTION_SYMBOL_OWNERS.clear()
+    libraries._LIBRARY_IDENTITY_OWNERS.clear()
     contract = LibraryContract(
         name="dup-source",
         description="desc",
@@ -38,7 +41,62 @@ def test_registry_loads_schema_defined_libraries() -> None:
 def test_core_schema_exposes_iterable_function_contract() -> None:
     core = get_library("core")
     assert core is not None
+    assert core.namespace == "cleartext.core"
+    assert core.version == "1.0.0"
     assert any(
         function.source_name == "range numbers" and function.return_type == "iterable[number]"
         for function in core.functions
     )
+
+
+def test_parse_library_contract_defaults_namespace_and_version() -> None:
+    contract = libraries._parse_library_contract(
+        {
+            "name": "demo",
+            "description": "Demo contract",
+            "python_imports": [],
+            "functions": [],
+            "required_options": [],
+        }
+    )
+
+    assert contract.namespace == "demo"
+    assert contract.version == "1.0.0"
+
+
+def test_parse_library_contract_rejects_invalid_version() -> None:
+    with pytest.raises(ValueError, match="`version` must match"):
+        libraries._parse_library_contract(
+            {
+                "name": "demo",
+                "namespace": "cleartext.demo",
+                "version": "v1",
+                "description": "Demo contract",
+                "python_imports": [],
+                "functions": [],
+                "required_options": [],
+            }
+        )
+
+
+def test_validate_contract_collisions_rejects_duplicate_namespace_version() -> None:
+    libraries._FUNCTION_SOURCE_OWNERS.clear()
+    libraries._FUNCTION_SYMBOL_OWNERS.clear()
+    libraries._LIBRARY_IDENTITY_OWNERS.clear()
+    first = LibraryContract(
+        name="first",
+        namespace="cleartext.shared",
+        version="1.0.0",
+        description="desc",
+    )
+    second = LibraryContract(
+        name="second",
+        namespace="cleartext.shared",
+        version="1.0.0",
+        description="desc",
+    )
+
+    assert libraries._validate_contract_collisions(first) is None
+    message = libraries._validate_contract_collisions(second)
+    assert message is not None
+    assert "namespace/version" in message

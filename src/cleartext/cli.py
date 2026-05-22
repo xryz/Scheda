@@ -73,6 +73,8 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                 {
                     "name": library.name,
                     "description": library.description,
+                    "namespace": library.namespace,
+                    "version": library.version,
                     "python_imports": list(library.python_imports),
                     "functions": [
                         {
@@ -108,7 +110,10 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
     if libraries:
         print("Loaded libraries:")
         for library in libraries:
-            print(f"- {library.name}: {library.description}")
+            print(
+                f"- {library.name} ({library.namespace}@{library.version}): "
+                f"{library.description}"
+            )
             if verbose:
                 if library.functions:
                     print("  functions:")

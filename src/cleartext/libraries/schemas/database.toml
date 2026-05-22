@@ -1,4 +1,5 @@
 name = "database"
+namespace = "cleartext.database"
+version = "1.0.0"
 description = "Database object contracts. Uniqueness and conflict handling must be explicit."
 python_imports = []
-

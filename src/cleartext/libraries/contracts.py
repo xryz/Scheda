@@ -21,6 +21,8 @@ class RequiredOption:
 class LibraryContract:
     name: str
     description: str
+    namespace: str = ""
+    version: str = "1.0.0"
     python_imports: tuple[str, ...] = ()
     functions: tuple[FunctionContract, ...] = ()
     required_options: tuple[RequiredOption, ...] = ()

@@ -138,7 +138,7 @@ ClearText is being shaped as a multi-layer compiler rather than an English-only 
 English-like ClearText is the first frontend. Python is the first backend. The intermediate representation is the boundary intended for future frontends, future backends, and reusable domain libraries.
 
 Library contracts are now schema-driven. Built-in contracts live under `src/cleartext/libraries/schemas/*.toml` and are loaded at compiler startup.
-Schema loading now includes semantic collision validation for function source names and symbol names.
+Schema loading now includes semantic collision validation for function source names, symbol names, and library identity (`namespace@version`).
 
 ## Error Style
 

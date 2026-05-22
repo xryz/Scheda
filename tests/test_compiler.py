@@ -139,7 +139,7 @@ def test_cli_libraries_lists_loaded_contracts(capsys) -> None:
     output = capsys.readouterr().out
     assert exit_code == 0
     assert "Loaded libraries:" in output
-    assert "- core:" in output
+    assert "- core (cleartext.core@1.0.0):" in output
     assert "Schema load errors: none" in output
 
 
@@ -177,7 +177,9 @@ def test_cli_libraries_json_output(capsys) -> None:
     payload = json.loads(output)
     assert exit_code == 0
     assert "libraries" in payload
-    assert any(library["name"] == "core" for library in payload["libraries"])
+    core = next(library for library in payload["libraries"] if library["name"] == "core")
+    assert core["namespace"] == "cleartext.core"
+    assert core["version"] == "1.0.0"
     assert payload["schema_load_errors"] == []
 
 

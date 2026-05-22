@@ -1,4 +1,6 @@
 name = "core"
+namespace = "cleartext.core"
+version = "1.0.0"
 description = "Core language types, arithmetic, comparisons, functions, and control flow."
 python_imports = []
 
@@ -7,4 +9,3 @@ source_name = "range numbers"
 symbol_name = "range_numbers"
 parameter_types = ["number", "number"]
 return_type = "iterable[number]"
-

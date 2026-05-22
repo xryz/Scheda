@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 from cleartext.libraries.contracts import FunctionContract, LibraryContract, RequiredOption
 
 SCHEMAS_DIR = Path(__file__).with_name("schemas")
+SEMVER_RE = re.compile(r"\d+\.\d+\.\d+\Z")
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,10 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
 
     name = _require_string(data, "name")
     description = _require_string(data, "description")
+    namespace = _require_string(data, "namespace", required=False) or name
+    version = _require_string(data, "version", required=False) or "1.0.0"
+    if not SEMVER_RE.fullmatch(version):
+        raise ValueError("`version` must match <major>.<minor>.<patch> (example: 1.0.0).")
     python_imports = tuple(_require_string_list(data, "python_imports", required=False))
 
     functions = data.get("functions", [])
@@ -43,6 +49,8 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
     return LibraryContract(
         name=name,
         description=description,
+        namespace=namespace,
+        version=version,
         python_imports=python_imports,
         functions=function_contracts,
         required_options=required_options,
@@ -69,10 +77,16 @@ def _parse_required_option(data: dict[str, Any]) -> RequiredOption:
     )
 
 
-def _require_string(data: dict[str, Any], key: str) -> str:
+def _require_string(data: dict[str, Any], key: str, required: bool = True) -> str:
+    if key not in data:
+        if required:
+            raise ValueError(f"`{key}` must be a non-empty string.")
+        return ""
     value = data.get(key)
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"`{key}` must be a non-empty string.")
+        if required:
+            raise ValueError(f"`{key}` must be a non-empty string.")
+        return ""
     return value
 
 
@@ -88,6 +102,16 @@ def _require_string_list(data: dict[str, Any], key: str, required: bool) -> list
 
 
 def _validate_contract_collisions(contract: LibraryContract) -> str | None:
+    key = (contract.namespace, contract.version)
+    existing_library = _LIBRARY_IDENTITY_OWNERS.get(key)
+    if existing_library is not None:
+        return (
+            f"Library `{contract.name}` uses namespace/version "
+            f"`{contract.namespace}@{contract.version}` which conflicts with "
+            f"`{existing_library}`."
+        )
+    _LIBRARY_IDENTITY_OWNERS[key] = contract.name
+
     seen_sources: set[str] = set()
     seen_symbols: set[str] = set()
     for function in contract.functions:
@@ -127,6 +151,7 @@ REGISTRY: dict[str, LibraryContract] = {}
 LOAD_ERRORS: dict[str, LibrarySchemaLoadError] = {}
 _FUNCTION_SOURCE_OWNERS: dict[str, str] = {}
 _FUNCTION_SYMBOL_OWNERS: dict[str, str] = {}
+_LIBRARY_IDENTITY_OWNERS: dict[tuple[str, str], str] = {}
 for schema_path in sorted(SCHEMAS_DIR.glob("*.toml")):
     schema_name = schema_path.stem
     try:
