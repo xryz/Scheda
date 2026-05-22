@@ -670,6 +670,7 @@ def test_cli_compile_json_strict_warnings_fails(tmp_path: Path, capsys) -> None:
     assert payload["warnings"][0]["code"] == "CTW1002"
     assert payload["summary"]["warning_count"] >= 1
     assert payload["summary"]["libraries"] == ["core", "io"]
+    assert not (tmp_path / "warn.py").exists()
 
 
 def test_cli_compile_json_errors_strict_warnings_fails_with_stderr_json(
@@ -697,6 +698,7 @@ def test_cli_compile_json_errors_strict_warnings_fails_with_stderr_json(
     assert payload["warnings"][0]["code"] == "CTW1002"
     assert payload["summary"]["warning_count"] >= 1
     assert payload["summary"]["libraries"] == ["core", "io"]
+    assert not (tmp_path / "warn.py").exists()
 
 
 def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
