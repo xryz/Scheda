@@ -458,6 +458,10 @@ def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
     assert exit_code == 0
     assert payload["ok"] is True
     assert payload["path"] == str(source_path)
+    assert payload["summary"]["libraries"] == ["core", "io"]
+    assert payload["summary"]["statement_count"] == 2
+    assert payload["summary"]["function_count"] == 0
+    assert payload["summary"]["expression_count"] == 2
 
 
 def test_cli_validate_json_error(tmp_path: Path, capsys) -> None:

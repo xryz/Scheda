@@ -6,7 +6,12 @@ import sys
 from pathlib import Path
 
 from cleartext import ir
-from cleartext.compiler import compile_file, lower_file_to_ir, validate_file
+from cleartext.compiler import (
+    compile_file,
+    lower_file_to_ir,
+    validate_file,
+    validate_file_with_summary,
+)
 from cleartext.errors import ClearTextError
 from cleartext.libraries import list_libraries, list_library_load_errors
 
@@ -165,7 +170,10 @@ def _compile_command(
 def _validate_command(path: Path, as_json: bool) -> int:
     try:
         source = path.read_text(encoding="utf-8")
-        validate_file(path)
+        if as_json:
+            summary = validate_file_with_summary(path)
+        else:
+            validate_file(path)
     except ClearTextError as error:
         if as_json:
             payload = {"ok": False, "path": str(path), "error": _error_payload(error)}
@@ -174,7 +182,17 @@ def _validate_command(path: Path, as_json: bool) -> int:
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
         return 1
     if as_json:
-        print(json.dumps({"ok": True, "path": str(path)}, indent=2, sort_keys=True))
+        payload = {
+            "ok": True,
+            "path": str(path),
+            "summary": {
+                "libraries": summary.libraries,
+                "statement_count": summary.statement_count,
+                "function_count": summary.function_count,
+                "expression_count": summary.expression_count,
+            },
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
     else:
         print(f"Validated {path}")
     return 0

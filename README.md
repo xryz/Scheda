@@ -55,6 +55,7 @@ With `--json-errors`, compiler errors are emitted as machine-readable JSON on st
 With `--json`, compile emits machine-readable success/error payloads on stdout.
 With `--emit-ir`, typed IR JSON is emitted instead of Python (`.ir.json` file unless `--stdout` is used).
 `validate` parses and type-checks without writing output files.
+`validate --json` includes a summary with resolved libraries and structural counts.
 
 Inspect loaded library contracts and schema load health:
 

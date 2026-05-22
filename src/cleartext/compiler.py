@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from cleartext import ir
@@ -7,6 +8,14 @@ from cleartext.ir import IRExpression, IRProgram, IRStatement
 from cleartext.libraries import get_library
 from cleartext.parser import parse_source
 from cleartext.typesys import TypeCheckResult, check_program
+
+
+@dataclass(frozen=True)
+class ValidationSummary:
+    libraries: list[str]
+    statement_count: int
+    function_count: int
+    expression_count: int
 
 
 def compile_source(source: str) -> str:
@@ -28,6 +37,24 @@ def validate_source(source: str) -> TypeCheckResult:
 def validate_file(path: str | Path) -> TypeCheckResult:
     source_path = Path(path)
     return validate_source(source_path.read_text(encoding="utf-8"))
+
+
+def validate_source_with_summary(source: str) -> ValidationSummary:
+    program = parse_source(source)
+    type_info = check_program(program)
+    ir_program = ir.lower_program(program, type_info.expression_types)
+    statement_count, function_count, expression_count = _count_ir_nodes(ir_program)
+    return ValidationSummary(
+        libraries=list(ir_program.libraries),
+        statement_count=statement_count,
+        function_count=function_count,
+        expression_count=expression_count,
+    )
+
+
+def validate_file_with_summary(path: str | Path) -> ValidationSummary:
+    source_path = Path(path)
+    return validate_source_with_summary(source_path.read_text(encoding="utf-8"))
 
 
 def lower_file_to_ir(path: str | Path) -> IRProgram:
@@ -203,3 +230,63 @@ class PythonBackend:
             right = self._compile_expression(expression.right)
             return f"({left} {expression.operator} {right})"
         raise AssertionError(f"Unhandled IR expression: {expression!r}")
+
+
+def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
+    statement_count = 0
+    function_count = 0
+    expression_count = 0
+
+    def visit_statement(statement: IRStatement) -> None:
+        nonlocal statement_count, function_count, expression_count
+        statement_count += 1
+        if isinstance(statement, ir.IRAssign):
+            visit_expression(statement.expression)
+            return
+        if isinstance(statement, ir.IRShow):
+            visit_expression(statement.expression)
+            return
+        if isinstance(statement, ir.IRReturn):
+            visit_expression(statement.expression)
+            return
+        if isinstance(statement, ir.IRFunction):
+            function_count += 1
+            for child in statement.body:
+                visit_statement(child)
+            return
+        if isinstance(statement, ir.IRIf):
+            visit_expression(statement.condition)
+            for child in statement.then_body:
+                visit_statement(child)
+            for child in statement.otherwise_body:
+                visit_statement(child)
+            return
+        if isinstance(statement, ir.IRRepeat):
+            visit_expression(statement.collection)
+            for child in statement.body:
+                visit_statement(child)
+            return
+        raise AssertionError(f"Unhandled IR statement: {statement!r}")
+
+    def visit_expression(expression: IRExpression) -> None:
+        nonlocal expression_count
+        expression_count += 1
+        if isinstance(expression, ir.IRCall):
+            for argument in expression.arguments:
+                visit_expression(argument)
+            return
+        if isinstance(expression, ir.IRBinary):
+            visit_expression(expression.left)
+            visit_expression(expression.right)
+            return
+        if isinstance(
+            expression,
+            (ir.IRString, ir.IRInteger, ir.IRFloat, ir.IRBoolean, ir.IRReference),
+        ):
+            return
+        raise AssertionError(f"Unhandled IR expression: {expression!r}")
+
+    for statement in program.statements:
+        visit_statement(statement)
+
+    return statement_count, function_count, expression_count
