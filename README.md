@@ -138,6 +138,7 @@ ClearText is being shaped as a multi-layer compiler rather than an English-only 
 - backend code generation
 
 English-like ClearText is the first frontend. Python is the first backend. The intermediate representation is the boundary intended for future frontends, future backends, and reusable domain libraries.
+IR nodes now carry deterministic IDs, and function calls carry deterministic target IDs (`local:<symbol>` or `<namespace>@<version>:<symbol>`) to support composition and tooling workflows.
 
 Library contracts are now schema-driven. Built-in contracts live under `src/cleartext/libraries/schemas/*.toml` and are loaded at compiler startup.
 Schema loading now includes semantic collision validation for function source names, symbol names, and library identity (`namespace@version`).

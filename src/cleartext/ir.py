@@ -11,6 +11,7 @@ from cleartext.libraries import get_library
 @dataclass(frozen=True)
 class IRNode:
     span: SourceSpan
+    node_id: str
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class IRReturn(IRNode):
 class IRFunction(IRNode):
     source_name: str
     symbol_name: str
+    function_id: str
     parameters: list[IRParameter]
     body: list[IRStatement]
 
@@ -102,6 +104,7 @@ class IRBinary(IRNode):
 class IRCall(IRNode):
     source_name: str
     symbol_name: str
+    target_id: str
     arguments: list[IRExpression]
 
 
@@ -122,23 +125,40 @@ def lower_program(program: ast.Program) -> IRProgram:
 
 class IRLowerer:
     def lower_program(self, program: ast.Program) -> IRProgram:
-        self._function_symbols = self._build_function_symbols(program)
+        self._next_id = 0
+        self._function_targets = self._build_function_targets(program)
         libraries = [using.name for using in program.usings]
         statements = [self._lower_statement(statement) for statement in program.statements]
-        return IRProgram(span=program.span, libraries=libraries, statements=statements)
+        return IRProgram(
+            span=program.span,
+            node_id=self._new_node_id("program", program.span),
+            libraries=libraries,
+            statements=statements,
+        )
 
-    def _build_function_symbols(self, program: ast.Program) -> dict[str, str]:
-        symbols: dict[str, str] = {}
+    def _build_function_targets(self, program: ast.Program) -> dict[str, tuple[str, str]]:
+        targets: dict[str, tuple[str, str]] = {}
         for using in program.usings:
             library = get_library(using.name)
             if library is None:
                 continue
             for function in library.functions:
-                symbols[function.source_name] = function.symbol_name
+                library_id = f"{library.namespace}@{library.version}"
+                targets[function.source_name] = (
+                    function.symbol_name,
+                    f"{library_id}:{function.symbol_name}",
+                )
         for statement in program.statements:
             if isinstance(statement, ast.FunctionDef):
-                symbols[statement.name] = statement.python_name
-        return symbols
+                targets[statement.name] = (
+                    statement.python_name,
+                    f"local:{statement.python_name}",
+                )
+        return targets
+
+    def _new_node_id(self, kind: str, span: SourceSpan) -> str:
+        self._next_id += 1
+        return f"ir:{kind}:{span.line}:{span.column}:{span.length}:{self._next_id}"
 
     def _lower_statement(self, statement: ast.Statement) -> IRStatement:
         if isinstance(statement, ast.SetStatement):
@@ -146,16 +166,19 @@ class IRLowerer:
                 name=statement.name,
                 expression=self._lower_expression(statement.expression),
                 span=statement.span,
+                node_id=self._new_node_id("assign", statement.span),
             )
         if isinstance(statement, ast.ShowStatement):
             return IRShow(
                 expression=self._lower_expression(statement.expression),
                 span=statement.span,
+                node_id=self._new_node_id("show", statement.span),
             )
         if isinstance(statement, ast.ReturnStatement):
             return IRReturn(
                 expression=self._lower_expression(statement.expression),
                 span=statement.span,
+                node_id=self._new_node_id("return", statement.span),
             )
         if isinstance(statement, ast.FunctionDef):
             parameters = [
@@ -163,15 +186,18 @@ class IRLowerer:
                     name=expect.name,
                     type_name=expect.type_name,
                     span=expect.span,
+                    node_id=self._new_node_id("param", expect.span),
                 )
                 for expect in statement.expects
             ]
             return IRFunction(
                 source_name=statement.name,
                 symbol_name=statement.python_name,
+                function_id=f"local:{statement.python_name}",
                 parameters=parameters,
                 body=[self._lower_statement(child) for child in statement.body],
                 span=statement.span,
+                node_id=self._new_node_id("function", statement.span),
             )
         if isinstance(statement, ast.IfStatement):
             return IRIf(
@@ -181,6 +207,7 @@ class IRLowerer:
                     self._lower_statement(child) for child in statement.otherwise_body
                 ],
                 span=statement.span,
+                node_id=self._new_node_id("if", statement.span),
             )
         if isinstance(statement, ast.RepeatStatement):
             return IRRepeat(
@@ -188,33 +215,60 @@ class IRLowerer:
                 collection=self._lower_expression(statement.collection),
                 body=[self._lower_statement(child) for child in statement.body],
                 span=statement.span,
+                node_id=self._new_node_id("repeat", statement.span),
             )
         raise AssertionError(f"Unhandled AST statement: {statement!r}")
 
     def _lower_expression(self, expression: ast.Expression) -> IRExpression:
         if isinstance(expression, ast.StringLiteral):
-            return IRString(value=expression.value, span=expression.span)
+            return IRString(
+                value=expression.value,
+                span=expression.span,
+                node_id=self._new_node_id("string", expression.span),
+            )
         if isinstance(expression, ast.IntegerLiteral):
-            return IRInteger(value=expression.value, span=expression.span)
+            return IRInteger(
+                value=expression.value,
+                span=expression.span,
+                node_id=self._new_node_id("integer", expression.span),
+            )
         if isinstance(expression, ast.FloatLiteral):
-            return IRFloat(value=expression.value, span=expression.span)
+            return IRFloat(
+                value=expression.value,
+                span=expression.span,
+                node_id=self._new_node_id("float", expression.span),
+            )
         if isinstance(expression, ast.BooleanLiteral):
-            return IRBoolean(value=expression.value, span=expression.span)
+            return IRBoolean(
+                value=expression.value,
+                span=expression.span,
+                node_id=self._new_node_id("boolean", expression.span),
+            )
         if isinstance(expression, ast.Identifier):
-            return IRReference(name=expression.name, span=expression.span)
+            return IRReference(
+                name=expression.name,
+                span=expression.span,
+                node_id=self._new_node_id("reference", expression.span),
+            )
         if isinstance(expression, ast.BinaryExpression):
             return IRBinary(
                 left=self._lower_expression(expression.left),
                 operator=expression.operator,
                 right=self._lower_expression(expression.right),
                 span=expression.span,
+                node_id=self._new_node_id("binary", expression.span),
             )
         if isinstance(expression, ast.FunctionCall):
-            symbol_name = self._function_symbols.get(expression.name, expression.python_name)
+            symbol_name, target_id = self._function_targets.get(
+                expression.name,
+                (expression.python_name, f"local:{expression.python_name}"),
+            )
             return IRCall(
                 source_name=expression.name,
                 symbol_name=symbol_name,
+                target_id=target_id,
                 arguments=[self._lower_expression(arg) for arg in expression.arguments],
                 span=expression.span,
+                node_id=self._new_node_id("call", expression.span),
             )
         raise AssertionError(f"Unhandled AST expression: {expression!r}")

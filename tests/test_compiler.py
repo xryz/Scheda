@@ -91,10 +91,15 @@ def test_lowers_to_ir_with_canonical_function_symbols() -> None:
     assert isinstance(function, ir.IRFunction)
     assert function.source_name == "calculate sales tax"
     assert function.symbol_name == "calculate_sales_tax"
+    assert function.function_id == "local:calculate_sales_tax"
     assert [parameter.type_name for parameter in function.parameters] == ["number", "number"]
+    assert function.node_id.startswith("ir:function:")
     assert isinstance(assignment, ir.IRAssign)
+    assert assignment.node_id.startswith("ir:assign:")
     assert isinstance(assignment.expression, ir.IRCall)
     assert assignment.expression.symbol_name == "calculate_sales_tax"
+    assert assignment.expression.target_id == "local:calculate_sales_tax"
+    assert assignment.expression.node_id.startswith("ir:call:")
 
 
 def test_lowers_library_function_call_to_contract_symbol() -> None:
@@ -111,6 +116,25 @@ def test_lowers_library_function_call_to_contract_symbol() -> None:
     assert isinstance(assignment.expression, ir.IRCall)
     assert assignment.expression.source_name == "range numbers"
     assert assignment.expression.symbol_name == "range_numbers"
+    assert assignment.expression.target_id == "cleartext.core@1.0.0:range_numbers"
+
+
+def test_ir_node_ids_are_deterministic_for_same_source() -> None:
+    source = (
+        "using core.\n"
+        "using io.\n\n"
+        "Set items to range numbers using 1 and 3.\n"
+        "Repeat for each item in items:\n"
+        "  Show item.\n"
+    )
+    program_a = lower_source_to_ir(source)
+    program_b = lower_source_to_ir(source)
+
+    assert program_a.node_id == program_b.node_id
+    ids_a = _collect_ir_node_ids(program_a)
+    ids_b = _collect_ir_node_ids(program_b)
+    assert ids_a == ids_b
+    assert len(ids_a) == len(set(ids_a))
 
 
 def test_cli_stdout(capsys) -> None:
@@ -213,3 +237,59 @@ def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     assert exit_code == 1
     assert payload["error"]["code"] == "CT1002"
     assert "possible_fixes" in payload["error"]
+
+
+def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:
+    ids: list[str] = [program.node_id]
+
+    def visit_statement(statement: ir.IRStatement) -> None:
+        ids.append(statement.node_id)
+        if isinstance(statement, ir.IRAssign):
+            visit_expression(statement.expression)
+            return
+        if isinstance(statement, ir.IRShow):
+            visit_expression(statement.expression)
+            return
+        if isinstance(statement, ir.IRReturn):
+            visit_expression(statement.expression)
+            return
+        if isinstance(statement, ir.IRFunction):
+            for parameter in statement.parameters:
+                ids.append(parameter.node_id)
+            for child in statement.body:
+                visit_statement(child)
+            return
+        if isinstance(statement, ir.IRIf):
+            visit_expression(statement.condition)
+            for child in statement.then_body:
+                visit_statement(child)
+            for child in statement.otherwise_body:
+                visit_statement(child)
+            return
+        if isinstance(statement, ir.IRRepeat):
+            visit_expression(statement.collection)
+            for child in statement.body:
+                visit_statement(child)
+            return
+        raise AssertionError(f"Unhandled IR statement: {statement!r}")
+
+    def visit_expression(expression: ir.IRExpression) -> None:
+        ids.append(expression.node_id)
+        if isinstance(expression, ir.IRBinary):
+            visit_expression(expression.left)
+            visit_expression(expression.right)
+            return
+        if isinstance(expression, ir.IRCall):
+            for argument in expression.arguments:
+                visit_expression(argument)
+            return
+        if isinstance(
+            expression,
+            (ir.IRString, ir.IRInteger, ir.IRFloat, ir.IRBoolean, ir.IRReference),
+        ):
+            return
+        raise AssertionError(f"Unhandled IR expression: {expression!r}")
+
+    for statement in program.statements:
+        visit_statement(statement)
+    return ids
