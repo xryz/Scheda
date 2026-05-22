@@ -22,7 +22,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print Python instead of writing a file.",
     )
-    compile_parser.add_argument(
+    compile_json_group = compile_parser.add_mutually_exclusive_group()
+    compile_json_group.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable compile results (success or failure).",
+    )
+    compile_json_group.add_argument(
         "--json-errors",
         action="store_true",
         help="Emit compiler errors as JSON.",
@@ -64,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "compile":
-        return _compile_command(args.path, args.stdout, args.json_errors, args.emit_ir)
+        return _compile_command(args.path, args.stdout, args.json_errors, args.emit_ir, args.json)
     if args.command == "validate":
         return _validate_command(args.path, as_json=args.json)
     if args.command == "libraries":
@@ -72,7 +78,13 @@ def main(argv: list[str] | None = None) -> int:
     raise AssertionError(f"Unhandled command: {args.command}")
 
 
-def _compile_command(path: Path, stdout: bool, json_errors: bool, emit_ir: bool) -> int:
+def _compile_command(
+    path: Path,
+    stdout: bool,
+    json_errors: bool,
+    emit_ir: bool,
+    as_json: bool,
+) -> int:
     try:
         source = path.read_text(encoding="utf-8")
         if emit_ir:
@@ -81,38 +93,71 @@ def _compile_command(path: Path, stdout: bool, json_errors: bool, emit_ir: bool)
         else:
             python = compile_file(path)
     except ClearTextError as error:
+        if as_json:
+            payload = {"ok": False, "path": str(path), "error": _error_payload(error)}
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
         if json_errors:
-            payload = {
-                "error": {
-                    "code": error.code,
-                    "title": error.title,
-                    "message": error.message,
-                    "span": {
-                        "line": error.span.line,
-                        "column": error.span.column,
-                        "length": error.span.length,
-                    },
-                    "possible_fixes": error.possible_fixes,
-                }
-            }
+            payload = {"error": _error_payload(error)}
             print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
             return 1
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
         return 1
     if emit_ir:
         ir_json = json.dumps(ir_payload, indent=2, sort_keys=True)
+        output_kind = "ir"
         if stdout:
+            if as_json:
+                payload = {
+                    "ok": True,
+                    "path": str(path),
+                    "output_kind": output_kind,
+                    "stdout": True,
+                    "output": ir_json,
+                }
+                print(json.dumps(payload, indent=2, sort_keys=True))
+                return 0
             print(ir_json)
             return 0
         output_path = path.with_suffix(".ir.json")
         output_path.write_text(ir_json + "\n", encoding="utf-8")
+        if as_json:
+            payload = {
+                "ok": True,
+                "path": str(path),
+                "output_kind": output_kind,
+                "stdout": False,
+                "output_path": str(output_path),
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 0
         print(f"Wrote {output_path}")
         return 0
     if stdout:
+        if as_json:
+            payload = {
+                "ok": True,
+                "path": str(path),
+                "output_kind": "python",
+                "stdout": True,
+                "output": python,
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 0
         print(python, end="")
         return 0
     output_path = path.with_suffix(".py")
     output_path.write_text(python, encoding="utf-8")
+    if as_json:
+        payload = {
+            "ok": True,
+            "path": str(path),
+            "output_kind": "python",
+            "stdout": False,
+            "output_path": str(output_path),
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
     print(f"Wrote {output_path}")
     return 0
 

@@ -359,6 +359,53 @@ def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     assert "possible_fixes" in payload["error"]
 
 
+def test_cli_compile_json_success_stdout(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "hello.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--stdout", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["output_kind"] == "python"
+    assert payload["stdout"] is True
+    assert "print(name)" in payload["output"]
+
+
+def test_cli_compile_json_success_file(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "hello.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["output_kind"] == "python"
+    assert payload["stdout"] is False
+    assert payload["output_path"].endswith("hello.py")
+
+
+def test_cli_compile_json_error_payload(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "broken.ct"
+    source_path.write_text("using core.\nusing io.\n\nShow total.\n", encoding="utf-8")
+
+    exit_code = main(["compile", str(source_path), "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "CT1002"
+    assert "possible_fixes" in payload["error"]
+
+
 def test_cli_emit_ir_stdout(tmp_path: Path, capsys) -> None:
     source_path = tmp_path / "hello.ct"
     source_path.write_text(
