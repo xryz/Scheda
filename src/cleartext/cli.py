@@ -34,6 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print Python instead of writing a file.",
     )
+    compile_parser.add_argument(
+        "--strict-warnings",
+        action="store_true",
+        help="Treat compiler warnings as a failed build.",
+    )
     compile_json_group = compile_parser.add_mutually_exclusive_group()
     compile_json_group.add_argument(
         "--json",
@@ -61,6 +66,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Emit machine-readable validation diagnostics.",
     )
+    validate_parser.add_argument(
+        "--strict-warnings",
+        action="store_true",
+        help="Treat compiler warnings as a failed validation.",
+    )
 
     libraries_parser = subcommands.add_parser(
         "libraries",
@@ -82,9 +92,20 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "compile":
-        return _compile_command(args.path, args.stdout, args.json_errors, args.emit_ir, args.json)
+        return _compile_command(
+            args.path,
+            args.stdout,
+            args.json_errors,
+            args.emit_ir,
+            args.json,
+            args.strict_warnings,
+        )
     if args.command == "validate":
-        return _validate_command(args.path, as_json=args.json)
+        return _validate_command(
+            args.path,
+            as_json=args.json,
+            strict_warnings=args.strict_warnings,
+        )
     if args.command == "libraries":
         return _libraries_command(verbose=args.verbose, as_json=args.json)
     raise AssertionError(f"Unhandled command: {args.command}")
@@ -96,10 +117,33 @@ def _compile_command(
     json_errors: bool,
     emit_ir: bool,
     as_json: bool,
+    strict_warnings: bool,
 ) -> int:
     try:
         source = path.read_text(encoding="utf-8")
-        summary = validate_source_with_summary(source) if as_json else None
+        summary = validate_source_with_summary(source) if as_json or strict_warnings else None
+        if strict_warnings and summary is not None and summary.warnings:
+            if as_json:
+                payload = {
+                    "schema_version": JSON_SCHEMA_VERSION,
+                    "command": "compile",
+                    "compat": COMPAT_COMPILE,
+                    "ok": False,
+                    "path": str(path),
+                    "warnings": _warnings_payload(summary),
+                    "error": {
+                        "code": "CTW0001",
+                        "title": "Warnings treated as errors",
+                        "message": (
+                            "Compilation produced warnings while --strict-warnings was enabled."
+                        ),
+                    },
+                }
+                print(json.dumps(payload, indent=2, sort_keys=True))
+                return 2
+            _print_warnings(summary)
+            print("Warnings treated as errors (--strict-warnings).", file=sys.stderr)
+            return 2
         if emit_ir:
             compiled_ir = lower_file_to_ir(path)
             ir_payload = ir.serialize_program(compiled_ir)
@@ -215,13 +259,36 @@ def _compile_command(
     return 0
 
 
-def _validate_command(path: Path, as_json: bool) -> int:
+def _validate_command(path: Path, as_json: bool, strict_warnings: bool) -> int:
     try:
         source = path.read_text(encoding="utf-8")
-        if as_json:
+        if as_json or strict_warnings:
             summary = validate_file_with_summary(path)
         else:
             validate_file(path)
+            summary = None
+        if strict_warnings and summary is not None and summary.warnings:
+            if as_json:
+                payload = {
+                    "schema_version": JSON_SCHEMA_VERSION,
+                    "command": "validate",
+                    "compat": COMPAT_VALIDATE,
+                    "ok": False,
+                    "path": str(path),
+                    "warnings": _warnings_payload(summary),
+                    "error": {
+                        "code": "CTW0001",
+                        "title": "Warnings treated as errors",
+                        "message": (
+                            "Validation produced warnings while --strict-warnings was enabled."
+                        ),
+                    },
+                }
+                print(json.dumps(payload, indent=2, sort_keys=True))
+                return 2
+            _print_warnings(summary)
+            print("Warnings treated as errors (--strict-warnings).", file=sys.stderr)
+            return 2
     except ClearTextError as error:
         if as_json:
             payload = {
@@ -251,6 +318,16 @@ def _validate_command(path: Path, as_json: bool) -> int:
     else:
         print(f"Validated {path}")
     return 0
+
+
+def _print_warnings(summary) -> None:
+    for warning in _warnings_payload(summary):
+        span = warning["span"]
+        print(
+            f"{warning['code']} at line {span['line']}, column {span['column']}: "
+            f"{warning['message']}",
+            file=sys.stderr,
+        )
 
 
 def _libraries_command(verbose: bool, as_json: bool) -> int:

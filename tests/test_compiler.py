@@ -567,6 +567,108 @@ def test_cli_compile_json_reports_unused_library_warning(tmp_path: Path, capsys)
     assert payload["summary"]["warning_count"] == 1
 
 
+def test_cli_compile_json_reports_unused_variable_warning(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn_unused_var.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--json", "--stdout"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["warnings"]
+    warning = payload["warnings"][0]
+    assert warning["code"] == "CTW1002"
+    assert warning["selector"] == "name"
+    assert payload["summary"]["warning_count"] == 1
+
+
+def test_cli_compile_json_reports_unused_function_warning(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn_unused_fn.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "To helper:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        'Show "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--json", "--stdout"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["warnings"]
+    warning_codes = {warning["code"] for warning in payload["warnings"]}
+    assert "CTW1003" in warning_codes
+    warning = next(w for w in payload["warnings"] if w["code"] == "CTW1003")
+    assert warning["selector"] == "helper"
+    assert payload["summary"]["warning_count"] >= 1
+
+
+def test_cli_compile_json_reports_unused_parameter_warning(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn_unused_param.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "To greet:\n"
+        "  expect name as string.\n"
+        '  return "hi".\n\n'
+        'Set output to greet using "Kris".\n'
+        "Show output.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--json", "--stdout"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["warnings"]
+    warning_codes = {warning["code"] for warning in payload["warnings"]}
+    assert "CTW1004" in warning_codes
+    warning = next(w for w in payload["warnings"] if w["code"] == "CTW1004")
+    assert warning["selector"] == "greet.name"
+    assert payload["summary"]["warning_count"] >= 1
+
+
+def test_cli_compile_strict_warnings_plain_fails_and_skips_output(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--strict-warnings"])
+
+    stderr_output = capsys.readouterr().err
+    assert exit_code == 2
+    assert "CTW1002" in stderr_output
+    assert "Warnings treated as errors" in stderr_output
+    assert not (tmp_path / "warn.py").exists()
+
+
+def test_cli_compile_json_strict_warnings_fails(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--json", "--strict-warnings"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 2
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "CTW0001"
+    assert payload["warnings"]
+    assert payload["warnings"][0]["code"] == "CTW1002"
+
+
 def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
     source_path = tmp_path / "valid.ct"
     source_path.write_text(
@@ -687,6 +789,105 @@ def test_cli_validate_json_reports_unused_library_warning(tmp_path: Path, capsys
     assert warning["code"] == "CTW1001"
     assert warning["selector"] == "database"
     assert payload["summary"]["warning_count"] == 1
+
+
+def test_cli_validate_json_reports_unused_variable_warning(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn_unused_var.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path), "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["warnings"]
+    warning = payload["warnings"][0]
+    assert warning["code"] == "CTW1002"
+    assert warning["selector"] == "name"
+    assert payload["summary"]["warning_count"] == 1
+
+
+def test_cli_validate_json_reports_unused_function_warning(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn_unused_fn.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "To helper:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        'Show "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path), "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["warnings"]
+    warning_codes = {warning["code"] for warning in payload["warnings"]}
+    assert "CTW1003" in warning_codes
+    warning = next(w for w in payload["warnings"] if w["code"] == "CTW1003")
+    assert warning["selector"] == "helper"
+    assert payload["summary"]["warning_count"] >= 1
+
+
+def test_cli_validate_json_reports_unused_parameter_warning(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn_unused_param.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "To greet:\n"
+        "  expect name as string.\n"
+        '  return "hi".\n\n'
+        'Set output to greet using "Kris".\n'
+        "Show output.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path), "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["warnings"]
+    warning_codes = {warning["code"] for warning in payload["warnings"]}
+    assert "CTW1004" in warning_codes
+    warning = next(w for w in payload["warnings"] if w["code"] == "CTW1004")
+    assert warning["selector"] == "greet.name"
+    assert payload["summary"]["warning_count"] >= 1
+
+
+def test_cli_validate_strict_warnings_plain_fails(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path), "--strict-warnings"])
+
+    stderr_output = capsys.readouterr().err
+    assert exit_code == 2
+    assert "CTW1002" in stderr_output
+    assert "Warnings treated as errors" in stderr_output
+
+
+def test_cli_validate_json_strict_warnings_fails(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "warn.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path), "--json", "--strict-warnings"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 2
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "CTW0001"
+    assert payload["warnings"]
+    assert payload["warnings"][0]["code"] == "CTW1002"
 
 
 def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:

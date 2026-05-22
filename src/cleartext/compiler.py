@@ -355,6 +355,27 @@ def _fingerprint_jsonable(payload: object) -> str:
 
 
 def _collect_warnings(program: nodes.Program, ir_program: IRProgram) -> list[ValidationWarning]:
+    warnings: list[ValidationWarning] = []
+    warnings.extend(_collect_unused_library_warnings(program, ir_program))
+    warnings.extend(_collect_unused_variable_warnings(program))
+    warnings.extend(_collect_unused_function_warnings(program))
+    warnings.extend(_collect_unused_parameter_warnings(program))
+    warnings.sort(
+        key=lambda warning: (
+            warning.span.line,
+            warning.span.column,
+            warning.span.length,
+            warning.code,
+            warning.selector,
+        )
+    )
+    return warnings
+
+
+def _collect_unused_library_warnings(
+    program: nodes.Program,
+    ir_program: IRProgram,
+) -> list[ValidationWarning]:
     used_library_ids, uses_show = _collect_library_usage(ir_program)
     warnings: list[ValidationWarning] = []
     for using in program.usings:
@@ -380,6 +401,198 @@ def _collect_warnings(program: nodes.Program, ir_program: IRProgram) -> list[Val
             )
         )
     return warnings
+
+
+def _collect_unused_variable_warnings(program: nodes.Program) -> list[ValidationWarning]:
+    assigned: dict[str, SourceSpan] = {}
+    for statement in program.statements:
+        if isinstance(statement, nodes.SetStatement):
+            assigned.setdefault(statement.name, statement.span)
+
+    if not assigned:
+        return []
+
+    referenced: set[str] = set()
+    for statement in program.statements:
+        _collect_statement_references(statement, referenced)
+
+    warnings: list[ValidationWarning] = []
+    for name, span in assigned.items():
+        if name in referenced:
+            continue
+        warnings.append(
+            ValidationWarning(
+                code="CTW1002",
+                title="Unused variable",
+                message=f"The variable `{name}` is set but never referenced.",
+                span=span,
+                selector=name,
+            )
+        )
+    return warnings
+
+
+def _collect_unused_function_warnings(program: nodes.Program) -> list[ValidationWarning]:
+    declared: dict[str, SourceSpan] = {}
+    for statement in program.statements:
+        if isinstance(statement, nodes.FunctionDef):
+            declared.setdefault(statement.name, statement.span)
+
+    if not declared:
+        return []
+
+    called: set[str] = set()
+    for statement in program.statements:
+        _collect_called_functions(statement, called)
+
+    warnings: list[ValidationWarning] = []
+    for name, span in declared.items():
+        if name in called:
+            continue
+        warnings.append(
+            ValidationWarning(
+                code="CTW1003",
+                title="Unused function",
+                message=f"The function `{name}` is defined but never called.",
+                span=span,
+                selector=name,
+            )
+        )
+    return warnings
+
+
+def _collect_unused_parameter_warnings(program: nodes.Program) -> list[ValidationWarning]:
+    warnings: list[ValidationWarning] = []
+    for statement in program.statements:
+        if not isinstance(statement, nodes.FunctionDef):
+            continue
+        referenced: set[str] = set()
+        for child in statement.body:
+            _collect_statement_references(child, referenced)
+        for expect in statement.expects:
+            if expect.name in referenced:
+                continue
+            warnings.append(
+                ValidationWarning(
+                    code="CTW1004",
+                    title="Unused function parameter",
+                    message=(
+                        f"The parameter `{expect.name}` in function `{statement.name}` "
+                        "is never referenced."
+                    ),
+                    span=expect.span,
+                    selector=f"{statement.name}.{expect.name}",
+                )
+            )
+    return warnings
+
+
+def _collect_statement_references(statement: nodes.Statement, referenced: set[str]) -> None:
+    if isinstance(statement, nodes.SetStatement):
+        _collect_expression_references(statement.expression, referenced)
+        return
+    if isinstance(statement, nodes.ShowStatement):
+        _collect_expression_references(statement.expression, referenced)
+        return
+    if isinstance(statement, nodes.ReturnStatement):
+        _collect_expression_references(statement.expression, referenced)
+        return
+    if isinstance(statement, nodes.FunctionDef):
+        return
+    if isinstance(statement, nodes.IfStatement):
+        _collect_expression_references(statement.condition, referenced)
+        for child in statement.then_body:
+            _collect_statement_references(child, referenced)
+        for child in statement.otherwise_body:
+            _collect_statement_references(child, referenced)
+        return
+    if isinstance(statement, nodes.RepeatStatement):
+        _collect_expression_references(statement.collection, referenced)
+        for child in statement.body:
+            _collect_statement_references(child, referenced)
+        return
+    raise AssertionError(f"Unhandled AST statement for warnings: {statement!r}")
+
+
+def _collect_called_functions(statement: nodes.Statement, called: set[str]) -> None:
+    if isinstance(statement, nodes.SetStatement):
+        _collect_called_functions_in_expression(statement.expression, called)
+        return
+    if isinstance(statement, nodes.ShowStatement):
+        _collect_called_functions_in_expression(statement.expression, called)
+        return
+    if isinstance(statement, nodes.ReturnStatement):
+        _collect_called_functions_in_expression(statement.expression, called)
+        return
+    if isinstance(statement, nodes.FunctionDef):
+        for child in statement.body:
+            _collect_called_functions(child, called)
+        return
+    if isinstance(statement, nodes.IfStatement):
+        _collect_called_functions_in_expression(statement.condition, called)
+        for child in statement.then_body:
+            _collect_called_functions(child, called)
+        for child in statement.otherwise_body:
+            _collect_called_functions(child, called)
+        return
+    if isinstance(statement, nodes.RepeatStatement):
+        _collect_called_functions_in_expression(statement.collection, called)
+        for child in statement.body:
+            _collect_called_functions(child, called)
+        return
+    raise AssertionError(f"Unhandled AST statement for function usage: {statement!r}")
+
+
+def _collect_expression_references(expression: nodes.Expression, referenced: set[str]) -> None:
+    if isinstance(expression, nodes.Identifier):
+        referenced.add(expression.name)
+        return
+    if isinstance(expression, nodes.BinaryExpression):
+        _collect_expression_references(expression.left, referenced)
+        _collect_expression_references(expression.right, referenced)
+        return
+    if isinstance(expression, nodes.FunctionCall):
+        for argument in expression.arguments:
+            _collect_expression_references(argument, referenced)
+        return
+    if isinstance(
+        expression,
+        (
+            nodes.StringLiteral,
+            nodes.IntegerLiteral,
+            nodes.FloatLiteral,
+            nodes.BooleanLiteral,
+        ),
+    ):
+        return
+    raise AssertionError(f"Unhandled AST expression for warnings: {expression!r}")
+
+
+def _collect_called_functions_in_expression(
+    expression: nodes.Expression,
+    called: set[str],
+) -> None:
+    if isinstance(expression, nodes.FunctionCall):
+        called.add(expression.name)
+        for argument in expression.arguments:
+            _collect_called_functions_in_expression(argument, called)
+        return
+    if isinstance(expression, nodes.BinaryExpression):
+        _collect_called_functions_in_expression(expression.left, called)
+        _collect_called_functions_in_expression(expression.right, called)
+        return
+    if isinstance(
+        expression,
+        (
+            nodes.StringLiteral,
+            nodes.IntegerLiteral,
+            nodes.FloatLiteral,
+            nodes.BooleanLiteral,
+            nodes.Identifier,
+        ),
+    ):
+        return
+    raise AssertionError(f"Unhandled AST expression for function usage: {expression!r}")
 
 
 def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:

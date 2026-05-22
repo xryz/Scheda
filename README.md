@@ -45,17 +45,20 @@ cleartext compile examples/hello.ct
 cleartext compile examples/hello.ct --stdout
 cleartext compile examples/hello.ct --json-errors
 cleartext compile examples/hello.ct --json
+cleartext compile examples/hello.ct --strict-warnings
 cleartext compile examples/hello.ct --emit-ir --stdout
 cleartext validate examples/hello.ct
 cleartext validate examples/hello.ct --json
+cleartext validate examples/hello.ct --strict-warnings
 ```
 
 Without `--stdout`, the compiler writes a `.py` file next to the source file.
 With `--json-errors`, compiler errors are emitted as machine-readable JSON on stderr.
-With `--json`, compile emits machine-readable success/error payloads on stdout, including deterministic output metadata (`sha256`, byte count, line count) and validation summary fields (resolved libraries, source metadata, structural counts, fingerprints) on success. JSON envelopes include `schema_version`, `command`, `compat` (endpoint contract tag), and `warnings` (currently empty).
+With `--json`, compile emits machine-readable success/error payloads on stdout, including deterministic output metadata (`sha256`, byte count, line count) and validation summary fields (resolved libraries, source metadata, structural counts, fingerprints) on success. JSON envelopes include `schema_version`, `command`, `compat` (endpoint contract tag), and `warnings`.
 `libraries --json` includes a deterministic summary (`library_count`, `function_count`, `required_option_count`, `schema_error_count`, `registry_fingerprint`).
 Compile and validate JSON error payloads include `source_excerpt` with `line_text` and `caret`.
-JSON `warnings` can include soft diagnostics such as `CTW1001` (unused non-core `using` library).
+JSON `warnings` can include soft diagnostics such as `CTW1001` (unused non-core `using` library), `CTW1002` (unused top-level variable), `CTW1003` (unused function), and `CTW1004` (unused function parameter).
+`--strict-warnings` returns exit code `2` when warnings are present.
 With `--emit-ir`, typed IR JSON is emitted instead of Python (`.ir.json` file unless `--stdout` is used).
 `validate` parses and type-checks without writing output files.
 `validate --json` includes a summary with resolved library identities, source metadata (`sha256`, bytes, lines), structural counts, and deterministic AST/IR fingerprints for cache and pipeline checks.
