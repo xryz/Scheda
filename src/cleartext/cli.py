@@ -18,6 +18,9 @@ from cleartext.errors import ClearTextError
 from cleartext.libraries import list_libraries, list_library_load_errors
 
 JSON_SCHEMA_VERSION = "1"
+COMPAT_COMPILE = "compile_json_v1"
+COMPAT_VALIDATE = "validate_json_v1"
+COMPAT_LIBRARIES = "libraries_json_v1"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -107,6 +110,7 @@ def _compile_command(
             payload = {
                 "schema_version": JSON_SCHEMA_VERSION,
                 "command": "compile",
+                "compat": COMPAT_COMPILE,
                 "ok": False,
                 "path": str(path),
                 "error": _error_payload(error, source),
@@ -117,6 +121,7 @@ def _compile_command(
             payload = {
                 "schema_version": JSON_SCHEMA_VERSION,
                 "command": "compile",
+                "compat": COMPAT_COMPILE,
                 "error": _error_payload(error, source),
             }
             print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
@@ -132,6 +137,7 @@ def _compile_command(
                 payload = {
                     "schema_version": JSON_SCHEMA_VERSION,
                     "command": "compile",
+                    "compat": COMPAT_COMPILE,
                     "ok": True,
                     "path": str(path),
                     "output_kind": output_kind,
@@ -150,6 +156,7 @@ def _compile_command(
             payload = {
                 "schema_version": JSON_SCHEMA_VERSION,
                 "command": "compile",
+                "compat": COMPAT_COMPILE,
                 "ok": True,
                 "path": str(path),
                 "output_kind": output_kind,
@@ -168,6 +175,7 @@ def _compile_command(
             payload = {
                 "schema_version": JSON_SCHEMA_VERSION,
                 "command": "compile",
+                "compat": COMPAT_COMPILE,
                 "ok": True,
                 "path": str(path),
                 "output_kind": "python",
@@ -186,6 +194,7 @@ def _compile_command(
         payload = {
             "schema_version": JSON_SCHEMA_VERSION,
             "command": "compile",
+            "compat": COMPAT_COMPILE,
             "ok": True,
             "path": str(path),
             "output_kind": "python",
@@ -212,6 +221,7 @@ def _validate_command(path: Path, as_json: bool) -> int:
             payload = {
                 "schema_version": JSON_SCHEMA_VERSION,
                 "command": "validate",
+                "compat": COMPAT_VALIDATE,
                 "ok": False,
                 "path": str(path),
                 "error": _error_payload(error, source),
@@ -224,6 +234,7 @@ def _validate_command(path: Path, as_json: bool) -> int:
         payload = {
             "schema_version": JSON_SCHEMA_VERSION,
             "command": "validate",
+            "compat": COMPAT_VALIDATE,
             "ok": True,
             "path": str(path),
             "summary": {
@@ -260,6 +271,7 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
         payload = {
             "schema_version": JSON_SCHEMA_VERSION,
             "command": "libraries",
+            "compat": COMPAT_LIBRARIES,
             "libraries": [
                 {
                     "name": library.name,
