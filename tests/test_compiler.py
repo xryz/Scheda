@@ -667,6 +667,8 @@ def test_cli_compile_json_strict_warnings_fails(tmp_path: Path, capsys) -> None:
     assert payload["error"]["code"] == "CTW0001"
     assert payload["warnings"]
     assert payload["warnings"][0]["code"] == "CTW1002"
+    assert payload["summary"]["warning_count"] >= 1
+    assert payload["summary"]["libraries"] == ["core", "io"]
 
 
 def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
@@ -888,6 +890,8 @@ def test_cli_validate_json_strict_warnings_fails(tmp_path: Path, capsys) -> None
     assert payload["error"]["code"] == "CTW0001"
     assert payload["warnings"]
     assert payload["warnings"][0]["code"] == "CTW1002"
+    assert payload["summary"]["warning_count"] >= 1
+    assert payload["summary"]["libraries"] == ["core", "io"]
 
 
 def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:

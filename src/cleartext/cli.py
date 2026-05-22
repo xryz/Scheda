@@ -131,6 +131,7 @@ def _compile_command(
                     "ok": False,
                     "path": str(path),
                     "warnings": _warnings_payload(summary),
+                    "summary": _validation_summary_payload(summary),
                     "error": {
                         "code": "CTW0001",
                         "title": "Warnings treated as errors",
@@ -276,6 +277,7 @@ def _validate_command(path: Path, as_json: bool, strict_warnings: bool) -> int:
                     "ok": False,
                     "path": str(path),
                     "warnings": _warnings_payload(summary),
+                    "summary": _validation_summary_payload(summary),
                     "error": {
                         "code": "CTW0001",
                         "title": "Warnings treated as errors",
