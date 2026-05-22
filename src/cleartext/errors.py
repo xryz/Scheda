@@ -71,14 +71,21 @@ def unknown_function(name: str, span: SourceSpan) -> ClearTextError:
     )
 
 
-def unknown_library(name: str, span: SourceSpan) -> ClearTextError:
+def unknown_library(
+    name: str,
+    span: SourceSpan,
+    available: list[str] | None = None,
+) -> ClearTextError:
+    available_message = "No libraries are currently available."
+    if available:
+        available_message = f"Use one of: {', '.join(available)}."
     return ClearTextError(
         "CT2001",
         "Unknown library",
         f"The library `{name}` is not available.",
         span,
         [
-            "Use one of: core, io, email, database.",
+            available_message,
             "Check for a spelling mistake.",
         ],
     )
@@ -86,6 +93,32 @@ def unknown_library(name: str, span: SourceSpan) -> ClearTextError:
 
 def type_error(message: str, span: SourceSpan) -> ClearTextError:
     return ClearTextError("CT2002", "Type error", message, span)
+
+
+def unknown_type(name: str, span: SourceSpan) -> ClearTextError:
+    return ClearTextError(
+        "CT2003",
+        "Unknown type",
+        f"The type `{name}` is not supported.",
+        span,
+        [
+            "Use one of: integer, float, number, string, boolean.",
+            "Check for a spelling mistake.",
+        ],
+    )
+
+
+def invalid_library_schema(name: str, details: str, span: SourceSpan) -> ClearTextError:
+    return ClearTextError(
+        "CT2004",
+        "Invalid library schema",
+        f"The library `{name}` could not be loaded from its schema. {details}",
+        span,
+        [
+            f"Fix the `{name}` schema file.",
+            "Validate required fields and field types.",
+        ],
+    )
 
 
 def missing_required_option(option: str, span: SourceSpan, expected: list[str]) -> ClearTextError:
@@ -96,4 +129,3 @@ def missing_required_option(option: str, span: SourceSpan, expected: list[str]) 
         span,
         [f"Expected one of: {', '.join(expected)}."],
     )
-

@@ -4,6 +4,14 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class FunctionContract:
+    source_name: str
+    symbol_name: str
+    parameter_types: tuple[str, ...]
+    return_type: str
+
+
+@dataclass(frozen=True)
 class RequiredOption:
     name: str
     expected_values: tuple[str, ...]
@@ -14,5 +22,5 @@ class LibraryContract:
     name: str
     description: str
     python_imports: tuple[str, ...] = ()
+    functions: tuple[FunctionContract, ...] = ()
     required_options: tuple[RequiredOption, ...] = ()
-

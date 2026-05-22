@@ -1,25 +1,169 @@
 from __future__ import annotations
 
+import tomllib
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
-from cleartext.libraries import core, database, email, io
+from cleartext.libraries.contracts import FunctionContract, LibraryContract, RequiredOption
+
+SCHEMAS_DIR = Path(__file__).with_name("schemas")
 
 
 @dataclass(frozen=True)
-class Library:
-    name: str
-    description: str
-    python_imports: tuple[str, ...] = ()
+class LibrarySchemaLoadError:
+    library_name: str
+    schema_path: Path
+    message: str
 
 
-REGISTRY: dict[str, Library] = {
-    core.LIBRARY.name: core.LIBRARY,
-    io.LIBRARY.name: io.LIBRARY,
-    email.LIBRARY.name: email.LIBRARY,
-    database.LIBRARY.name: database.LIBRARY,
-}
+def _load_library_contract(path: Path) -> LibraryContract:
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    return _parse_library_contract(data)
 
 
-def get_library(name: str) -> Library | None:
+def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
+    if not isinstance(data, dict):
+        raise ValueError("Top-level schema must be a table.")
+
+    name = _require_string(data, "name")
+    description = _require_string(data, "description")
+    python_imports = tuple(_require_string_list(data, "python_imports", required=False))
+
+    functions = data.get("functions", [])
+    if not isinstance(functions, list):
+        raise ValueError("`functions` must be an array of tables.")
+    function_contracts = tuple(_parse_function_contract(entry) for entry in functions)
+
+    options = data.get("required_options", [])
+    if not isinstance(options, list):
+        raise ValueError("`required_options` must be an array of tables.")
+    required_options = tuple(_parse_required_option(entry) for entry in options)
+
+    return LibraryContract(
+        name=name,
+        description=description,
+        python_imports=python_imports,
+        functions=function_contracts,
+        required_options=required_options,
+    )
+
+
+def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
+    if not isinstance(data, dict):
+        raise ValueError("Each function entry must be a table.")
+    return FunctionContract(
+        source_name=_require_string(data, "source_name"),
+        symbol_name=_require_string(data, "symbol_name"),
+        parameter_types=tuple(_require_string_list(data, "parameter_types", required=True)),
+        return_type=_require_string(data, "return_type"),
+    )
+
+
+def _parse_required_option(data: dict[str, Any]) -> RequiredOption:
+    if not isinstance(data, dict):
+        raise ValueError("Each required option entry must be a table.")
+    return RequiredOption(
+        name=_require_string(data, "name"),
+        expected_values=tuple(_require_string_list(data, "expected_values", required=True)),
+    )
+
+
+def _require_string(data: dict[str, Any], key: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"`{key}` must be a non-empty string.")
+    return value
+
+
+def _require_string_list(data: dict[str, Any], key: str, required: bool) -> list[str]:
+    if key not in data:
+        if required:
+            raise ValueError(f"`{key}` is required.")
+        return []
+    value = data[key]
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise ValueError(f"`{key}` must be an array of strings.")
+    return value
+
+
+def _validate_contract_collisions(contract: LibraryContract) -> str | None:
+    seen_sources: set[str] = set()
+    seen_symbols: set[str] = set()
+    for function in contract.functions:
+        if function.source_name in seen_sources:
+            return (
+                f"Duplicate function source name `{function.source_name}` "
+                f"in library `{contract.name}`."
+            )
+        if function.symbol_name in seen_symbols:
+            return (
+                f"Duplicate function symbol name `{function.symbol_name}` "
+                f"in library `{contract.name}`."
+            )
+        seen_sources.add(function.source_name)
+        seen_symbols.add(function.symbol_name)
+
+        existing_source_owner = _FUNCTION_SOURCE_OWNERS.get(function.source_name)
+        if existing_source_owner is not None:
+            return (
+                f"Function source name `{function.source_name}` in `{contract.name}` "
+                f"conflicts with `{existing_source_owner}`."
+            )
+        existing_symbol_owner = _FUNCTION_SYMBOL_OWNERS.get(function.symbol_name)
+        if existing_symbol_owner is not None:
+            return (
+                f"Function symbol name `{function.symbol_name}` in `{contract.name}` "
+                f"conflicts with `{existing_symbol_owner}`."
+            )
+
+        _FUNCTION_SOURCE_OWNERS[function.source_name] = contract.name
+        _FUNCTION_SYMBOL_OWNERS[function.symbol_name] = contract.name
+
+    return None
+
+
+REGISTRY: dict[str, LibraryContract] = {}
+LOAD_ERRORS: dict[str, LibrarySchemaLoadError] = {}
+_FUNCTION_SOURCE_OWNERS: dict[str, str] = {}
+_FUNCTION_SYMBOL_OWNERS: dict[str, str] = {}
+for schema_path in sorted(SCHEMAS_DIR.glob("*.toml")):
+    schema_name = schema_path.stem
+    try:
+        contract = _load_library_contract(schema_path)
+    except (tomllib.TOMLDecodeError, OSError, TypeError, ValueError) as exc:
+        LOAD_ERRORS[schema_name] = LibrarySchemaLoadError(
+            library_name=schema_name,
+            schema_path=schema_path,
+            message=str(exc),
+        )
+        continue
+    duplicate_error = _validate_contract_collisions(contract)
+    if duplicate_error is not None:
+        LOAD_ERRORS[schema_name] = LibrarySchemaLoadError(
+            library_name=schema_name,
+            schema_path=schema_path,
+            message=duplicate_error,
+        )
+        continue
+    REGISTRY[contract.name] = contract
+
+
+def get_library(name: str) -> LibraryContract | None:
     return REGISTRY.get(name)
 
+
+def get_library_load_error(name: str) -> LibrarySchemaLoadError | None:
+    return LOAD_ERRORS.get(name)
+
+
+def list_library_names() -> list[str]:
+    return sorted(REGISTRY.keys())
+
+
+def list_libraries() -> list[LibraryContract]:
+    return [REGISTRY[name] for name in list_library_names()]
+
+
+def list_library_load_errors() -> list[LibrarySchemaLoadError]:
+    return [LOAD_ERRORS[name] for name in sorted(LOAD_ERRORS.keys())]

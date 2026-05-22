@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from cleartext.compiler import compile_file
 from cleartext.errors import ClearTextError
+from cleartext.libraries import list_libraries, list_library_load_errors
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -19,6 +21,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print Python instead of writing a file.",
     )
+
+    libraries_parser = subcommands.add_parser(
+        "libraries",
+        help="List loaded library contracts and schema load errors.",
+    )
+    libraries_parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Show functions and required options for each loaded library.",
+    )
+    libraries_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output libraries and load errors as JSON.",
+    )
     return parser
 
 
@@ -26,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "compile":
         return _compile_command(args.path, args.stdout)
+    if args.command == "libraries":
+        return _libraries_command(verbose=args.verbose, as_json=args.json)
     raise AssertionError(f"Unhandled command: {args.command}")
 
 
@@ -42,6 +61,78 @@ def _compile_command(path: Path, stdout: bool) -> int:
     output_path = path.with_suffix(".py")
     output_path.write_text(python, encoding="utf-8")
     print(f"Wrote {output_path}")
+    return 0
+
+
+def _libraries_command(verbose: bool, as_json: bool) -> int:
+    libraries = list_libraries()
+    load_errors = list_library_load_errors()
+    if as_json:
+        payload = {
+            "libraries": [
+                {
+                    "name": library.name,
+                    "description": library.description,
+                    "python_imports": list(library.python_imports),
+                    "functions": [
+                        {
+                            "source_name": function.source_name,
+                            "symbol_name": function.symbol_name,
+                            "parameter_types": list(function.parameter_types),
+                            "return_type": function.return_type,
+                        }
+                        for function in library.functions
+                    ],
+                    "required_options": [
+                        {
+                            "name": option.name,
+                            "expected_values": list(option.expected_values),
+                        }
+                        for option in library.required_options
+                    ],
+                }
+                for library in libraries
+            ],
+            "schema_load_errors": [
+                {
+                    "library_name": error.library_name,
+                    "schema_path": str(error.schema_path),
+                    "message": error.message,
+                }
+                for error in load_errors
+            ],
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 1 if load_errors else 0
+
+    if libraries:
+        print("Loaded libraries:")
+        for library in libraries:
+            print(f"- {library.name}: {library.description}")
+            if verbose:
+                if library.functions:
+                    print("  functions:")
+                    for function in library.functions:
+                        params = ", ".join(function.parameter_types)
+                        print(
+                            f"    - {function.source_name} -> {function.symbol_name} "
+                            f"({params}) -> {function.return_type}"
+                        )
+                if library.required_options:
+                    print("  required options:")
+                    for option in library.required_options:
+                        values = ", ".join(option.expected_values)
+                        print(f"    - {option.name}: {values}")
+    else:
+        print("Loaded libraries: none")
+
+    if load_errors:
+        print("\nSchema load errors:")
+        for error in load_errors:
+            print(f"- {error.library_name} ({error.schema_path.name}): {error.message}")
+        return 1
+
+    print("\nSchema load errors: none")
     return 0
 
 

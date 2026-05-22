@@ -1,0 +1,10 @@
+name = "core"
+description = "Core language types, arithmetic, comparisons, functions, and control flow."
+python_imports = []
+
+[[functions]]
+source_name = "range numbers"
+symbol_name = "range_numbers"
+parameter_types = ["number", "number"]
+return_type = "iterable[number]"
+

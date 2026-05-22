@@ -45,6 +45,14 @@ cleartext compile examples/hello.ct --stdout
 
 Without `--stdout`, the compiler writes a `.py` file next to the source file.
 
+Inspect loaded library contracts and schema load health:
+
+```powershell
+cleartext libraries
+cleartext libraries --verbose
+cleartext libraries --json
+```
+
 ## Syntax
 
 ```cleartext
@@ -86,6 +94,19 @@ Supported v1 statements:
 - `If expression:` and optional `Otherwise:`
 - `Repeat for each item in collection:`
 
+At present, `Repeat` is intentionally stricter than the parser surface suggests: the loop source must come from an explicit iterable contract. Plain scalar values are not loopable.
+
+Example with a core library contract:
+
+```cleartext
+using core.
+using io.
+
+Set items to range numbers using 1 and 3.
+Repeat for each item in items:
+  Show item.
+```
+
 Supported expressions:
 
 - strings, integers, floats, booleans
@@ -104,6 +125,20 @@ ClearText makes only mechanical assumptions defined by the language, such as obv
 - `true` and `false` are booleans
 
 It does not "think through" application consequences. If duplicate email handling, database uniqueness, or another domain rule is required, that requirement must be declared by a loaded library contract.
+
+## Architecture Direction
+
+ClearText is being shaped as a multi-layer compiler rather than an English-only tool:
+
+- surface syntax frontend
+- typed semantic IR
+- library and contract layer
+- backend code generation
+
+English-like ClearText is the first frontend. Python is the first backend. The intermediate representation is the boundary intended for future frontends, future backends, and reusable domain libraries.
+
+Library contracts are now schema-driven. Built-in contracts live under `src/cleartext/libraries/schemas/*.toml` and are loaded at compiler startup.
+Schema loading now includes semantic collision validation for function source names and symbol names.
 
 ## Error Style
 
@@ -132,3 +167,7 @@ Possible fixes are limited to syntax or declared-contract fixes. The compiler do
 - Phase 3: repeat loops, library registry, `using` validation, core/io libraries
 - Phase 4: email/database example libraries with explicit contracts
 - Phase 5: optional formatter, language server diagnostics, VS Code syntax highlighting
+
+Release timeline and sprint/commit cadence:
+
+- `docs/release-plan.md`

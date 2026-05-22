@@ -1,0 +1,4 @@
+name = "database"
+description = "Database object contracts. Uniqueness and conflict handling must be explicit."
+python_imports = []
+

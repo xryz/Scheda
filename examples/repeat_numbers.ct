@@ -1,0 +1,6 @@
+using core.
+using io.
+
+Set items to range numbers using 1 and 3.
+Repeat for each item in items:
+  Show item.

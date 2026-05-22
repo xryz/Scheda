@@ -1,0 +1,8 @@
+name = "email"
+description = "Email object contracts. No implicit delivery behavior is inferred."
+python_imports = []
+
+[[required_options]]
+name = "duplicate recipient handling"
+expected_values = ["reject duplicates", "send once", "send to all"]
+

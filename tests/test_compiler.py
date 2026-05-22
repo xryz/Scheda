@@ -1,7 +1,9 @@
+import json
 from pathlib import Path
 
+from cleartext import ir
 from cleartext.cli import main
-from cleartext.compiler import compile_source
+from cleartext.compiler import compile_source, lower_source_to_ir
 
 
 def test_compiles_set_show_and_arithmetic() -> None:
@@ -56,17 +58,59 @@ def test_compiles_if_otherwise() -> None:
     assert "    print(threshold)" in python
 
 
-def test_compiles_repeat_loop() -> None:
+def test_compiles_repeat_with_core_iterable_contract() -> None:
     python = compile_source(
         "using core.\n"
         "using io.\n\n"
-        "Set items to 1.\n"
+        "Set items to range numbers using 1 and 3.\n"
         "Repeat for each item in items:\n"
         "  Show item.\n"
     )
 
+    assert "def range_numbers(start, end):" in python
+    assert "items = range_numbers(1, 3)" in python
     assert "for item in items:" in python
     assert "    print(item)" in python
+
+
+def test_lowers_to_ir_with_canonical_function_symbols() -> None:
+    program = lower_source_to_ir(
+        "using core.\n"
+        "using io.\n\n"
+        "To calculate sales tax:\n"
+        "  expect price as number.\n"
+        "  expect rate as number.\n"
+        "  return price times rate.\n\n"
+        "Set tax to calculate sales tax using 24.99 and 0.06.\n"
+    )
+
+    assert program.libraries == ["core", "io"]
+    function = program.statements[0]
+    assignment = program.statements[1]
+
+    assert isinstance(function, ir.IRFunction)
+    assert function.source_name == "calculate sales tax"
+    assert function.symbol_name == "calculate_sales_tax"
+    assert [parameter.type_name for parameter in function.parameters] == ["number", "number"]
+    assert isinstance(assignment, ir.IRAssign)
+    assert isinstance(assignment.expression, ir.IRCall)
+    assert assignment.expression.symbol_name == "calculate_sales_tax"
+
+
+def test_lowers_library_function_call_to_contract_symbol() -> None:
+    program = lower_source_to_ir(
+        "using core.\n"
+        "using io.\n\n"
+        "Set items to range numbers using 1 and 3.\n"
+        "Repeat for each item in items:\n"
+        "  Show item.\n"
+    )
+
+    assignment = program.statements[0]
+    assert isinstance(assignment, ir.IRAssign)
+    assert isinstance(assignment.expression, ir.IRCall)
+    assert assignment.expression.source_name == "range numbers"
+    assert assignment.expression.symbol_name == "range_numbers"
 
 
 def test_cli_stdout(capsys) -> None:
@@ -87,3 +131,67 @@ def test_cli_writes_file(tmp_path: Path) -> None:
 
     assert exit_code == 0
     assert (tmp_path / "hello.py").read_text(encoding="utf-8").endswith("print(name)\n")
+
+
+def test_cli_libraries_lists_loaded_contracts(capsys) -> None:
+    exit_code = main(["libraries"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Loaded libraries:" in output
+    assert "- core:" in output
+    assert "Schema load errors: none" in output
+
+
+def test_cli_libraries_verbose_shows_functions_and_options(capsys) -> None:
+    exit_code = main(["libraries", "--verbose"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "functions:" in output
+    assert "range numbers -> range_numbers" in output
+    assert "required options:" in output
+    assert "duplicate recipient handling" in output
+
+
+def test_cli_libraries_returns_error_if_schema_load_fails(monkeypatch, capsys) -> None:
+    class _FakeError:
+        library_name = "broken"
+        schema_path = Path("broken.toml")
+        message = "missing `name`"
+
+    monkeypatch.setattr("cleartext.cli.list_library_load_errors", lambda: [_FakeError()])
+
+    exit_code = main(["libraries"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 1
+    assert "Schema load errors:" in output
+    assert "broken (broken.toml): missing `name`" in output
+
+
+def test_cli_libraries_json_output(capsys) -> None:
+    exit_code = main(["libraries", "--json"])
+
+    output = capsys.readouterr().out
+    payload = json.loads(output)
+    assert exit_code == 0
+    assert "libraries" in payload
+    assert any(library["name"] == "core" for library in payload["libraries"])
+    assert payload["schema_load_errors"] == []
+
+
+def test_cli_libraries_json_error_output(monkeypatch, capsys) -> None:
+    class _FakeError:
+        library_name = "broken"
+        schema_path = Path("broken.toml")
+        message = "invalid contract"
+
+    monkeypatch.setattr("cleartext.cli.list_library_load_errors", lambda: [_FakeError()])
+
+    exit_code = main(["libraries", "--json"])
+
+    output = capsys.readouterr().out
+    payload = json.loads(output)
+    assert exit_code == 1
+    assert payload["schema_load_errors"][0]["library_name"] == "broken"

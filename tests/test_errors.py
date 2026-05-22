@@ -1,5 +1,6 @@
 import pytest
 
+import cleartext.typesys as typesys
 from cleartext.compiler import compile_source
 from cleartext.errors import ClearTextError
 
@@ -24,11 +25,42 @@ def test_unknown_function_is_compile_error() -> None:
     assert error.value.code == "CT1003"
 
 
+def test_library_function_requires_declared_library() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source("using io.\n\nSet items to range numbers using 1 and 3.\n")
+
+    assert error.value.code == "CT1003"
+
+
 def test_unknown_library_is_compile_error() -> None:
     with pytest.raises(ClearTextError) as error:
         compile_source("using magic.\n\nSet value to 1.\n")
 
     assert error.value.code == "CT2001"
+    assert "core" in error.value.possible_fixes[0]
+
+
+def test_unknown_library_uses_dynamic_available_list(monkeypatch) -> None:
+    monkeypatch.setattr(typesys, "list_library_names", lambda: ["alpha", "beta"])
+
+    with pytest.raises(ClearTextError) as error:
+        compile_source("using mystery.\n\nSet value to 1.\n")
+
+    assert error.value.code == "CT2001"
+    assert "alpha, beta" in error.value.possible_fixes[0]
+
+
+def test_invalid_library_schema_is_compile_error(monkeypatch) -> None:
+    monkeypatch.setattr(typesys, "get_library", lambda _name: None)
+    load_error = type("E", (), {"message": "missing name"})()
+    monkeypatch.setattr(typesys, "get_library_load_error", lambda _name: load_error)
+    monkeypatch.setattr(typesys, "list_library_names", lambda: [])
+
+    with pytest.raises(ClearTextError) as error:
+        compile_source("using broken.\n\nSet value to 1.\n")
+
+    assert error.value.code == "CT2004"
+    assert "missing name" in error.value.message
 
 
 def test_show_requires_io_library() -> None:
@@ -51,3 +83,61 @@ def test_if_condition_must_be_boolean() -> None:
 
     assert error.value.code == "CT2002"
     assert "`If` conditions must be boolean expressions." in error.value.message
+
+
+def test_expect_rejects_unknown_declared_type() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n\n"
+            "To build label:\n"
+            "  expect value as text.\n"
+            '  return "ok".\n'
+        )
+
+    assert error.value.code == "CT2003"
+    assert "The type `text` is not supported." in error.value.message
+
+
+def test_function_returns_must_be_consistent() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "To choose value:\n"
+            "  If true:\n"
+            "    return 1.\n"
+            '  return "one".\n'
+        )
+
+    assert error.value.code == "CT2002"
+    assert "Function returns must use a consistent type." in error.value.message
+
+
+def test_equality_requires_compatible_types() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            'If 1 is equal to "1":\n'
+            "  Show 1.\n"
+        )
+
+    assert error.value.code == "CT2002"
+    assert "Equality comparisons require matching types." in error.value.message
+
+
+def test_repeat_requires_explicit_iterable_contract() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set items to 1.\n"
+            "Repeat for each item in items:\n"
+            "  Show item.\n"
+        )
+
+    assert error.value.code == "CT2002"
+    assert (
+        "`Repeat` requires a loop source with an explicit iterable contract."
+        in error.value.message
+    )

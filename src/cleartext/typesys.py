@@ -1,24 +1,31 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 
 from cleartext import ast_nodes as nodes
 from cleartext.errors import (
     SourceSpan,
+    invalid_library_schema,
     type_error,
     unknown_function,
     unknown_library,
+    unknown_type,
     unknown_variable,
 )
-from cleartext.libraries import get_library
+from cleartext.libraries import get_library, get_library_load_error, list_library_names
+from cleartext.libraries.contracts import LibraryContract
 
 TypeName = Literal["integer", "float", "number", "string", "boolean", "unknown"]
+SUPPORTED_TYPE_NAMES = {"integer", "float", "number", "string", "boolean"}
+ITERABLE_DECLARED_TYPE_RE = re.compile(r"iterable\[(.+)\]\Z")
 
 
 @dataclass(frozen=True)
 class FunctionSignature:
     name: str
+    symbol_name: str
     parameter_types: list[str]
     return_type: str
 
@@ -28,26 +35,47 @@ class TypeChecker:
     program: nodes.Program
 
     def check(self) -> None:
-        loaded_libraries = self._check_libraries()
+        library_contracts = self._check_libraries()
         env: dict[str, str] = {}
-        functions: dict[str, FunctionSignature] = {}
+        functions = self._initial_function_signatures(library_contracts)
         for statement in self.program.statements:
             if isinstance(statement, nodes.FunctionDef):
                 functions[statement.name] = FunctionSignature(
                     name=statement.name,
+                    symbol_name=statement.python_name,
                     parameter_types=[expect.type_name for expect in statement.expects],
                     return_type="unknown",
                 )
         for statement in self.program.statements:
-            self._check_statement(statement, env, functions, loaded_libraries)
+            self._check_statement(statement, env, functions, set(library_contracts.keys()))
 
-    def _check_libraries(self) -> set[str]:
-        loaded: set[str] = set()
+    def _check_libraries(self) -> dict[str, LibraryContract]:
+        loaded: dict[str, LibraryContract] = {}
+        available = list_library_names()
         for using in self.program.usings:
-            if get_library(using.name) is None:
-                raise unknown_library(using.name, using.span)
-            loaded.add(using.name)
+            load_error = get_library_load_error(using.name)
+            if load_error is not None:
+                raise invalid_library_schema(using.name, load_error.message, using.span)
+            library = get_library(using.name)
+            if library is None:
+                raise unknown_library(using.name, using.span, available)
+            loaded[using.name] = library
         return loaded
+
+    def _initial_function_signatures(
+        self,
+        library_contracts: dict[str, LibraryContract],
+    ) -> dict[str, FunctionSignature]:
+        signatures: dict[str, FunctionSignature] = {}
+        for library in library_contracts.values():
+            for function in library.functions:
+                signatures[function.source_name] = FunctionSignature(
+                    name=function.source_name,
+                    symbol_name=function.symbol_name,
+                    parameter_types=list(function.parameter_types),
+                    return_type=function.return_type,
+                )
+        return signatures
 
     def _check_statement(
         self,
@@ -65,8 +93,10 @@ class TypeChecker:
             self._check_expression(statement.expression, env, functions)
             return None
         if isinstance(statement, nodes.FunctionDef):
+            for expect in statement.expects:
+                self._validate_declared_type(expect.type_name, expect.span)
             local_env = {expect.name: expect.type_name for expect in statement.expects}
-            return_type = "unknown"
+            return_types: list[str] = []
             for body_statement in statement.body:
                 current_return = self._check_statement(
                     body_statement,
@@ -75,9 +105,11 @@ class TypeChecker:
                     loaded_libraries,
                 )
                 if current_return is not None:
-                    return_type = current_return
+                    return_types.append(current_return)
+            return_type = self._resolve_return_type(return_types, statement.span)
             functions[statement.name] = FunctionSignature(
                 name=statement.name,
+                symbol_name=statement.python_name,
                 parameter_types=[expect.type_name for expect in statement.expects],
                 return_type=return_type,
             )
@@ -92,19 +124,54 @@ class TypeChecker:
                     statement.condition.span,
                 )
             then_env = env.copy()
+            then_return_types: list[str] = []
             for child in statement.then_body:
-                self._check_statement(child, then_env, functions, loaded_libraries)
+                current_return = self._check_statement(
+                    child,
+                    then_env,
+                    functions,
+                    loaded_libraries,
+                )
+                if current_return is not None:
+                    then_return_types.append(current_return)
             otherwise_env = env.copy()
+            otherwise_return_types: list[str] = []
             for child in statement.otherwise_body:
-                self._check_statement(child, otherwise_env, functions, loaded_libraries)
-            return None
+                current_return = self._check_statement(
+                    child,
+                    otherwise_env,
+                    functions,
+                    loaded_libraries,
+                )
+                if current_return is not None:
+                    otherwise_return_types.append(current_return)
+            return self._merge_optional_return_types(
+                then_return_types,
+                otherwise_return_types,
+                statement.span,
+            )
         if isinstance(statement, nodes.RepeatStatement):
-            self._check_expression(statement.collection, env, functions)
+            collection_type = self._check_expression(statement.collection, env, functions)
+            if not _is_iterable(collection_type):
+                raise type_error(
+                    "`Repeat` requires a loop source with an explicit iterable contract.",
+                    statement.collection.span,
+                )
             loop_env = env.copy()
             loop_env[statement.item_name] = "unknown"
+            return_types: list[str] = []
             for child in statement.body:
-                self._check_statement(child, loop_env, functions, loaded_libraries)
-            return None
+                current_return = self._check_statement(
+                    child,
+                    loop_env,
+                    functions,
+                    loaded_libraries,
+                )
+                if current_return is not None:
+                    return_types.append(current_return)
+            if not return_types:
+                return None
+            return self._resolve_return_type(return_types, statement.span)
         raise AssertionError(f"Unhandled statement: {statement!r}")
 
     def _check_expression(
@@ -149,7 +216,13 @@ class TypeChecker:
                     return "float"
                 return "integer"
             if expression.operator in {"==", ">", "<"}:
-                if expression.operator != "==" and not (_is_number(left) and _is_number(right)):
+                if expression.operator == "==":
+                    if not _types_compatible(left, right):
+                        raise type_error(
+                            "Equality comparisons require matching types.",
+                            expression.span,
+                        )
+                elif not (_is_number(left) and _is_number(right)):
                     raise type_error("Ordering comparisons require numbers.", expression.span)
                 return "boolean"
         raise AssertionError(f"Unhandled expression: {expression!r}")
@@ -161,6 +234,39 @@ class TypeChecker:
             return
         raise type_error(f"Expected `{expected}` but got `{actual}`.", span)
 
+    def _validate_declared_type(self, type_name: str, span: SourceSpan) -> None:
+        if _is_supported_declared_type(type_name):
+            return
+        if type_name not in SUPPORTED_TYPE_NAMES:
+            raise unknown_type(type_name, span)
+
+    def _resolve_return_type(self, return_types: list[str], span: SourceSpan) -> str:
+        if not return_types:
+            return "unknown"
+        resolved = return_types[0]
+        for current in return_types[1:]:
+            if _types_compatible(resolved, current):
+                if resolved == "number" or current == "number":
+                    resolved = "number"
+                elif "float" in {resolved, current}:
+                    resolved = "float"
+                elif resolved == "unknown":
+                    resolved = current
+                continue
+            raise type_error("Function returns must use a consistent type.", span)
+        return resolved
+
+    def _merge_optional_return_types(
+        self,
+        left: list[str],
+        right: list[str],
+        span: SourceSpan,
+    ) -> str | None:
+        merged = left + right
+        if not merged:
+            return None
+        return self._resolve_return_type(merged, span)
+
 
 def check_program(program: nodes.Program) -> None:
     TypeChecker(program).check()
@@ -168,3 +274,26 @@ def check_program(program: nodes.Program) -> None:
 
 def _is_number(type_name: str) -> bool:
     return type_name in {"integer", "float", "number", "unknown"}
+
+
+def _is_iterable(type_name: str) -> bool:
+    return type_name.startswith("iterable[")
+
+
+def _is_supported_declared_type(type_name: str) -> bool:
+    if type_name in SUPPORTED_TYPE_NAMES:
+        return True
+    match = ITERABLE_DECLARED_TYPE_RE.fullmatch(type_name)
+    if not match:
+        return False
+    return match.group(1) in SUPPORTED_TYPE_NAMES
+
+
+def _types_compatible(left: str, right: str) -> bool:
+    if "unknown" in {left, right}:
+        return True
+    if left == right:
+        return True
+    if _is_number(left) and _is_number(right):
+        return True
+    return False
