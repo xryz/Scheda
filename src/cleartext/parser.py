@@ -220,6 +220,10 @@ class Parser:
     def _parse_expression(self, text: str, span: SourceSpan) -> nodes.Expression:
         text = text.strip()
         chain_parts = _split_composition_chain(text)
+        if len(chain_parts) == 1:
+            shorthand_parts = _split_composition_chain_without_then(text)
+            if _is_valid_composition_shorthand(shorthand_parts):
+                chain_parts = shorthand_parts
         if len(chain_parts) > 1:
             offsets = _part_offsets(text, chain_parts)
             current = self._parse_expression(
@@ -230,7 +234,7 @@ class Parser:
                 normalized_part = _strip_leading_composition_joiner(part)
                 if not _FUNCTION_NAME_RE.fullmatch(normalized_part):
                     raise syntax_error(
-                        "Expected a function name after `then`.",
+                        "Expected a function name in composition chain.",
                         _offset_span(span, offset),
                     )
                 current = nodes.FunctionCall(
@@ -562,6 +566,58 @@ def _split_composition_chain(text: str) -> list[str]:
         index += 1
     pieces.append(text[start:].strip())
     return pieces
+
+
+def _split_composition_chain_without_then(text: str) -> list[str]:
+    pieces: list[str] = []
+    start = 0
+    in_string = False
+    escaped = False
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            index += 1
+            continue
+        if char in "[{":
+            depth += 1
+            index += 1
+            continue
+        if char in "]}":
+            depth = max(depth - 1, 0)
+            index += 1
+            continue
+        if depth == 0 and char == ",":
+            pieces.append(text[start:index].strip())
+            index += 1
+            start = index
+            continue
+        index += 1
+    pieces.append(text[start:].strip())
+    return pieces
+
+
+def _is_valid_composition_shorthand(parts: list[str]) -> bool:
+    if len(parts) < 2:
+        return False
+    if any(not part for part in parts):
+        return False
+    for part in parts[1:]:
+        normalized_part = _strip_leading_composition_joiner(part)
+        if not _FUNCTION_NAME_RE.fullmatch(normalized_part):
+            return False
+    return True
 
 
 def _split_all_outside_string(text: str, phrase: str) -> list[str]:

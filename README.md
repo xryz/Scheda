@@ -197,8 +197,8 @@ Supported expressions:
 - named arguments may use commas such as `add numbers using right as 2, left as 1`
 - explicit function composition such as `3 then increment then square`
 - composition may use commas for a more sentence-like cadence, such as `3, then increment, square`
-  - the first composition transition remains explicit with `then`
-  - each `then <function name>` step passes the previous value as a single argument
+- shorthand composition may omit `then` when comma-separated, such as `3, increment, square`
+- each composition step passes the previous value as a single argument
 
 ## Philosophy
 

@@ -227,4 +227,4 @@ def test_then_composition_requires_function_name_segment() -> None:
         )
 
     assert error.value.code == "CT1001"
-    assert "Expected a function name after `then`." in error.value.message
+    assert "Expected a function name in composition chain." in error.value.message
