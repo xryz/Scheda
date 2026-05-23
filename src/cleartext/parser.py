@@ -222,7 +222,7 @@ class Parser:
         chain_parts = _split_composition_chain(text)
         if len(chain_parts) == 1:
             shorthand_parts = _split_composition_chain_without_then(text)
-            if _is_valid_composition_shorthand(shorthand_parts):
+            if _is_valid_composition_shorthand(text, shorthand_parts):
                 chain_parts = shorthand_parts
         if len(chain_parts) > 1:
             offsets = _part_offsets(text, chain_parts)
@@ -608,10 +608,13 @@ def _split_composition_chain_without_then(text: str) -> list[str]:
     return pieces
 
 
-def _is_valid_composition_shorthand(parts: list[str]) -> bool:
+def _is_valid_composition_shorthand(text: str, parts: list[str]) -> bool:
     if len(parts) < 2:
         return False
     if any(not part for part in parts):
+        return False
+    # Do not reinterpret comma-separated function-call arguments as composition.
+    if _split_last_outside_string(text, " using ") is not None:
         return False
     for part in parts[1:]:
         normalized_part = _strip_leading_composition_joiner(part)

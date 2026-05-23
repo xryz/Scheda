@@ -63,6 +63,23 @@ def test_compiles_function_call_with_comma_arguments() -> None:
     assert "tax = calculate_sales_tax(24.99, 0.06)" in python
 
 
+def test_compiles_comma_arguments_with_word_identifier() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To merge values:\n"
+        "  expect left as number.\n"
+        "  expect right as number.\n"
+        "  return left plus right.\n\n"
+        "Set square to 4.\n"
+        "Set total to merge values using 3, square.\n"
+        "Show total.\n"
+    )
+
+    assert "square = 4" in python
+    assert "total = merge_values(3, square)" in python
+
+
 def test_compiles_function_call_with_comma_and_final_and_arguments() -> None:
     python = compile_source(
         "using core.\n"

@@ -50,6 +50,27 @@ def test_parses_comma_separated_function_arguments() -> None:
     assert len(set_statement.expression.arguments) == 2
 
 
+def test_parses_comma_function_arguments_with_word_identifier() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To merge values:\n"
+        "  expect left as number.\n"
+        "  expect right as number.\n"
+        "  return left plus right.\n\n"
+        "Set square to 4.\n"
+        "Set total to merge values using 3, square.\n"
+    )
+
+    set_statement = program.statements[2]
+    assert isinstance(set_statement, nodes.SetStatement)
+    assert isinstance(set_statement.expression, nodes.FunctionCall)
+    assert set_statement.expression.name == "merge values"
+    assert len(set_statement.expression.arguments) == 2
+    assert isinstance(set_statement.expression.arguments[1], nodes.Identifier)
+    assert set_statement.expression.arguments[1].name == "square"
+
+
 def test_parses_iterable_expect_type() -> None:
     program = parse_source(
         "using core.\n\n"
