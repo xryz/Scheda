@@ -60,10 +60,10 @@ The current stub generator intentionally stays conservative. It skips varargs/kw
 
 Needed features:
 
-- Map unknown parameters to `unknown` or configurable fallback types.
+- Done: stubgen maps unknown parameters to `unknown` by default with configurable fallback (`--unknown-params-as`).
 - Support union/optional types.
 - Support path-like and file-like concepts.
-- Emit warnings explaining why callables were skipped.
+- Done: stubgen reports callable skip reasons in CLI output.
 - Generate expression-template or wrapper shims for functions that need keyword/default adaptation.
 
 ### 5. Import/package dependency metadata

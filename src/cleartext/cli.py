@@ -230,6 +230,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Include underscore-prefixed callables.",
     )
     stub_parser.add_argument(
+        "--unknown-params-as",
+        choices=["unknown", "number"],
+        default="unknown",
+        help="Fallback type for parameters without usable annotations.",
+    )
+    stub_parser.add_argument(
         "--stdout",
         action="store_true",
         help="Write the generated schema to stdout instead of a file.",
@@ -297,6 +303,7 @@ def main(argv: list[str] | None = None) -> int:
             description=args.description,
             max_functions=args.max_functions,
             include_private=args.include_private,
+            unknown_params_as=args.unknown_params_as,
             stdout=args.stdout,
             output=args.output,
         )
@@ -1233,6 +1240,7 @@ def _generate_stub_command(
     description: str | None,
     max_functions: int | None,
     include_private: bool,
+    unknown_params_as: str,
     stdout: bool,
     output: Path | None,
 ) -> int:
@@ -1241,6 +1249,7 @@ def _generate_stub_command(
             module_name=module,
             include_private=include_private,
             max_functions=max_functions,
+            unknown_parameter_fallback=unknown_params_as,
         )
     except Exception as error:
         print(f"Failed to inspect module `{module}`: {error}", file=sys.stderr)
@@ -1258,6 +1267,7 @@ def _generate_stub_command(
     )
     if stdout:
         print(stub_text, end="")
+        _print_stubgen_skips(result)
         return 0
 
     output_path = output or Path("src/cleartext/libraries/schemas") / f"{name}.toml"
@@ -1265,7 +1275,16 @@ def _generate_stub_command(
     print(
         f"Wrote {output_path} ({len(result.functions)} function(s), {result.skipped} skipped)."
     )
+    _print_stubgen_skips(result)
     return 0
+
+
+def _print_stubgen_skips(result) -> None:
+    if not getattr(result, "skipped_details", None):
+        return
+    print("Skipped callables:", file=sys.stderr)
+    for detail in result.skipped_details:
+        print(f"- {detail}", file=sys.stderr)
 
 
 def _error_payload(error: ClearTextError, source: str | None = None) -> dict:

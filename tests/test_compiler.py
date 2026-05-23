@@ -1,5 +1,6 @@
 import hashlib
 import json
+import uuid
 from pathlib import Path
 
 import pytest
@@ -1300,6 +1301,92 @@ def test_cli_generate_stub_writes_file(tmp_path: Path) -> None:
     assert 'name = "gen_math"' in text
     assert 'interop_module = "math"' in text
     assert "[[functions]]" in text
+
+
+def test_cli_generate_stub_unknown_parameters_default_to_unknown(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    module_name = f"stubmod_{uuid.uuid4().hex}"
+    module_path = tmp_path / f"{module_name}.py"
+    module_path.write_text("def scale(value):\n    return value\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    exit_code = main(
+        [
+            "generate-stub",
+            "--module",
+            module_name,
+            "--name",
+            "gen_unknown",
+            "--stdout",
+            "--max-functions",
+            "1",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert 'parameter_types = ["unknown"]' in output
+
+
+def test_cli_generate_stub_unknown_parameters_can_fallback_to_number(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    module_name = f"stubmod_{uuid.uuid4().hex}"
+    module_path = tmp_path / f"{module_name}.py"
+    module_path.write_text("def scale(value):\n    return value\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    exit_code = main(
+        [
+            "generate-stub",
+            "--module",
+            module_name,
+            "--name",
+            "gen_number",
+            "--stdout",
+            "--unknown-params-as",
+            "number",
+            "--max-functions",
+            "1",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert 'parameter_types = ["number"]' in output
+
+
+def test_cli_generate_stub_reports_skipped_callable_reasons(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    module_name = f"stubmod_{uuid.uuid4().hex}"
+    module_path = tmp_path / f"{module_name}.py"
+    module_path.write_text(
+        "def good(value: int) -> int:\n"
+        "    return value\n\n"
+        "def bad(*args):\n"
+        "    return 1\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    exit_code = main(
+        [
+            "generate-stub",
+            "--module",
+            module_name,
+            "--name",
+            "gen_reason",
+            "--stdout",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "[[functions]]" in captured.out
+    assert "Skipped callables:" in captured.err
+    assert "bad: varargs/kwargs are not supported" in captured.err
 
 
 def test_cli_compile_strict_warnings_plain_fails_and_skips_output(

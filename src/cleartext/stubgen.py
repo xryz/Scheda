@@ -21,16 +21,22 @@ class StubGenerationResult:
     module: str
     functions: list[GeneratedFunction]
     skipped: int
+    skipped_details: list[str]
 
 
 def generate_module_stub(
     module_name: str,
     include_private: bool = False,
     max_functions: int | None = None,
+    unknown_parameter_fallback: str = "unknown",
 ) -> StubGenerationResult:
     module = importlib.import_module(module_name)
     generated: list[GeneratedFunction] = []
     skipped = 0
+    skipped_details: list[str] = []
+
+    if unknown_parameter_fallback not in {"unknown", "number"}:
+        raise ValueError("unknown_parameter_fallback must be 'unknown' or 'number'.")
 
     for name in sorted(dir(module)):
         if not include_private and name.startswith("_"):
@@ -38,14 +44,26 @@ def generate_module_stub(
         value = getattr(module, name)
         if not callable(value):
             continue
-        generated_function = _function_from_callable(module_name, name, value)
+        generated_function, skip_reason = _function_from_callable(
+            module_name,
+            name,
+            value,
+            unknown_parameter_fallback=unknown_parameter_fallback,
+        )
         if generated_function is None:
             skipped += 1
+            if skip_reason is not None:
+                skipped_details.append(f"{name}: {skip_reason}")
             continue
         generated.append(generated_function)
         if max_functions is not None and len(generated) >= max_functions:
             break
-    return StubGenerationResult(module=module_name, functions=generated, skipped=skipped)
+    return StubGenerationResult(
+        module=module_name,
+        functions=generated,
+        skipped=skipped,
+        skipped_details=skipped_details,
+    )
 
 
 def render_stub_toml(
@@ -89,11 +107,13 @@ def _function_from_callable(
     module_name: str,
     name: str,
     value: Callable[..., Any],
-) -> GeneratedFunction | None:
+    *,
+    unknown_parameter_fallback: str,
+) -> tuple[GeneratedFunction | None, str | None]:
     try:
         signature = inspect.signature(value)
     except (TypeError, ValueError):
-        return None
+        return None, "signature is not inspectable"
 
     parameter_types: list[str] = []
     for parameter in signature.parameters.values():
@@ -101,20 +121,34 @@ def _function_from_callable(
             inspect.Parameter.VAR_POSITIONAL,
             inspect.Parameter.VAR_KEYWORD,
         }:
-            return None
-        parameter_types.append(_map_annotation(parameter.annotation, for_return=False))
+            return None, "varargs/kwargs are not supported"
+        parameter_types.append(
+            _map_annotation(
+                parameter.annotation,
+                for_return=False,
+                unknown_parameter_fallback=unknown_parameter_fallback,
+            )
+        )
 
-    return GeneratedFunction(
-        source_name=name.replace("_", " "),
-        symbol_name=f"{module_name}.{name}",
-        parameter_types=tuple(parameter_types),
-        return_type=_map_annotation(signature.return_annotation, for_return=True),
+    return (
+        GeneratedFunction(
+            source_name=name.replace("_", " "),
+            symbol_name=f"{module_name}.{name}",
+            parameter_types=tuple(parameter_types),
+            return_type=_map_annotation(signature.return_annotation, for_return=True),
+        ),
+        None,
     )
 
 
-def _map_annotation(annotation: Any, *, for_return: bool) -> str:
+def _map_annotation(
+    annotation: Any,
+    *,
+    for_return: bool,
+    unknown_parameter_fallback: str = "unknown",
+) -> str:
     if annotation is inspect.Signature.empty or annotation is Any:
-        return "unknown" if for_return else "number"
+        return "unknown" if for_return else unknown_parameter_fallback
 
     if annotation is bool:
         return "boolean"
@@ -128,14 +162,18 @@ def _map_annotation(annotation: Any, *, for_return: bool) -> str:
     origin = get_origin(annotation)
     args = get_args(annotation)
     if origin in {list, tuple, set} and args:
-        item = _map_annotation(args[0], for_return=False)
+        item = _map_annotation(
+            args[0],
+            for_return=False,
+            unknown_parameter_fallback=unknown_parameter_fallback,
+        )
         if item in {"integer", "float"}:
             item = "number"
         if item not in {"number", "string", "boolean"}:
             item = "number"
         return f"iterable[{item}]"
 
-    return "unknown" if for_return else "number"
+    return "unknown" if for_return else unknown_parameter_fallback
 
 
 def _toml_string_list(values: tuple[str, ...]) -> str:

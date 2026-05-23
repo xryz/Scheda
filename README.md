@@ -87,6 +87,7 @@ Generate an interop schema stub from a Python module:
 ```powershell
 cleartext generate-stub --module math --name my_math --stdout --max-functions 10
 cleartext generate-stub --module math --name my_math --output src/cleartext/libraries/schemas/my_math.toml
+cleartext generate-stub --module some_module --name demo --stdout --unknown-params-as number
 ```
 
 Search the semantic vocabulary registry:
