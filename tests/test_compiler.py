@@ -2,6 +2,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from cleartext import ir
 from cleartext.cli import main
 from cleartext.compiler import compile_source, lower_source_to_ir
@@ -137,6 +139,35 @@ def test_compiler_emits_python_imports_for_used_library(monkeypatch) -> None:
     )
 
     assert "from math import sqrt" in python
+
+
+@pytest.mark.parametrize(
+    "example_name",
+    [
+        "hello.ct",
+        "variables.ct",
+        "functions.ct",
+        "control_flow.ct",
+        "repeat_numbers.ct",
+        "form_email.ct",
+    ],
+)
+def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> None:
+    source_path = Path("examples") / example_name
+
+    compile_exit = main(["compile", str(source_path), "--json", "--stdout"])
+    compile_payload = json.loads(capsys.readouterr().out)
+    assert compile_exit == 0
+    assert compile_payload["ok"] is True
+    assert compile_payload["warnings"] == []
+    assert compile_payload["summary"]["warning_count"] == 0
+
+    validate_exit = main(["validate", str(source_path), "--json"])
+    validate_payload = json.loads(capsys.readouterr().out)
+    assert validate_exit == 0
+    assert validate_payload["ok"] is True
+    assert validate_payload["warnings"] == []
+    assert validate_payload["summary"]["warning_count"] == 0
 
 
 def test_lowers_to_ir_with_canonical_function_symbols() -> None:
