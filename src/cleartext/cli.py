@@ -120,6 +120,17 @@ def build_parser() -> argparse.ArgumentParser:
             "namespace@version (repeatable)."
         ),
     )
+    search_parser.add_argument(
+        "--in",
+        dest="search_fields",
+        action="append",
+        choices=["source", "alias", "symbol", "category", "concept", "keyword", "example"],
+        default=[],
+        help=(
+            "Restrict matching to one or more fields "
+            "(repeatable: source, alias, symbol, category, concept, keyword, example)."
+        ),
+    )
 
     stub_parser = subcommands.add_parser(
         "generate-stub",
@@ -189,6 +200,7 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
             limit=args.limit,
             library_filters=args.library,
+            search_fields=args.search_fields,
         )
     if args.command == "generate-stub":
         return _generate_stub_command(
@@ -603,11 +615,13 @@ def _search_functions_command(
     as_json: bool,
     limit: int,
     library_filters: list[str] | None = None,
+    search_fields: list[str] | None = None,
 ) -> int:
     normalized_query = query.strip().lower()
     libraries = list_libraries()
     load_errors = list_library_load_errors()
     filters = [item.strip().lower() for item in (library_filters or []) if item.strip()]
+    field_filters = [item.strip().lower() for item in (search_fields or []) if item.strip()]
     ranked_results: list[dict] = []
 
     for library in libraries:
@@ -615,7 +629,11 @@ def _search_functions_command(
         if filters and not _library_matches_filters(library, library_id, filters):
             continue
         for function in library.functions:
-            score, matched_fields = _function_match_score(function, normalized_query)
+            score, matched_fields = _function_match_score(
+                function,
+                normalized_query,
+                set(field_filters) if field_filters else None,
+            )
             if score <= 0:
                 continue
             ranked_results.append(
@@ -653,6 +671,7 @@ def _search_functions_command(
         payload_root = {
             "query": query,
             "library_filters": list(library_filters or []),
+            "search_fields": list(search_fields or []),
             "results": limited,
             "schema_load_errors": [
                 {
@@ -679,13 +698,12 @@ def _search_functions_command(
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 1 if load_errors else 0
 
+    line = f'Search results for "{query}"'
     if filters:
-        print(
-            f'Search results for "{query}" in libraries: '
-            f'{", ".join(library_filters or [])}'
-        )
-    else:
-        print(f'Search results for "{query}":')
+        line += f' in libraries: {", ".join(library_filters or [])}'
+    if field_filters:
+        line += f' using fields: {", ".join(search_fields or [])}'
+    print(line + ":")
     if limited:
         for item in limited:
             print(
@@ -706,7 +724,11 @@ def _search_functions_command(
     return 0
 
 
-def _function_match_score(function, query: str) -> tuple[int, list[str]]:
+def _function_match_score(
+    function,
+    query: str,
+    fields: set[str] | None = None,
+) -> tuple[int, list[str]]:
     if not query:
         return 0, []
     score = 0
@@ -719,22 +741,25 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
     category = function.category.lower()
     examples = [example.lower() for example in function.examples]
 
-    if source == query:
+    def enabled(name: str) -> bool:
+        return fields is None or name in fields
+
+    if enabled("source") and source == query:
         score += 100
         matched_fields.append("source_name_exact")
-    elif query in source:
+    elif enabled("source") and query in source:
         score += 60
         matched_fields.append("source_name")
 
-    if symbol == query:
+    if enabled("symbol") and symbol == query:
         score += 90
         matched_fields.append("symbol_exact")
-    elif query in symbol:
+    elif enabled("symbol") and query in symbol:
         score += 35
         matched_fields.append("symbol_name")
 
-    alias_exact = any(alias == query for alias in aliases)
-    alias_contains = any(query in alias for alias in aliases)
+    alias_exact = enabled("alias") and any(alias == query for alias in aliases)
+    alias_contains = enabled("alias") and any(query in alias for alias in aliases)
     if alias_exact:
         score += 95
         matched_fields.append("alias_exact")
@@ -744,12 +769,26 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
 
     query_tokens = [token for token in query.split() if token]
     if query_tokens:
-        haystacks = [source, symbol, category, *aliases, *concepts, *keywords, *examples]
+        haystacks: list[str] = []
+        if enabled("source"):
+            haystacks.append(source)
+        if enabled("symbol"):
+            haystacks.append(symbol)
+        if enabled("category"):
+            haystacks.append(category)
+        if enabled("alias"):
+            haystacks.extend(aliases)
+        if enabled("concept"):
+            haystacks.extend(concepts)
+        if enabled("keyword"):
+            haystacks.extend(keywords)
+        if enabled("example"):
+            haystacks.extend(examples)
         if all(any(token in haystack for haystack in haystacks) for token in query_tokens):
             score += 10
             matched_fields.append("token_coverage")
 
-    if category:
+    if enabled("category") and category:
         if category == query:
             score += 40
             matched_fields.append("category_exact")
@@ -757,8 +796,8 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
             score += 20
             matched_fields.append("category")
 
-    concept_exact = any(concept == query for concept in concepts)
-    concept_contains = any(query in concept for concept in concepts)
+    concept_exact = enabled("concept") and any(concept == query for concept in concepts)
+    concept_contains = enabled("concept") and any(query in concept for concept in concepts)
     if concept_exact:
         score += 50
         matched_fields.append("concept_exact")
@@ -766,8 +805,8 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
         score += 26
         matched_fields.append("concept")
 
-    keyword_exact = any(keyword == query for keyword in keywords)
-    keyword_contains = any(query in keyword for keyword in keywords)
+    keyword_exact = enabled("keyword") and any(keyword == query for keyword in keywords)
+    keyword_contains = enabled("keyword") and any(query in keyword for keyword in keywords)
     if keyword_exact:
         score += 55
         matched_fields.append("keyword_exact")
@@ -775,7 +814,7 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
         score += 28
         matched_fields.append("keyword")
 
-    example_contains = any(query in example for example in examples)
+    example_contains = enabled("example") and any(query in example for example in examples)
     if example_contains:
         score += 18
         matched_fields.append("example")

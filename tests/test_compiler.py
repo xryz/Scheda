@@ -612,6 +612,41 @@ def test_cli_search_functions_library_filter_no_results(capsys) -> None:
     assert "- none" in output
 
 
+def test_cli_search_functions_field_filter_symbol_only(capsys) -> None:
+    exit_code = main(["search-functions", "parse_json_field", "--in", "symbol", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["search_fields"] == ["symbol"]
+    assert payload["results"]
+    top = payload["results"][0]
+    assert top["source_name"] == "parse json field"
+    assert "symbol_name" in top["matched_fields"] or "symbol_exact" in top["matched_fields"]
+
+
+def test_cli_search_functions_field_filter_keyword_only(capsys) -> None:
+    exit_code = main(["search-functions", "extract", "--in", "keyword", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["search_fields"] == ["keyword"]
+    assert payload["results"]
+    top = payload["results"][0]
+    assert top["source_name"] == "parse json field"
+    assert "keyword" in ",".join(top["matched_fields"]) or "token_coverage" in top[
+        "matched_fields"
+    ]
+
+
+def test_cli_search_functions_field_filter_excludes_other_matches(capsys) -> None:
+    exit_code = main(["search-functions", "read json field", "--in", "symbol", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["search_fields"] == ["symbol"]
+    assert payload["results"] == []
+
+
 def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     valid = tmp_path / "valid.ct"
     valid.write_text(

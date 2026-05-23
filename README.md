@@ -95,6 +95,8 @@ cleartext search-functions "json field"
 cleartext search-functions "csv average" --json
 cleartext search-functions "json field" --library stdlib
 cleartext search-functions "normal distribution" --library cleartext.scientific@0.2.0 --json
+cleartext search-functions "parse_json_field" --in symbol --json
+cleartext search-functions "extract" --in keyword
 ```
 
 Library schemas can also define `python_expression` templates for semantic vocabulary
