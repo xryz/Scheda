@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import io as py_io
+import os
+import pathlib
+import types
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, get_args, get_origin
+from typing import IO, Any, BinaryIO, TextIO, Union, get_args, get_origin
 
 
 @dataclass(frozen=True)
@@ -150,6 +154,11 @@ def _map_annotation(
     if annotation is inspect.Signature.empty or annotation is Any:
         return "unknown" if for_return else unknown_parameter_fallback
 
+    if _is_path_like_annotation(annotation):
+        return "string"
+    if _is_file_like_annotation(annotation):
+        return "string"
+
     if annotation is bool:
         return "boolean"
     if annotation is int:
@@ -161,6 +170,12 @@ def _map_annotation(
 
     origin = get_origin(annotation)
     args = get_args(annotation)
+    if origin in {Union, types.UnionType} and args:
+        return _map_union_annotation(
+            args,
+            for_return=for_return,
+            unknown_parameter_fallback=unknown_parameter_fallback,
+        )
     if origin in {list, tuple, set} and args:
         item = _map_annotation(
             args[0],
@@ -174,6 +189,59 @@ def _map_annotation(
         return f"iterable[{item}]"
 
     return "unknown" if for_return else unknown_parameter_fallback
+
+
+def _map_union_annotation(
+    args: tuple[Any, ...],
+    *,
+    for_return: bool,
+    unknown_parameter_fallback: str,
+) -> str:
+    non_none = tuple(arg for arg in args if arg is not type(None))
+    if not non_none:
+        return "unknown" if for_return else unknown_parameter_fallback
+    mapped = {
+        _map_annotation(
+            arg,
+            for_return=for_return,
+            unknown_parameter_fallback=unknown_parameter_fallback,
+        )
+        for arg in non_none
+    }
+    if len(mapped) == 1:
+        return next(iter(mapped))
+    if mapped <= {"integer", "float", "number"}:
+        return "number"
+    return "unknown" if for_return else unknown_parameter_fallback
+
+
+def _is_path_like_annotation(annotation: Any) -> bool:
+    origin = get_origin(annotation)
+    candidate = origin or annotation
+    if candidate in {str, pathlib.Path, pathlib.PurePath, os.PathLike}:
+        return True
+    if inspect.isclass(candidate):
+        try:
+            if issubclass(candidate, pathlib.PurePath):
+                return True
+            if issubclass(candidate, os.PathLike):
+                return True
+        except TypeError:
+            return False
+    return False
+
+
+def _is_file_like_annotation(annotation: Any) -> bool:
+    origin = get_origin(annotation)
+    candidate = origin or annotation
+    if candidate in {IO, TextIO, BinaryIO, py_io.IOBase, py_io.TextIOBase, py_io.BufferedIOBase}:
+        return True
+    if inspect.isclass(candidate):
+        try:
+            return issubclass(candidate, py_io.IOBase)
+        except TypeError:
+            return False
+    return False
 
 
 def _toml_string_list(values: tuple[str, ...]) -> str:

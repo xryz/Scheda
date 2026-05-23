@@ -61,8 +61,8 @@ The current stub generator intentionally stays conservative. It skips varargs/kw
 Needed features:
 
 - Done: stubgen maps unknown parameters to `unknown` by default with configurable fallback (`--unknown-params-as`).
-- Support union/optional types.
-- Support path-like and file-like concepts.
+- Done: stubgen supports union/optional annotations.
+- Done: stubgen maps path-like and file-like annotations to usable schema scalar types.
 - Done: stubgen reports callable skip reasons in CLI output.
 - Generate expression-template or wrapper shims for functions that need keyword/default adaptation.
 

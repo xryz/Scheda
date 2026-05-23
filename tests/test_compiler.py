@@ -1389,6 +1389,52 @@ def test_cli_generate_stub_reports_skipped_callable_reasons(
     assert "bad: varargs/kwargs are not supported" in captured.err
 
 
+def test_cli_generate_stub_supports_optional_union_path_and_file_annotations(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    module_name = f"stubmod_{uuid.uuid4().hex}"
+    module_path = tmp_path / f"{module_name}.py"
+    module_path.write_text(
+        "from typing import IO\n"
+        "from pathlib import Path\n"
+        "import os\n\n"
+        "def optional_int(value: int | None) -> int | None:\n"
+        "    return value\n\n"
+        "def union_number(value: int | float) -> float:\n"
+        "    return float(value)\n\n"
+        "def path_value(value: os.PathLike[str] | str) -> str:\n"
+        "    return str(value)\n\n"
+        "def file_value(value: IO[str]) -> int:\n"
+        "    return 1\n\n"
+        "def concrete_path(value: Path) -> str:\n"
+        "    return str(value)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    exit_code = main(
+        [
+            "generate-stub",
+            "--module",
+            module_name,
+            "--name",
+            "gen_types",
+            "--stdout",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert 'source_name = "optional int"' in output
+    assert 'source_name = "union number"' in output
+    assert 'source_name = "path value"' in output
+    assert 'source_name = "file value"' in output
+    assert 'source_name = "concrete path"' in output
+    assert 'parameter_types = ["integer"]' in output
+    assert 'parameter_types = ["number"]' in output
+    assert output.count('parameter_types = ["string"]') >= 3
+
+
 def test_cli_compile_strict_warnings_plain_fails_and_skips_output(
     tmp_path: Path, capsys
 ) -> None:
