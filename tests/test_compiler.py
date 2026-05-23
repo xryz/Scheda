@@ -1499,6 +1499,45 @@ def test_cli_validate_json_warning_order_is_deterministic(tmp_path: Path, capsys
     assert second_lines == first_lines
 
 
+def test_cli_compile_json_warning_payload_fields_are_precise(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn_payload.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using database.\n\n"
+        "To helper:\n"
+        "  expect value as number.\n"
+        "  return 1.\n\n"
+        'Set name to "Kris".\n'
+        'Show "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path), "--json", "--stdout"])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    warnings = payload["warnings"]
+    assert [warning["code"] for warning in warnings] == [
+        "CTW1001",
+        "CTW1003",
+        "CTW1004",
+        "CTW1002",
+    ]
+    assert warnings[0]["selector"] == "database"
+    assert warnings[0]["span"]["line"] == 3
+    assert warnings[1]["selector"] == "helper"
+    assert warnings[1]["span"]["line"] == 5
+    assert warnings[2]["selector"] == "helper.value"
+    assert warnings[2]["span"]["line"] == 6
+    assert warnings[3]["selector"] == "name"
+    assert warnings[3]["span"]["line"] == 9
+    assert all(warning["span"]["column"] >= 1 for warning in warnings)
+    assert all(warning["span"]["length"] >= 1 for warning in warnings)
+
+
 def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:
     ids: list[str] = [program.node_id]
 
