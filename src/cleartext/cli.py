@@ -84,6 +84,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Treat compiler warnings as a failed validation.",
     )
+    validate_parser.add_argument(
+        "--check-deps",
+        action="store_true",
+        help="Report missing declared schema dependencies for referenced libraries.",
+    )
 
     libraries_parser = subcommands.add_parser(
         "libraries",
@@ -231,6 +236,7 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
             json_errors=args.json_errors,
             strict_warnings=args.strict_warnings,
+            check_deps=args.check_deps,
         )
     if args.command == "libraries":
         return _libraries_command(
@@ -418,21 +424,26 @@ def _validate_command(
     as_json: bool,
     json_errors: bool,
     strict_warnings: bool,
+    check_deps: bool = False,
 ) -> int:
     try:
         source = path.read_text(encoding="utf-8")
-        if as_json or strict_warnings:
+        if as_json or strict_warnings or check_deps:
             summary = validate_file_with_summary(path)
         else:
             validate_file(path)
             summary = None
-        if strict_warnings and summary is not None and summary.warnings:
+        dependency_issues = _collect_dependency_issues(summary) if check_deps else []
+        has_warnings = summary is not None and bool(summary.warnings)
+        has_dependency_issues = bool(dependency_issues)
+        if strict_warnings and (has_warnings or has_dependency_issues):
             if as_json:
                 payload = _strict_warning_failure_payload(
                     command="validate",
                     compat=COMPAT_VALIDATE,
                     path=path,
                     summary=summary,
+                    dependency_issues=dependency_issues,
                 )
                 print(json.dumps(payload, indent=2, sort_keys=True))
                 return 2
@@ -442,10 +453,12 @@ def _validate_command(
                     compat=COMPAT_VALIDATE,
                     path=path,
                     summary=summary,
+                    dependency_issues=dependency_issues,
                 )
                 print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
                 return 2
             warning_count = _print_warnings(summary)
+            warning_count += _print_dependency_issues(dependency_issues)
             print(f"Total warnings: {warning_count}", file=sys.stderr)
             print("Warnings treated as errors (--strict-warnings).", file=sys.stderr)
             return 2
@@ -478,11 +491,15 @@ def _validate_command(
             "ok": True,
             "path": str(path),
             "warnings": _warnings_payload(summary),
+            "dependency_issues": dependency_issues,
             "summary": _validation_summary_payload(summary),
         }
+        payload["summary"]["dependency_issue_count"] = len(dependency_issues)
         print(json.dumps(payload, indent=2, sort_keys=True))
     elif not json_errors:
         print(f"Validated {path}")
+        if dependency_issues:
+            _print_dependency_issues(dependency_issues)
     return 0
 
 
@@ -503,7 +520,11 @@ def _strict_warning_failure_payload(
     compat: str,
     path: Path,
     summary,
+    dependency_issues: list[dict] | None = None,
 ) -> dict:
+    issues = list(dependency_issues or [])
+    summary_payload = _validation_summary_payload(summary)
+    summary_payload["dependency_issue_count"] = len(issues)
     return {
         "schema_version": JSON_SCHEMA_VERSION,
         "command": command,
@@ -511,7 +532,8 @@ def _strict_warning_failure_payload(
         "ok": False,
         "path": str(path),
         "warnings": _warnings_payload(summary),
-        "summary": _validation_summary_payload(summary),
+        "dependency_issues": issues,
+        "summary": summary_payload,
         "error": _strict_warning_error_payload(command),
     }
 
@@ -1183,6 +1205,42 @@ def _warnings_payload(summary) -> list[dict]:
         }
         for warning in summary.warnings
     ]
+
+
+def _collect_dependency_issues(summary) -> list[dict]:
+    if summary is None:
+        return []
+    dependency_by_library_id = {
+        status.library_id: status
+        for status in inspect_library_dependencies()
+        if status.missing
+    }
+    issues: list[dict] = []
+    for resolved in summary.resolved_libraries:
+        library_id = f"{resolved.namespace}@{resolved.version}"
+        status = dependency_by_library_id.get(library_id)
+        if status is None:
+            continue
+        issues.append(
+            {
+                "selector": resolved.selector,
+                "library_name": resolved.resolved_name,
+                "library_id": library_id,
+                "missing": list(status.missing),
+            }
+        )
+    issues.sort(key=lambda item: (item["selector"], item["library_id"]))
+    return issues
+
+
+def _print_dependency_issues(issues: list[dict]) -> int:
+    for issue in issues:
+        missing = ", ".join(issue["missing"])
+        print(
+            f"CTW2001 [{issue['selector']}] Missing declared dependency modules: {missing}",
+            file=sys.stderr,
+        )
+    return len(issues)
 
 
 if __name__ == "__main__":

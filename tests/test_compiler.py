@@ -1732,6 +1732,113 @@ def test_cli_validate_json_errors_strict_warnings_success_is_silent(
     assert captured.err == ""
 
 
+def test_cli_validate_check_deps_json_reports_missing_dependency(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "uses_scientific.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using scientific.\n\n"
+        "Set value to normal distribution cdf using 0.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    class _Status:
+        def __init__(self, library_name: str, library_id: str, missing: tuple[str, ...]):
+            self.library_name = library_name
+            self.library_id = library_id
+            self.requires = ()
+            self.missing = missing
+
+    monkeypatch.setattr(
+        "cleartext.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+    )
+
+    exit_code = main(["validate", str(source_path), "--json", "--check-deps"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["command"] == "validate"
+    assert payload["ok"] is True
+    assert payload["dependency_issues"]
+    issue = payload["dependency_issues"][0]
+    assert issue["selector"] == "scientific"
+    assert issue["library_id"] == "cleartext.scientific@0.2.0"
+    assert issue["missing"] == ["pandas"]
+    assert payload["summary"]["dependency_issue_count"] == 1
+
+
+def test_cli_validate_check_deps_strict_warnings_json_fails(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "uses_scientific.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using scientific.\n\n"
+        "Set value to normal distribution cdf using 0.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    class _Status:
+        def __init__(self, library_name: str, library_id: str, missing: tuple[str, ...]):
+            self.library_name = library_name
+            self.library_id = library_id
+            self.requires = ()
+            self.missing = missing
+
+    monkeypatch.setattr(
+        "cleartext.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+    )
+
+    exit_code = main(
+        ["validate", str(source_path), "--json", "--check-deps", "--strict-warnings"]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 2
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "CTW0001"
+    assert payload["dependency_issues"][0]["missing"] == ["pandas"]
+    assert payload["summary"]["dependency_issue_count"] == 1
+
+
+def test_cli_validate_check_deps_plain_reports_stderr(monkeypatch, tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "uses_scientific.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using scientific.\n\n"
+        "Set value to normal distribution cdf using 0.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    class _Status:
+        def __init__(self, library_name: str, library_id: str, missing: tuple[str, ...]):
+            self.library_name = library_name
+            self.library_id = library_id
+            self.requires = ()
+            self.missing = missing
+
+    monkeypatch.setattr(
+        "cleartext.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+    )
+
+    exit_code = main(["validate", str(source_path), "--check-deps"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert f"Validated {source_path}" in captured.out
+    assert "CTW2001 [scientific] Missing declared dependency modules: pandas" in captured.err
+
+
 def test_cli_compile_json_errors_strict_warning_order_is_deterministic(
     tmp_path: Path, capsys
 ) -> None:
