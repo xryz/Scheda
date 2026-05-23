@@ -2762,6 +2762,7 @@ def test_cli_validate_json_warning_payload_fields_are_precise(
         "factory_quality_dashboard.ct",
         "optional_defaults_and_named_args.ct",
         "object_telemetry_flow.ct",
+        "feature_showcase.ct",
     ],
 )
 def test_richer_examples_compile_and_validate(example_name: str, capsys) -> None:

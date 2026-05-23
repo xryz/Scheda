@@ -1,0 +1,18 @@
+using core.
+using demo.
+using io.
+
+Set metrics to [91.2, 88.4, 93.1].
+Repeat for each metric in metrics:
+  Set label to format latency using metric.
+  Show label.
+
+Set record to make telemetry record using "B2" and 88.4 and true.
+Set alert to telemetry alert using record.
+If alert is equal to true:
+  Show telemetry line using record.
+Otherwise:
+  Show "no alert".
+
+Set summary to {"line": "B2", "state": "alert", "count": 1}.
+Show summary.
