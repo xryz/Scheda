@@ -197,6 +197,7 @@ Supported expressions:
 - named arguments may use commas such as `add numbers using right as 2, left as 1`
 - explicit function composition such as `3 then increment then square`
 - composition may use commas, with or without `then`, such as `3, then increment, square` or `3, increment, and square`
+- composition may also use a colon lead-in, such as `3: increment, and square`
 - each composition step passes the previous value as a single argument
 
 ## Philosophy

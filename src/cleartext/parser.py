@@ -221,9 +221,15 @@ class Parser:
         text = text.strip()
         chain_parts = _split_composition_chain(text)
         if len(chain_parts) == 1:
-            shorthand_parts = _split_composition_chain_without_then(text)
-            if _is_valid_composition_shorthand(text, shorthand_parts):
-                chain_parts = shorthand_parts
+            colon_parts = _split_colon_composition_chain(text)
+            if len(colon_parts) > 1:
+                if not _is_valid_composition_shorthand(text, colon_parts):
+                    raise syntax_error("Expected a function name in composition chain.", span)
+                chain_parts = colon_parts
+            else:
+                shorthand_parts = _split_composition_chain_without_then(text)
+                if _is_valid_composition_shorthand(text, shorthand_parts):
+                    chain_parts = shorthand_parts
         if len(chain_parts) > 1:
             offsets = _part_offsets(text, chain_parts)
             current = self._parse_expression(
@@ -606,6 +612,42 @@ def _split_composition_chain_without_then(text: str) -> list[str]:
         index += 1
     pieces.append(text[start:].strip())
     return pieces
+
+
+def _split_colon_composition_chain(text: str) -> list[str]:
+    in_string = False
+    escaped = False
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            index += 1
+            continue
+        if char in "[{":
+            depth += 1
+            index += 1
+            continue
+        if char in "]}":
+            depth = max(depth - 1, 0)
+            index += 1
+            continue
+        if depth == 0 and char == ":":
+            head = text[:index].strip()
+            tail = text[index + 1 :].strip()
+            return [head, *_split_composition_chain_without_then(tail)]
+        index += 1
+    return [text]
 
 
 def _is_valid_composition_shorthand(text: str, parts: list[str]) -> bool:
