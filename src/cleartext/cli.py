@@ -28,6 +28,7 @@ COMPAT_VALIDATE = "validate_json_v1"
 COMPAT_LIBRARIES = "libraries_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
 COMPAT_VOCABULARY = "vocabulary_json_v1"
+COMPAT_RUN_EXAMPLES = "run_examples_json_v1"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -177,6 +178,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output grouped vocabulary as JSON.",
     )
 
+    run_examples_parser = subcommands.add_parser(
+        "run-examples",
+        help="Validate and compile example .ct files, skipping ones with missing declared deps.",
+    )
+    run_examples_parser.add_argument(
+        "path",
+        nargs="?",
+        default=Path("examples"),
+        type=Path,
+        help="Directory containing example .ct files. Defaults to ./examples",
+    )
+    run_examples_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output run results as JSON.",
+    )
+    run_examples_parser.add_argument(
+        "--strict-skips",
+        action="store_true",
+        help="Return exit code 2 when one or more examples are skipped.",
+    )
+
     stub_parser = subcommands.add_parser(
         "generate-stub",
         help="Generate a library schema stub from a Python module.",
@@ -258,6 +281,12 @@ def main(argv: list[str] | None = None) -> int:
             group_by=args.group_by,
             library_filters=args.library,
             as_json=args.json,
+        )
+    if args.command == "run-examples":
+        return _run_examples_command(
+            path=args.path,
+            as_json=args.json,
+            strict_skips=args.strict_skips,
         )
     if args.command == "generate-stub":
         return _generate_stub_command(
@@ -1069,6 +1098,132 @@ def _vocabulary_command(
     return 0
 
 
+def _run_examples_command(path: Path, as_json: bool, strict_skips: bool) -> int:
+    root = path
+    if not root.exists() or not root.is_dir():
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "run-examples",
+                "compat": COMPAT_RUN_EXAMPLES,
+                "ok": False,
+                "path": str(root),
+                "warnings": [],
+                "error": {
+                    "code": "CTX0001",
+                    "title": "Example directory not found",
+                    "message": f"Example directory does not exist: {root}",
+                },
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+        else:
+            print(f"Example directory does not exist: {root}", file=sys.stderr)
+        return 1
+
+    files = sorted(root.rglob("*.ct"))
+    dependency_status = inspect_library_dependencies()
+    outcomes: list[dict] = []
+    passed = 0
+    skipped = 0
+    failed = 0
+    for source_path in files:
+        relative = source_path.relative_to(root).as_posix()
+        try:
+            summary = validate_file_with_summary(source_path)
+            dependency_issues = _collect_dependency_issues(summary, dependency_status)
+            if dependency_issues:
+                skipped += 1
+                outcomes.append(
+                    {
+                        "path": relative,
+                        "status": "skipped",
+                        "reason": "missing dependencies",
+                        "dependency_issues": dependency_issues,
+                    }
+                )
+                continue
+            compile_file(source_path)
+            passed += 1
+            outcomes.append({"path": relative, "status": "passed"})
+        except ClearTextError as error:
+            failed += 1
+            outcomes.append(
+                {
+                    "path": relative,
+                    "status": "failed",
+                    "error": _error_payload(error, source_path.read_text(encoding="utf-8")),
+                }
+            )
+
+    exit_code = 1 if failed > 0 else 0
+    if strict_skips and skipped > 0 and exit_code == 0:
+        exit_code = 2
+
+    if as_json:
+        payload_root = {
+            "path": str(root),
+            "strict_skips": strict_skips,
+            "results": outcomes,
+            "schema_load_errors": [
+                {
+                    "library_name": error.library_name,
+                    "schema_path": str(error.schema_path),
+                    "message": error.message,
+                }
+                for error in list_library_load_errors()
+            ],
+        }
+        payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "run-examples",
+            "compat": COMPAT_RUN_EXAMPLES,
+            "ok": failed == 0 and not (strict_skips and skipped > 0),
+            "warnings": [],
+            "summary": {
+                "example_count": len(files),
+                "passed_count": passed,
+                "skipped_count": skipped,
+                "failed_count": failed,
+                "schema_error_count": len(payload_root["schema_load_errors"]),
+                "registry_fingerprint": _fingerprint_jsonable(payload_root),
+            },
+            **payload_root,
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        if payload_root["schema_load_errors"]:
+            return 1
+        return exit_code
+
+    print(f"Example run ({root}):")
+    if not outcomes:
+        print("- none")
+    for item in outcomes:
+        if item["status"] == "passed":
+            print(f"- PASS {item['path']}")
+            continue
+        if item["status"] == "skipped":
+            missing_bits: list[str] = []
+            for issue in item["dependency_issues"]:
+                missing_bits.append(
+                    f"{issue['selector']}: {', '.join(issue['missing'])}"
+                )
+            print(f"- SKIP {item['path']} (missing deps: {'; '.join(missing_bits)})")
+            continue
+        print(f"- FAIL {item['path']}")
+        error = item["error"]
+        print(f"  {error['code']}: {error['message']}")
+
+    print(f"Summary: {passed} passed, {skipped} skipped, {failed} failed")
+
+    load_errors = list_library_load_errors()
+    if load_errors:
+        print("\nSchema load errors:")
+        for error in load_errors:
+            print(f"- {error.library_name} ({error.schema_path.name}): {error.message}")
+        return 1
+    return exit_code
+
+
 def _generate_stub_command(
     *,
     module: str,
@@ -1207,12 +1362,12 @@ def _warnings_payload(summary) -> list[dict]:
     ]
 
 
-def _collect_dependency_issues(summary) -> list[dict]:
+def _collect_dependency_issues(summary, dependency_status: list | None = None) -> list[dict]:
     if summary is None:
         return []
     dependency_by_library_id = {
         status.library_id: status
-        for status in inspect_library_dependencies()
+        for status in (dependency_status or inspect_library_dependencies())
         if status.missing
     }
     issues: list[dict] = []

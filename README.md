@@ -51,6 +51,7 @@ cleartext validate examples/hello.ct
 cleartext validate examples/hello.ct --json
 cleartext validate examples/hello.ct --json-errors
 cleartext validate examples/hello.ct --strict-warnings
+cleartext validate examples/hello.ct --check-deps
 cleartext generate-stub --module math --name my_math --stdout --max-functions 10
 ```
 
@@ -98,6 +99,9 @@ cleartext search-functions "normal distribution" --library cleartext.scientific@
 cleartext search-functions "parse_json_field" --in symbol --json
 cleartext search-functions "extract" --in keyword
 cleartext search-functions "not-a-real-function" --strict
+cleartext run-examples
+cleartext run-examples examples --strict-skips
+cleartext run-examples examples --json
 ```
 
 Library schemas can also define `python_expression` templates for semantic vocabulary

@@ -803,6 +803,86 @@ def test_cli_vocabulary_json_error_output(monkeypatch, capsys) -> None:
     assert payload["schema_load_errors"][0]["library_name"] == "broken"
 
 
+def test_cli_run_examples_plain_skips_missing_dependencies(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    (tmp_path / "hello.ct").write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "scientific.ct").write_text(
+        "using core.\nusing io.\nusing scientific.\n\n"
+        "Set value to normal distribution cdf using 0.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    class _Status:
+        def __init__(self, library_name: str, library_id: str, missing: tuple[str, ...]):
+            self.library_name = library_name
+            self.library_id = library_id
+            self.requires = ()
+            self.missing = missing
+
+    monkeypatch.setattr(
+        "cleartext.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+    )
+
+    exit_code = main(["run-examples", str(tmp_path)])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Example run" in output
+    assert "- PASS hello.ct" in output
+    assert "- SKIP scientific.ct (missing deps: scientific: pandas)" in output
+    assert "Summary: 1 passed, 1 skipped, 0 failed" in output
+
+
+def test_cli_run_examples_json_strict_skips_exit_code(monkeypatch, tmp_path: Path, capsys) -> None:
+    (tmp_path / "scientific.ct").write_text(
+        "using core.\nusing io.\nusing scientific.\n\n"
+        "Set value to normal distribution cdf using 0.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    class _Status:
+        def __init__(self, library_name: str, library_id: str, missing: tuple[str, ...]):
+            self.library_name = library_name
+            self.library_id = library_id
+            self.requires = ()
+            self.missing = missing
+
+    monkeypatch.setattr(
+        "cleartext.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+    )
+
+    exit_code = main(["run-examples", str(tmp_path), "--json", "--strict-skips"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 2
+    assert payload["command"] == "run-examples"
+    assert payload["ok"] is False
+    assert payload["summary"]["example_count"] == 1
+    assert payload["summary"]["skipped_count"] == 1
+    assert payload["results"][0]["status"] == "skipped"
+
+
+def test_cli_run_examples_reports_failures(tmp_path: Path, capsys) -> None:
+    (tmp_path / "broken.ct").write_text("using core.\nusing io.\n\nShow total.\n", encoding="utf-8")
+
+    exit_code = main(["run-examples", str(tmp_path), "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert payload["ok"] is False
+    assert payload["summary"]["failed_count"] == 1
+    assert payload["results"][0]["status"] == "failed"
+    assert payload["results"][0]["error"]["code"] == "CT1002"
+
+
 def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     valid = tmp_path / "valid.ct"
     valid.write_text(

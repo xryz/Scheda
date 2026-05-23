@@ -74,7 +74,7 @@ Needed features:
 
 - Schema field for Python package dependencies, for example `requires = ["numpy", "pandas"]`.
 - Done: `cleartext validate --check-deps` reports missing declared dependencies for referenced libraries before runtime.
-- Example runner that can skip optional examples when packages are absent.
+- Done: `cleartext run-examples` skips examples that require missing declared dependencies.
 
 ### 6. Error handling
 
