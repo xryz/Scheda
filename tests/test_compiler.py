@@ -703,6 +703,18 @@ def test_cli_compile_json_reports_unused_parameter_warning(tmp_path: Path, capsy
     assert payload["summary"]["warning_count"] >= 1
 
 
+def test_cli_compile_json_form_email_example_has_no_unused_email_warning(capsys) -> None:
+    exit_code = main(["compile", "examples/form_email.ct", "--json", "--stdout"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["warnings"] == []
+    assert "recipient = str('kris@example.com')" in payload["output"]
+    assert "print(subject)" in payload["output"]
+    assert "print(recipient)" in payload["output"]
+
+
 def test_cli_compile_strict_warnings_plain_fails_and_skips_output(
     tmp_path: Path, capsys
 ) -> None:

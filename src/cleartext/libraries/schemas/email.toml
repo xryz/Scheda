@@ -4,6 +4,12 @@ version = "1.0.0"
 description = "Email object contracts. No implicit delivery behavior is inferred."
 python_imports = []
 
+[[functions]]
+source_name = "normalize recipient"
+symbol_name = "str"
+parameter_types = ["string"]
+return_type = "string"
+
 [[required_options]]
 name = "duplicate recipient handling"
 expected_values = ["reject duplicates", "send once", "send to all"]

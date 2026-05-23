@@ -2,7 +2,7 @@ using core.
 using io.
 using email.
 
-Set recipient to "kris@example.com".
+Set recipient to normalize recipient using "kris@example.com".
 Set subject to "ClearText demo".
 Show subject.
 Show recipient.
