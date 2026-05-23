@@ -42,6 +42,12 @@ python_expression = 'urllib.request.urlopen(urllib.request.Request({arg0}, heade
 [[functions]]
 source_name = "parse json field"
 aliases = ["json field", "read json field"]
+category = "data parsing"
+keywords = ["json", "field", "extract", "payload"]
+examples = [
+  "Set project_name to parse json field using response and \"name\".",
+  "Set stars to read json field using response and \"stargazers_count\"."
+]
 symbol_name = "stdlib.parse_json_field"
 parameter_types = ["string", "string"]
 return_type = "string"

@@ -516,9 +516,33 @@ def test_cli_search_functions_json_output(capsys) -> None:
     first = payload["results"][0]
     assert first["source_name"] == "parse json field"
     assert first["aliases"] == ["json field", "read json field"]
+    assert first["category"] == "data parsing"
+    assert "json" in first["keywords"]
+    assert first["examples"]
     assert first["symbol_name"] == "stdlib.parse_json_field"
     assert "matched_fields" in first
     assert payload["schema_load_errors"] == []
+
+
+def test_cli_search_functions_matches_keywords_and_category(capsys) -> None:
+    exit_code = main(["search-functions", "data parsing", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["results"]
+    top = payload["results"][0]
+    assert top["source_name"] == "parse json field"
+    assert "category_exact" in top["matched_fields"] or "category" in top["matched_fields"]
+
+    keyword_exit = main(["search-functions", "extract", "--json"])
+    keyword_payload = json.loads(capsys.readouterr().out)
+    assert keyword_exit == 0
+    assert keyword_payload["results"]
+    keyword_top = keyword_payload["results"][0]
+    assert keyword_top["source_name"] == "parse json field"
+    assert "keyword" in ",".join(keyword_top["matched_fields"]) or "token_coverage" in keyword_top[
+        "matched_fields"
+    ]
 
 
 def test_cli_search_functions_json_error_output(monkeypatch, capsys) -> None:

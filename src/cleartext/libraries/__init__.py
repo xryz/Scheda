@@ -66,11 +66,22 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
     if not isinstance(data, dict):
         raise ValueError("Each function entry must be a table.")
     aliases = tuple(_require_string_list(data, "aliases", required=False))
+    keywords = tuple(_require_string_list(data, "keywords", required=False))
+    examples = tuple(_require_string_list(data, "examples", required=False))
+    category = _require_string(data, "category", required=False)
     if any(not alias.strip() for alias in aliases):
         raise ValueError("`aliases` must contain non-empty strings.")
+    if any(not keyword.strip() for keyword in keywords):
+        raise ValueError("`keywords` must contain non-empty strings.")
+    if any(not example.strip() for example in examples):
+        raise ValueError("`examples` must contain non-empty strings.")
     source_name = _require_string(data, "source_name")
     if source_name in aliases:
         raise ValueError("`aliases` cannot contain the same phrase as `source_name`.")
+    lowered_aliases = {alias.lower() for alias in aliases}
+    lowered_keywords = {keyword.lower() for keyword in keywords}
+    if lowered_aliases & lowered_keywords:
+        raise ValueError("`aliases` and `keywords` must not duplicate each other.")
     return FunctionContract(
         source_name=source_name,
         symbol_name=_require_string(data, "symbol_name"),
@@ -78,6 +89,9 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
         return_type=_require_string(data, "return_type"),
         python_expression=_require_string(data, "python_expression", required=False),
         aliases=aliases,
+        category=category,
+        keywords=keywords,
+        examples=examples,
     )
 
 

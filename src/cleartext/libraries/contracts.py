@@ -11,6 +11,9 @@ class FunctionContract:
     return_type: str
     python_expression: str = ""
     aliases: tuple[str, ...] = ()
+    category: str = ""
+    keywords: tuple[str, ...] = ()
+    examples: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

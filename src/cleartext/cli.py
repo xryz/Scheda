@@ -482,6 +482,9 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                     {
                         "source_name": function.source_name,
                         "aliases": list(function.aliases),
+                        "category": function.category,
+                        "keywords": list(function.keywords),
+                        "examples": list(function.examples),
                         "symbol_name": function.symbol_name,
                         "parameter_types": list(function.parameter_types),
                         "return_type": function.return_type,
@@ -550,6 +553,14 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                         )
                         if function.aliases:
                             print(f"      aliases: {', '.join(function.aliases)}")
+                        if function.category:
+                            print(f"      category: {function.category}")
+                        if function.keywords:
+                            print(f"      keywords: {', '.join(function.keywords)}")
+                        if function.examples:
+                            print("      examples:")
+                            for example in function.examples:
+                                print(f"        - {example}")
                         if function.python_expression:
                             print(f"      python expression: {function.python_expression}")
                 if library.required_options:
@@ -592,6 +603,9 @@ def _search_functions_command(query: str, as_json: bool, limit: int) -> int:
                     "library_id": library_id,
                     "source_name": function.source_name,
                     "aliases": list(function.aliases),
+                    "category": function.category,
+                    "keywords": list(function.keywords),
+                    "examples": list(function.examples),
                     "symbol_name": function.symbol_name,
                     "parameter_types": list(function.parameter_types),
                     "return_type": function.return_type,
@@ -667,6 +681,9 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
     source = function.source_name.lower()
     symbol = function.symbol_name.lower()
     aliases = [alias.lower() for alias in function.aliases]
+    keywords = [keyword.lower() for keyword in function.keywords]
+    category = function.category.lower()
+    examples = [example.lower() for example in function.examples]
 
     if source == query:
         score += 100
@@ -693,10 +710,32 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
 
     query_tokens = [token for token in query.split() if token]
     if query_tokens:
-        haystacks = [source, symbol, *aliases]
+        haystacks = [source, symbol, category, *aliases, *keywords, *examples]
         if all(any(token in haystack for haystack in haystacks) for token in query_tokens):
             score += 10
             matched_fields.append("token_coverage")
+
+    if category:
+        if category == query:
+            score += 40
+            matched_fields.append("category_exact")
+        elif query in category:
+            score += 20
+            matched_fields.append("category")
+
+    keyword_exact = any(keyword == query for keyword in keywords)
+    keyword_contains = any(query in keyword for keyword in keywords)
+    if keyword_exact:
+        score += 55
+        matched_fields.append("keyword_exact")
+    elif keyword_contains:
+        score += 28
+        matched_fields.append("keyword")
+
+    example_contains = any(query in example for example in examples)
+    if example_contains:
+        score += 18
+        matched_fields.append("example")
 
     return score, matched_fields
 

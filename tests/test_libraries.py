@@ -77,6 +77,9 @@ def test_parse_function_contract_accepts_python_expression_template() -> None:
                     "return_type": "number",
                     "python_expression": "({arg0} * 2)",
                     "aliases": ["double number", "twice value"],
+                    "category": "math",
+                    "keywords": ["double", "times two"],
+                    "examples": ["Set value to double value using 3."],
                 }
             ],
         }
@@ -85,6 +88,9 @@ def test_parse_function_contract_accepts_python_expression_template() -> None:
     function = contract.functions[0]
     assert function.python_expression == "({arg0} * 2)"
     assert function.aliases == ("double number", "twice value")
+    assert function.category == "math"
+    assert function.keywords == ("double", "times two")
+    assert function.examples == ("Set value to double value using 3.",)
 
 
 def test_validate_contract_collisions_rejects_duplicate_alias_in_library() -> None:
