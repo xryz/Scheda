@@ -1,0 +1,5 @@
+using io.
+
+Set values to [2, 4, 6, 8].
+Repeat for each value in values:
+  Show value.

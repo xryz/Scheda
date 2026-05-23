@@ -1,0 +1,10 @@
+using core.
+using io.
+
+To compute weighted score:
+  expect throughput as number.
+  expect quality as number.
+  return throughput times quality.
+
+Set score to compute weighted score using quality as 0.97 and throughput as 91.
+Show score.

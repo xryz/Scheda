@@ -19,6 +19,9 @@ This branch adds practical curated Python interop examples for the standard libr
 - `examples/nicegui_quality_dashboard.ct` builds a minimal NiceGUI dashboard.
 - `examples/p5_3d_box.ct` wires a minimal p5.py sketch.
 - `examples/factory_quality_dashboard.ct` demonstrates a richer deterministic business-style workflow.
+- `examples/list_literal_repeat.ct` demonstrates native JSON-style list literals with `Repeat`.
+- `examples/map_literal_payload.ct` demonstrates native JSON-style map literals.
+- `examples/named_arguments_reordered.ct` demonstrates keyword argument ordering in local function calls.
 
 ## Remaining blockers for direct Python API examples
 
