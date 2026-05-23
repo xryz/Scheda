@@ -89,19 +89,49 @@ class Parser:
         )
 
     def _parse_set(self, line: LexedLine) -> nodes.SetStatement:
-        match = re.fullmatch(r"Set ([A-Za-z_][A-Za-z0-9_]*) to (.+).", line.text)
-        if not match:
-            raise syntax_error("Expected `Set name to expression.`.", line.span)
-        name = match.group(1)
-        expression_text = match.group(2)
-        return nodes.SetStatement(
-            name=name,
-            expression=self._parse_expression(
+        inline_match = re.fullmatch(r"Set ([A-Za-z_][A-Za-z0-9_]*) to (.+)\.", line.text)
+        if inline_match:
+            name = inline_match.group(1)
+            expression_text = inline_match.group(2)
+            return nodes.SetStatement(
+                name=name,
+                expression=self._parse_expression(
+                    expression_text,
+                    self._span_for(line, expression_text),
+                ),
+                span=line.span,
+            )
+
+        block_match = re.fullmatch(r"Set ([A-Za-z_][A-Za-z0-9_]*) to (.+):", line.text)
+        if block_match:
+            name = block_match.group(1)
+            expression_text = block_match.group(2)
+            body_indent = self._require_child_indent(line.indent, line)
+            current_expression = self._parse_expression(
                 expression_text,
                 self._span_for(line, expression_text),
-            ),
-            span=line.span,
-        )
+            )
+            parsed_steps = 0
+            while not self._at_end() and self._peek().indent == body_indent:
+                step_line = self._advance()
+                step_name = _parse_composition_step_name(step_line)
+                current_expression = nodes.FunctionCall(
+                    name=step_name,
+                    python_name=_python_name(step_name),
+                    arguments=[current_expression],
+                    argument_names=[None],
+                    span=step_line.span,
+                )
+                parsed_steps += 1
+            if parsed_steps == 0:
+                raise syntax_error("Expected at least one composition step in block.", line.span)
+            return nodes.SetStatement(
+                name=name,
+                expression=current_expression,
+                span=line.span,
+            )
+
+        raise syntax_error("Expected `Set name to expression.`.", line.span)
 
     def _parse_show(self, line: LexedLine) -> nodes.ShowStatement:
         match = re.fullmatch(r"Show (.+).", line.text)
@@ -536,6 +566,21 @@ def _strip_leading_argument_joiner(text: str) -> str:
 def _strip_leading_composition_joiner(text: str) -> str:
     if text.startswith("and "):
         return text[4:].strip()
+    return text
+
+
+def _parse_composition_step_name(line: LexedLine) -> str:
+    text = line.text.strip()
+    if text.startswith("- "):
+        text = text[2:].strip()
+    elif text.startswith("* "):
+        text = text[2:].strip()
+    if not text.endswith("."):
+        raise syntax_error("Composition block steps must end with `.`.", line.span)
+    text = text[:-1].strip()
+    text = _strip_leading_composition_joiner(text)
+    if not _FUNCTION_NAME_RE.fullmatch(text):
+        raise syntax_error("Composition block steps must be function names.", line.span)
     return text
 
 

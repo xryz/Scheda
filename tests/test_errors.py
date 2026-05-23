@@ -228,3 +228,32 @@ def test_then_composition_requires_function_name_segment() -> None:
 
     assert error.value.code == "CT1001"
     assert "Expected a function name in composition chain." in error.value.message
+
+
+def test_composition_block_steps_require_terminal_period() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "To increment:\n"
+            "  expect value as number.\n"
+            "  return value plus 1.\n\n"
+            "Set result to 3:\n"
+            "  increment\n"
+        )
+
+    assert error.value.code == "CT1001"
+    assert "Composition block steps must end with `.`." in error.value.message
+
+
+def test_composition_block_steps_require_function_name() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set result to 3:\n"
+            "  result plus 1.\n"
+        )
+
+    assert error.value.code == "CT1001"
+    assert "Composition block steps must be function names." in error.value.message

@@ -4,12 +4,12 @@ These examples push ClearText beyond text output while keeping the `.ct` program
 
 ## Added examples
 
-- `examples/flask_quality_status_app.ct` builds a Flask app object and registers simple text routes.
-- `examples/fasthtml_status_app.ct` builds a FastHTML app object and registers a route.
-- `examples/audio_tone_and_midi.ct` creates a WAV sine tone and a tiny MIDI melody.
-- `examples/punctuation_media_pipeline.ct` demonstrates comma-based call arguments plus comma chain composition in one media pipeline.
-- `examples/serial_microcontroller_probe.ct` lists serial ports and constructs a microcontroller command descriptor.
-- `examples/qr_and_markdown_artifacts.ct` writes a QR code image and renders Markdown to HTML.
+- `examples/interop/flask_quality_status_app.ct` builds a Flask app object and registers simple text routes.
+- `examples/interop/fasthtml_status_app.ct` builds a FastHTML app object and registers a route.
+- `examples/interop/audio_tone_and_midi.ct` creates a WAV sine tone and a tiny MIDI melody.
+- `examples/composition/punctuation_media_pipeline.ct` demonstrates comma-based call arguments plus an indented composition chain block in one media pipeline.
+- `examples/interop/serial_microcontroller_probe.ct` lists serial ports and constructs a microcontroller command descriptor.
+- `examples/interop/qr_and_markdown_artifacts.ct` writes a QR code image and renders Markdown to HTML.
 
 ## Runtime dependency notes
 

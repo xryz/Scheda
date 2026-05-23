@@ -12,27 +12,27 @@ This branch adds practical curated Python interop examples for the standard libr
 
 ## Added examples
 
-- `examples/stdlib_filesystem_walk.ct` walks files under `examples/` and filters `.ct` paths.
-- `examples/stdlib_fetch_and_parse.ct` fetches JSON from a URL and reads fields from the response.
-- `examples/stdlib_csv_parse.ct` parses CSV data with Python's standard library.
-- `examples/scientific_quality_analysis.ct` uses direct NumPy, Pandas, and SciPy expression templates.
-- `examples/nicegui_quality_dashboard.ct` builds a minimal NiceGUI dashboard.
-- `examples/p5_3d_box.ct` wires a minimal p5.py sketch.
-- `examples/factory_quality_dashboard.ct` demonstrates a richer deterministic business-style workflow.
-- `examples/list_literal_repeat.ct` demonstrates native JSON-style list literals with `Repeat`.
-- `examples/map_literal_payload.ct` demonstrates native JSON-style map literals.
-- `examples/nested_json_literals.ct` demonstrates nested JSON list/map literals.
-- `examples/json_alias_lookup.ct` demonstrates semantic alias calls (`json field`, `read json field`) with nested key lookup.
-- `examples/versioned_namespace_alias.ct` demonstrates `using namespace@version` with semantic alias lookup.
-- `examples/versioned_library_csv.ct` demonstrates `using library@version` with standard-library CSV contracts.
-- `examples/versioned_demo_defaults.ct` demonstrates `using namespace@version` with optional defaults and named args.
-- `examples/named_arguments_reordered.ct` demonstrates keyword argument ordering in local function calls.
-- `examples/optional_defaults_and_named_args.ct` demonstrates optional defaults and named argument reordering in one flow.
-- `examples/object_telemetry_flow.ct` demonstrates direct `object` creation and object-typed call chaining.
-- `examples/object_batch_from_list.ct` demonstrates object creation inside list-driven loops.
-- `examples/feature_showcase.ct` combines list/map literals, object flow, and optional defaults in one example.
-- `examples/library_composition_chain.ct` demonstrates function composition chaining with library interop calls.
-- `examples/punctuated_calls_and_composition.ct` demonstrates comma-separated call arguments and comma-marked composition.
+- `examples/interop/stdlib_filesystem_walk.ct` walks files under `examples/` and filters `.ct` paths.
+- `examples/interop/stdlib_fetch_and_parse.ct` fetches JSON from a URL and reads fields from the response.
+- `examples/interop/stdlib_csv_parse.ct` parses CSV data with Python's standard library.
+- `examples/interop/scientific_quality_analysis.ct` uses direct NumPy, Pandas, and SciPy expression templates.
+- `examples/interop/nicegui_quality_dashboard.ct` builds a minimal NiceGUI dashboard.
+- `examples/interop/p5_3d_box.ct` wires a minimal p5.py sketch.
+- `examples/showcases/factory_quality_dashboard.ct` demonstrates a richer deterministic business-style workflow.
+- `examples/literals/list_literal_repeat.ct` demonstrates native JSON-style list literals with `Repeat`.
+- `examples/literals/map_literal_payload.ct` demonstrates native JSON-style map literals.
+- `examples/literals/nested_json_literals.ct` demonstrates nested JSON list/map literals.
+- `examples/literals/json_alias_lookup.ct` demonstrates semantic alias calls (`json field`, `read json field`) with nested key lookup.
+- `examples/versioning/versioned_namespace_alias.ct` demonstrates `using namespace@version` with semantic alias lookup.
+- `examples/versioning/versioned_library_csv.ct` demonstrates `using library@version` with standard-library CSV contracts.
+- `examples/versioning/versioned_demo_defaults.ct` demonstrates `using namespace@version` with optional defaults and named args.
+- `examples/literals/named_arguments_reordered.ct` demonstrates keyword argument ordering in local function calls.
+- `examples/literals/optional_defaults_and_named_args.ct` demonstrates optional defaults and named argument reordering in one flow.
+- `examples/literals/object_telemetry_flow.ct` demonstrates direct `object` creation and object-typed call chaining.
+- `examples/literals/object_batch_from_list.ct` demonstrates object creation inside list-driven loops.
+- `examples/showcases/feature_showcase.ct` combines list/map literals, object flow, and optional defaults in one example.
+- `examples/composition/library_composition_chain.ct` demonstrates function composition chaining with library interop calls.
+- `examples/composition/punctuated_calls_and_composition.ct` demonstrates comma-separated call arguments and comma-marked composition.
 
 ## Remaining blockers for direct Python API examples
 

@@ -471,6 +471,44 @@ def test_compiles_arrow_composition_with_and_joiner() -> None:
     assert "result = square(increment(3))" in python
 
 
+def test_compiles_indented_composition_block_expression() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "To square:\n"
+        "  expect value as number.\n"
+        "  return value times value.\n\n"
+        "Set result to 3:\n"
+        "  increment.\n"
+        "  square.\n"
+        "Show result.\n"
+    )
+
+    assert "result = square(increment(3))" in python
+
+
+def test_compiles_indented_composition_block_with_bullets() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "To square:\n"
+        "  expect value as number.\n"
+        "  return value times value.\n\n"
+        "Set result to 3:\n"
+        "  - increment.\n"
+        "  * and square.\n"
+        "Show result.\n"
+    )
+
+    assert "result = square(increment(3))" in python
+
+
 def test_compiles_composition_with_final_and_joiner() -> None:
     python = compile_source(
         "using core.\n"
@@ -520,25 +558,25 @@ def test_compiler_emits_python_imports_for_used_library(monkeypatch) -> None:
 @pytest.mark.parametrize(
     "example_name",
     [
-        "hello.ct",
-        "variables.ct",
-        "functions.ct",
-        "function_composition.ct",
-        "composition_symbol_variants.ct",
-        "library_composition_chain.ct",
-        "punctuated_calls_and_composition.ct",
-        "control_flow.ct",
-        "repeat_numbers.ct",
-        "list_literal_repeat.ct",
-        "map_literal_payload.ct",
-        "nested_json_literals.ct",
-        "json_alias_lookup.ct",
-        "versioned_namespace_alias.ct",
-        "versioned_library_csv.ct",
-        "versioned_demo_defaults.ct",
-        "named_arguments_reordered.ct",
-        "form_email.ct",
-        "interop_math.ct",
+        "foundations/hello.ct",
+        "foundations/variables.ct",
+        "foundations/functions.ct",
+        "composition/function_composition.ct",
+        "composition/composition_symbol_variants.ct",
+        "composition/library_composition_chain.ct",
+        "composition/punctuated_calls_and_composition.ct",
+        "foundations/control_flow.ct",
+        "foundations/repeat_numbers.ct",
+        "literals/list_literal_repeat.ct",
+        "literals/map_literal_payload.ct",
+        "literals/nested_json_literals.ct",
+        "literals/json_alias_lookup.ct",
+        "versioning/versioned_namespace_alias.ct",
+        "versioning/versioned_library_csv.ct",
+        "versioning/versioned_demo_defaults.ct",
+        "literals/named_arguments_reordered.ct",
+        "interop/form_email.ct",
+        "interop/interop_math.ct",
     ],
 )
 def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> None:
@@ -562,25 +600,25 @@ def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> 
 @pytest.mark.parametrize(
     "example_name",
     [
-        "hello.ct",
-        "variables.ct",
-        "functions.ct",
-        "function_composition.ct",
-        "composition_symbol_variants.ct",
-        "library_composition_chain.ct",
-        "punctuated_calls_and_composition.ct",
-        "control_flow.ct",
-        "repeat_numbers.ct",
-        "list_literal_repeat.ct",
-        "map_literal_payload.ct",
-        "nested_json_literals.ct",
-        "json_alias_lookup.ct",
-        "versioned_namespace_alias.ct",
-        "versioned_library_csv.ct",
-        "versioned_demo_defaults.ct",
-        "named_arguments_reordered.ct",
-        "form_email.ct",
-        "interop_math.ct",
+        "foundations/hello.ct",
+        "foundations/variables.ct",
+        "foundations/functions.ct",
+        "composition/function_composition.ct",
+        "composition/composition_symbol_variants.ct",
+        "composition/library_composition_chain.ct",
+        "composition/punctuated_calls_and_composition.ct",
+        "foundations/control_flow.ct",
+        "foundations/repeat_numbers.ct",
+        "literals/list_literal_repeat.ct",
+        "literals/map_literal_payload.ct",
+        "literals/nested_json_literals.ct",
+        "literals/json_alias_lookup.ct",
+        "versioning/versioned_namespace_alias.ct",
+        "versioning/versioned_library_csv.ct",
+        "versioning/versioned_demo_defaults.ct",
+        "literals/named_arguments_reordered.ct",
+        "interop/form_email.ct",
+        "interop/interop_math.ct",
     ],
 )
 def test_examples_emit_ir_json_stdout_clean(example_name: str, capsys) -> None:
@@ -980,7 +1018,7 @@ def test_ir_expression_resolved_types_are_available() -> None:
 
 
 def test_cli_stdout(capsys) -> None:
-    exit_code = main(["compile", "examples/hello.ct", "--stdout"])
+    exit_code = main(["compile", "examples/foundations/hello.ct", "--stdout"])
 
     assert exit_code == 0
     assert "name = 'Kris'" in capsys.readouterr().out
@@ -1095,18 +1133,18 @@ def test_cli_libraries_json_output(capsys) -> None:
 
 
 def test_cli_readability_plain_output(capsys) -> None:
-    exit_code = main(["readability", "examples/hello.ct"])
+    exit_code = main(["readability", "examples/foundations/hello.ct"])
 
     output = capsys.readouterr().out
     assert exit_code == 0
-    assert "Readability profile for examples\\hello.ct:" in output
+    assert "Readability profile for examples\\foundations\\hello.ct:" in output
     assert "- level:" in output
     assert "- score:" in output
     assert "cleartext.core@1.0.0" in output
 
 
 def test_cli_readability_json_output(capsys) -> None:
-    exit_code = main(["readability", "examples/hello.ct", "--json"])
+    exit_code = main(["readability", "examples/foundations/hello.ct", "--json"])
 
     output = capsys.readouterr().out
     payload = json.loads(output)
@@ -1928,7 +1966,7 @@ def test_cli_compile_json_reports_unused_parameter_warning(tmp_path: Path, capsy
 
 
 def test_cli_compile_json_form_email_example_has_no_unused_email_warning(capsys) -> None:
-    exit_code = main(["compile", "examples/form_email.ct", "--json", "--stdout"])
+    exit_code = main(["compile", "examples/interop/form_email.ct", "--json", "--stdout"])
 
     payload = json.loads(capsys.readouterr().out)
     assert exit_code == 0
@@ -1940,7 +1978,7 @@ def test_cli_compile_json_form_email_example_has_no_unused_email_warning(capsys)
 
 
 def test_cli_compile_json_interop_math_example_imports_module(capsys) -> None:
-    exit_code = main(["compile", "examples/interop_math.ct", "--json", "--stdout"])
+    exit_code = main(["compile", "examples/interop/interop_math.ct", "--json", "--stdout"])
 
     payload = json.loads(capsys.readouterr().out)
     assert exit_code == 0
@@ -3123,30 +3161,30 @@ def test_cli_validate_json_warning_payload_fields_are_precise(
 @pytest.mark.parametrize(
     "example_name",
     [
-        "stdlib_filesystem_walk.ct",
-        "stdlib_fetch_and_parse.ct",
-        "stdlib_csv_parse.ct",
-        "scientific_quality_analysis.ct",
-        "nicegui_quality_dashboard.ct",
-        "p5_3d_box.ct",
-        "factory_quality_dashboard.ct",
-        "optional_defaults_and_named_args.ct",
-        "object_telemetry_flow.ct",
-        "object_batch_from_list.ct",
-        "feature_showcase.ct",
-        "sqlite_quality_store.ct",
-        "plotly_quality_chart.ct",
-        "pil_badge_image.ct",
-        "desktop_window_tk.ct",
-        "pyautogui_desktop_snapshot.ct",
-        "cadquery_bracket_model.ct",
-        "office_excel_com_report.ct",
-        "flask_quality_status_app.ct",
-        "fasthtml_status_app.ct",
-        "audio_tone_and_midi.ct",
-        "punctuation_media_pipeline.ct",
-        "serial_microcontroller_probe.ct",
-        "qr_and_markdown_artifacts.ct",
+        "interop/stdlib_filesystem_walk.ct",
+        "interop/stdlib_fetch_and_parse.ct",
+        "interop/stdlib_csv_parse.ct",
+        "interop/scientific_quality_analysis.ct",
+        "interop/nicegui_quality_dashboard.ct",
+        "interop/p5_3d_box.ct",
+        "showcases/factory_quality_dashboard.ct",
+        "literals/optional_defaults_and_named_args.ct",
+        "literals/object_telemetry_flow.ct",
+        "literals/object_batch_from_list.ct",
+        "showcases/feature_showcase.ct",
+        "interop/sqlite_quality_store.ct",
+        "interop/plotly_quality_chart.ct",
+        "interop/pil_badge_image.ct",
+        "interop/desktop_window_tk.ct",
+        "interop/pyautogui_desktop_snapshot.ct",
+        "interop/cadquery_bracket_model.ct",
+        "interop/office_excel_com_report.ct",
+        "interop/flask_quality_status_app.ct",
+        "interop/fasthtml_status_app.ct",
+        "interop/audio_tone_and_midi.ct",
+        "composition/punctuation_media_pipeline.ct",
+        "interop/serial_microcontroller_probe.ct",
+        "interop/qr_and_markdown_artifacts.ct",
     ],
 )
 def test_richer_examples_compile_and_validate(example_name: str, capsys) -> None:

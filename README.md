@@ -33,7 +33,7 @@ Open a nested shell with Conda and `.venv` already active:
 Run a command through the activated environment in one step:
 
 ```powershell
-.\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "cleartext compile examples/hello.ct --stdout"
+.\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "cleartext compile examples/foundations/hello.ct --stdout"
 .\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "python -m pytest -q"
 .\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "python -c 'import sys; print(sys.version)'"
 ```
@@ -41,17 +41,17 @@ Run a command through the activated environment in one step:
 ## Compile a File
 
 ```powershell
-cleartext compile examples/hello.ct
-cleartext compile examples/hello.ct --stdout
-cleartext compile examples/hello.ct --json-errors
-cleartext compile examples/hello.ct --json
-cleartext compile examples/hello.ct --strict-warnings
-cleartext compile examples/hello.ct --emit-ir --stdout
-cleartext validate examples/hello.ct
-cleartext validate examples/hello.ct --json
-cleartext validate examples/hello.ct --json-errors
-cleartext validate examples/hello.ct --strict-warnings
-cleartext validate examples/hello.ct --check-deps
+cleartext compile examples/foundations/hello.ct
+cleartext compile examples/foundations/hello.ct --stdout
+cleartext compile examples/foundations/hello.ct --json-errors
+cleartext compile examples/foundations/hello.ct --json
+cleartext compile examples/foundations/hello.ct --strict-warnings
+cleartext compile examples/foundations/hello.ct --emit-ir --stdout
+cleartext validate examples/foundations/hello.ct
+cleartext validate examples/foundations/hello.ct --json
+cleartext validate examples/foundations/hello.ct --json-errors
+cleartext validate examples/foundations/hello.ct --strict-warnings
+cleartext validate examples/foundations/hello.ct --check-deps
 cleartext generate-stub --module math --name my_math --stdout --max-functions 10
 ```
 
@@ -105,8 +105,8 @@ cleartext vocabulary --group-by concept --markdown --output docs/vocabulary.md
 cleartext run-examples
 cleartext run-examples examples --strict-skips
 cleartext run-examples examples --json
-cleartext readability examples/hello.ct
-cleartext readability examples/hello.ct --json
+cleartext readability examples/foundations/hello.ct
+cleartext readability examples/foundations/hello.ct --json
 ```
 
 Library schemas can also define `python_expression` templates for semantic vocabulary
@@ -201,7 +201,11 @@ Supported expressions:
 - composition may also use semicolon chaining, such as `3; increment; and square`
 - composition may use pipe chaining, such as `3 |> increment |> and square`
 - composition may use arrow chaining, such as `3 -> increment -> and square`
-- `examples/composition_symbol_variants.ct` demonstrates these composition styles together
+- composition may use indented chain blocks for modular note-style flow:
+  - `Set result to 3:`
+  - `  increment.`
+  - `  and square.`
+- `examples/composition/composition_symbol_variants.ct` demonstrates these composition styles together
 - each composition step passes the previous value as a single argument
 
 ## Philosophy
