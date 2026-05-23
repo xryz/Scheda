@@ -224,6 +224,22 @@ def test_parses_comma_shorthand_composition_with_and_joiner() -> None:
     assert statement.expression.name == "square"
 
 
+def test_parses_comma_shorthand_single_step_with_and_joiner() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To square:\n"
+        "  expect value as number.\n"
+        "  return value times value.\n\n"
+        "Set result to 3, and square.\n"
+    )
+
+    statement = program.statements[1]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.FunctionCall)
+    assert statement.expression.name == "square"
+
+
 def test_parses_composition_with_final_and_joiner() -> None:
     program = parse_source(
         "using core.\n"

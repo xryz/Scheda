@@ -321,6 +321,20 @@ def test_compiles_comma_shorthand_composition_with_and_joiner() -> None:
     assert "result = square(increment(3))" in python
 
 
+def test_compiles_comma_shorthand_single_step_with_and_joiner() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To square:\n"
+        "  expect value as number.\n"
+        "  return value times value.\n\n"
+        "Set result to 3, and square.\n"
+        "Show result.\n"
+    )
+
+    assert "result = square(3)" in python
+
+
 def test_compiles_composition_with_final_and_joiner() -> None:
     python = compile_source(
         "using core.\n"
