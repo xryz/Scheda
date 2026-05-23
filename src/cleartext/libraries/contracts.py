@@ -9,6 +9,8 @@ class FunctionContract:
     symbol_name: str
     parameter_types: tuple[str, ...]
     return_type: str
+    python_expression: str = ""
+    aliases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

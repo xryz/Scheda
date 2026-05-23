@@ -461,9 +461,11 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                 "functions": [
                     {
                         "source_name": function.source_name,
+                        "aliases": list(function.aliases),
                         "symbol_name": function.symbol_name,
                         "parameter_types": list(function.parameter_types),
                         "return_type": function.return_type,
+                        "python_expression": function.python_expression,
                     }
                     for function in library.functions
                 ],
@@ -526,6 +528,10 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                             f"    - {function.source_name} -> {function.symbol_name} "
                             f"({params}) -> {function.return_type}"
                         )
+                        if function.aliases:
+                            print(f"      aliases: {', '.join(function.aliases)}")
+                        if function.python_expression:
+                            print(f"      python expression: {function.python_expression}")
                 if library.required_options:
                     print("  required options:")
                     for option in library.required_options:

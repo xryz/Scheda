@@ -64,6 +64,59 @@ def test_parse_library_contract_defaults_namespace_and_version() -> None:
     assert contract.version == "1.0.0"
 
 
+def test_parse_function_contract_accepts_python_expression_template() -> None:
+    contract = libraries._parse_library_contract(
+        {
+            "name": "demo",
+            "description": "Demo contract",
+            "functions": [
+                {
+                    "source_name": "double value",
+                    "symbol_name": "demo.double_value",
+                    "parameter_types": ["number"],
+                    "return_type": "number",
+                    "python_expression": "({arg0} * 2)",
+                    "aliases": ["double number", "twice value"],
+                }
+            ],
+        }
+    )
+
+    function = contract.functions[0]
+    assert function.python_expression == "({arg0} * 2)"
+    assert function.aliases == ("double number", "twice value")
+
+
+def test_validate_contract_collisions_rejects_duplicate_alias_in_library() -> None:
+    libraries._FUNCTION_SOURCE_OWNERS.clear()
+    libraries._FUNCTION_SYMBOL_OWNERS.clear()
+    libraries._LIBRARY_IDENTITY_OWNERS.clear()
+    contract = LibraryContract(
+        name="dup-alias",
+        description="desc",
+        functions=(
+            FunctionContract(
+                source_name="do thing one",
+                symbol_name="do_thing_one",
+                parameter_types=("number",),
+                return_type="number",
+                aliases=("shared alias",),
+            ),
+            FunctionContract(
+                source_name="do thing two",
+                symbol_name="do_thing_two",
+                parameter_types=("number",),
+                return_type="number",
+                aliases=("shared alias",),
+            ),
+        ),
+    )
+
+    message = libraries._validate_contract_collisions(contract)
+    assert message is not None
+    assert "Duplicate function alias" in message
+
+
 def test_parse_library_contract_rejects_invalid_version() -> None:
     with pytest.raises(ValueError, match="`version` must match"):
         libraries._parse_library_contract(

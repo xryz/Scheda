@@ -65,11 +65,19 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
 def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
     if not isinstance(data, dict):
         raise ValueError("Each function entry must be a table.")
+    aliases = tuple(_require_string_list(data, "aliases", required=False))
+    if any(not alias.strip() for alias in aliases):
+        raise ValueError("`aliases` must contain non-empty strings.")
+    source_name = _require_string(data, "source_name")
+    if source_name in aliases:
+        raise ValueError("`aliases` cannot contain the same phrase as `source_name`.")
     return FunctionContract(
-        source_name=_require_string(data, "source_name"),
+        source_name=source_name,
         symbol_name=_require_string(data, "symbol_name"),
         parameter_types=tuple(_require_string_list(data, "parameter_types", required=True)),
         return_type=_require_string(data, "return_type"),
+        python_expression=_require_string(data, "python_expression", required=False),
+        aliases=aliases,
     )
 
 
@@ -125,12 +133,19 @@ def _validate_contract_collisions(contract: LibraryContract) -> str | None:
                 f"Duplicate function source name `{function.source_name}` "
                 f"in library `{contract.name}`."
             )
+        for alias in function.aliases:
+            if alias in seen_sources:
+                return (
+                    f"Duplicate function alias `{alias}` in library "
+                    f"`{contract.name}`."
+                )
         if function.symbol_name in seen_symbols:
             return (
                 f"Duplicate function symbol name `{function.symbol_name}` "
                 f"in library `{contract.name}`."
             )
         seen_sources.add(function.source_name)
+        seen_sources.update(function.aliases)
         seen_symbols.add(function.symbol_name)
 
         existing_source_owner = _FUNCTION_SOURCE_OWNERS.get(function.source_name)
@@ -145,8 +160,17 @@ def _validate_contract_collisions(contract: LibraryContract) -> str | None:
                 f"Function symbol name `{function.symbol_name}` in `{contract.name}` "
                 f"conflicts with `{existing_symbol_owner}`."
             )
+        for alias in function.aliases:
+            existing_alias_owner = _FUNCTION_SOURCE_OWNERS.get(alias)
+            if existing_alias_owner is not None:
+                return (
+                    f"Function alias `{alias}` in `{contract.name}` conflicts with "
+                    f"`{existing_alias_owner}`."
+                )
 
         _FUNCTION_SOURCE_OWNERS[function.source_name] = contract.name
+        for alias in function.aliases:
+            _FUNCTION_SOURCE_OWNERS[alias] = contract.name
         _FUNCTION_SYMBOL_OWNERS[function.symbol_name] = contract.name
 
     return None

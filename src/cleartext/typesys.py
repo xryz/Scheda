@@ -93,12 +93,15 @@ class TypeChecker:
         signatures: dict[str, FunctionSignature] = {}
         for library in library_contracts.values():
             for function in library.functions:
-                signatures[function.source_name] = FunctionSignature(
+                signature = FunctionSignature(
                     name=function.source_name,
                     symbol_name=function.symbol_name,
                     parameter_types=list(function.parameter_types),
                     return_type=function.return_type,
                 )
+                signatures[function.source_name] = signature
+                for alias in function.aliases:
+                    signatures[alias] = signature
         return signatures
 
     def _check_statement(

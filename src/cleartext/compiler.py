@@ -282,6 +282,8 @@ class PythonBackend:
         if isinstance(expression, ir.IRReference):
             return expression.name
         if isinstance(expression, ir.IRCall):
+            if expression.python_expression:
+                return self._compile_python_expression_template(expression)
             args = ", ".join(self._compile_expression(arg) for arg in expression.arguments)
             return f"{expression.symbol_name}({args})"
         if isinstance(expression, ir.IRBinary):
@@ -289,6 +291,15 @@ class PythonBackend:
             right = self._compile_expression(expression.right)
             return f"({left} {expression.operator} {right})"
         raise AssertionError(f"Unhandled IR expression: {expression!r}")
+
+    def _compile_python_expression_template(self, expression: ir.IRCall) -> str:
+        rendered = expression.python_expression
+        for index, argument in enumerate(expression.arguments):
+            rendered = rendered.replace(
+                f"{{arg{index}}}",
+                self._compile_expression(argument),
+            )
+        return rendered
 
 
 def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:

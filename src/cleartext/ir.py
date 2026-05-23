@@ -14,6 +14,7 @@ class FunctionTarget:
     target_id: str
     parameter_types: tuple[str, ...]
     return_type: str
+    python_expression: str = ""
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,7 @@ class IRCall(IRNode):
     expected_parameter_types: tuple[str, ...]
     declared_return_type: str
     resolved_type: str
+    python_expression: str
     arguments: list[IRExpression]
 
 
@@ -176,12 +178,16 @@ class IRLowerer:
                 continue
             for function in library.functions:
                 library_id = f"{library.namespace}@{library.version}"
-                targets[function.source_name] = FunctionTarget(
+                target = FunctionTarget(
                     symbol_name=function.symbol_name,
                     target_id=f"{library_id}:{function.symbol_name}",
                     parameter_types=tuple(function.parameter_types),
                     return_type=function.return_type,
+                    python_expression=function.python_expression,
                 )
+                targets[function.source_name] = target
+                for alias in function.aliases:
+                    targets[alias] = target
         for statement in program.statements:
             if isinstance(statement, ast.FunctionDef):
                 targets[statement.name] = FunctionTarget(
@@ -311,6 +317,7 @@ class IRLowerer:
                     target_id=f"local:{expression.python_name}",
                     parameter_types=(),
                     return_type="unknown",
+                    python_expression="",
                 ),
             )
             return IRCall(
@@ -320,6 +327,7 @@ class IRLowerer:
                 expected_parameter_types=target.parameter_types,
                 declared_return_type=target.return_type,
                 resolved_type=self._resolved_type(expression, target.return_type),
+                python_expression=target.python_expression,
                 arguments=[self._lower_expression(arg) for arg in expression.arguments],
                 span=expression.span,
                 node_id=self._new_node_id("call", expression.span),
@@ -433,6 +441,8 @@ def _serialize_expression(expression: IRExpression) -> dict:
         payload["expected_parameter_types"] = list(expression.expected_parameter_types)
         payload["declared_return_type"] = expression.declared_return_type
         payload["resolved_type"] = expression.resolved_type
+        if expression.python_expression:
+            payload["python_expression"] = expression.python_expression
         payload["arguments"] = [
             _serialize_expression(argument) for argument in expression.arguments
         ]
