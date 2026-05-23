@@ -11,7 +11,7 @@ To double:
   return value times 2.
 
 Set base_frequency to 219.
-Set tuned_frequency to base_frequency |> raise by two |> and double.
+Set tuned_frequency to base_frequency -> raise by two -> and double.
 Show tuned_frequency.
 
 Set tone to create sine wave using tuned_frequency, 0.20.

@@ -219,29 +219,35 @@ class Parser:
 
     def _parse_expression(self, text: str, span: SourceSpan) -> nodes.Expression:
         text = text.strip()
-        pipe_parts = _split_pipe_composition_chain(text)
-        if len(pipe_parts) > 1:
-            if not _is_valid_composition_shorthand(text, pipe_parts):
+        arrow_parts = _split_arrow_composition_chain(text)
+        if len(arrow_parts) > 1:
+            if not _is_valid_composition_shorthand(text, arrow_parts):
                 raise syntax_error("Expected a function name in composition chain.", span)
-            chain_parts = pipe_parts
+            chain_parts = arrow_parts
         else:
-            chain_parts = _split_composition_chain(text)
-            if len(chain_parts) == 1:
-                colon_parts = _split_colon_composition_chain(text)
-                if len(colon_parts) > 1:
-                    if not _is_valid_composition_shorthand(text, colon_parts):
-                        raise syntax_error("Expected a function name in composition chain.", span)
-                    chain_parts = colon_parts
-                else:
-                    semicolon_parts = _split_semicolon_composition_chain(text)
-                    if len(semicolon_parts) > 1:
-                        if not _is_valid_composition_shorthand(text, semicolon_parts):
+            pipe_parts = _split_pipe_composition_chain(text)
+            if len(pipe_parts) > 1:
+                if not _is_valid_composition_shorthand(text, pipe_parts):
+                    raise syntax_error("Expected a function name in composition chain.", span)
+                chain_parts = pipe_parts
+            else:
+                chain_parts = _split_composition_chain(text)
+                if len(chain_parts) == 1:
+                    colon_parts = _split_colon_composition_chain(text)
+                    if len(colon_parts) > 1:
+                        if not _is_valid_composition_shorthand(text, colon_parts):
                             raise syntax_error("Expected a function name in composition chain.", span)
-                        chain_parts = semicolon_parts
+                        chain_parts = colon_parts
                     else:
-                        shorthand_parts = _split_composition_chain_without_then(text)
-                        if _is_valid_composition_shorthand(text, shorthand_parts):
-                            chain_parts = shorthand_parts
+                        semicolon_parts = _split_semicolon_composition_chain(text)
+                        if len(semicolon_parts) > 1:
+                            if not _is_valid_composition_shorthand(text, semicolon_parts):
+                                raise syntax_error("Expected a function name in composition chain.", span)
+                            chain_parts = semicolon_parts
+                        else:
+                            shorthand_parts = _split_composition_chain_without_then(text)
+                            if _is_valid_composition_shorthand(text, shorthand_parts):
+                                chain_parts = shorthand_parts
         if len(chain_parts) > 1:
             offsets = _part_offsets(text, chain_parts)
             current = self._parse_expression(
@@ -619,6 +625,46 @@ def _split_composition_chain_without_then(text: str) -> list[str]:
         if depth == 0 and char == ",":
             pieces.append(text[start:index].strip())
             index += 1
+            start = index
+            continue
+        index += 1
+    pieces.append(text[start:].strip())
+    return pieces
+
+
+def _split_arrow_composition_chain(text: str) -> list[str]:
+    pieces: list[str] = []
+    start = 0
+    in_string = False
+    escaped = False
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            index += 1
+            continue
+        if char in "[{":
+            depth += 1
+            index += 1
+            continue
+        if char in "]}":
+            depth = max(depth - 1, 0)
+            index += 1
+            continue
+        if depth == 0 and text.startswith("->", index):
+            pieces.append(text[start:index].strip())
+            index += 2
             start = index
             continue
         index += 1

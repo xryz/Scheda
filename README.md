@@ -200,6 +200,7 @@ Supported expressions:
 - composition may also use a colon lead-in, such as `3: increment, and square`
 - composition may also use semicolon chaining, such as `3; increment; and square`
 - composition may use pipe chaining, such as `3 |> increment |> and square`
+- composition may use arrow chaining, such as `3 -> increment -> and square`
 - each composition step passes the previous value as a single argument
 
 ## Philosophy
