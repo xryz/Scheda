@@ -130,35 +130,22 @@ def _compile_command(
         source = path.read_text(encoding="utf-8")
         summary = validate_source_with_summary(source) if as_json or strict_warnings else None
         if strict_warnings and summary is not None and summary.warnings:
-            strict_warning_error = {
-                "code": "CTW0001",
-                "title": "Warnings treated as errors",
-                "message": "Compilation produced warnings while --strict-warnings was enabled.",
-            }
             if as_json:
-                payload = {
-                    "schema_version": JSON_SCHEMA_VERSION,
-                    "command": "compile",
-                    "compat": COMPAT_COMPILE,
-                    "ok": False,
-                    "path": str(path),
-                    "warnings": _warnings_payload(summary),
-                    "summary": _validation_summary_payload(summary),
-                    "error": strict_warning_error,
-                }
+                payload = _strict_warning_failure_payload(
+                    command="compile",
+                    compat=COMPAT_COMPILE,
+                    path=path,
+                    summary=summary,
+                )
                 print(json.dumps(payload, indent=2, sort_keys=True))
                 return 2
             if json_errors:
-                payload = {
-                    "schema_version": JSON_SCHEMA_VERSION,
-                    "command": "compile",
-                    "compat": COMPAT_COMPILE,
-                    "ok": False,
-                    "path": str(path),
-                    "warnings": _warnings_payload(summary),
-                    "summary": _validation_summary_payload(summary),
-                    "error": strict_warning_error,
-                }
+                payload = _strict_warning_failure_payload(
+                    command="compile",
+                    compat=COMPAT_COMPILE,
+                    path=path,
+                    summary=summary,
+                )
                 print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
                 return 2
             warning_count = _print_warnings(summary)
@@ -172,27 +159,21 @@ def _compile_command(
             python = compile_file(path)
     except ClearTextError as error:
         if as_json:
-            payload = {
-                "schema_version": JSON_SCHEMA_VERSION,
-                "command": "compile",
-                "compat": COMPAT_COMPILE,
-                "ok": False,
-                "path": str(path),
-                "warnings": [],
-                "error": _error_payload(error, source),
-            }
+            payload = _json_failure_payload(
+                command="compile",
+                compat=COMPAT_COMPILE,
+                path=path,
+                error_payload=_error_payload(error, source),
+            )
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 1
         if json_errors:
-            payload = {
-                "schema_version": JSON_SCHEMA_VERSION,
-                "command": "compile",
-                "compat": COMPAT_COMPILE,
-                "ok": False,
-                "path": str(path),
-                "warnings": [],
-                "error": _error_payload(error, source),
-            }
+            payload = _json_failure_payload(
+                command="compile",
+                compat=COMPAT_COMPILE,
+                path=path,
+                error_payload=_error_payload(error, source),
+            )
             print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
             return 1
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
@@ -296,35 +277,22 @@ def _validate_command(
             validate_file(path)
             summary = None
         if strict_warnings and summary is not None and summary.warnings:
-            strict_warning_error = {
-                "code": "CTW0001",
-                "title": "Warnings treated as errors",
-                "message": "Validation produced warnings while --strict-warnings was enabled.",
-            }
             if as_json:
-                payload = {
-                    "schema_version": JSON_SCHEMA_VERSION,
-                    "command": "validate",
-                    "compat": COMPAT_VALIDATE,
-                    "ok": False,
-                    "path": str(path),
-                    "warnings": _warnings_payload(summary),
-                    "summary": _validation_summary_payload(summary),
-                    "error": strict_warning_error,
-                }
+                payload = _strict_warning_failure_payload(
+                    command="validate",
+                    compat=COMPAT_VALIDATE,
+                    path=path,
+                    summary=summary,
+                )
                 print(json.dumps(payload, indent=2, sort_keys=True))
                 return 2
             if json_errors:
-                payload = {
-                    "schema_version": JSON_SCHEMA_VERSION,
-                    "command": "validate",
-                    "compat": COMPAT_VALIDATE,
-                    "ok": False,
-                    "path": str(path),
-                    "warnings": _warnings_payload(summary),
-                    "summary": _validation_summary_payload(summary),
-                    "error": strict_warning_error,
-                }
+                payload = _strict_warning_failure_payload(
+                    command="validate",
+                    compat=COMPAT_VALIDATE,
+                    path=path,
+                    summary=summary,
+                )
                 print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
                 return 2
             warning_count = _print_warnings(summary)
@@ -333,27 +301,21 @@ def _validate_command(
             return 2
     except ClearTextError as error:
         if as_json:
-            payload = {
-                "schema_version": JSON_SCHEMA_VERSION,
-                "command": "validate",
-                "compat": COMPAT_VALIDATE,
-                "ok": False,
-                "path": str(path),
-                "warnings": [],
-                "error": _error_payload(error, source),
-            }
+            payload = _json_failure_payload(
+                command="validate",
+                compat=COMPAT_VALIDATE,
+                path=path,
+                error_payload=_error_payload(error, source),
+            )
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 1
         if json_errors:
-            payload = {
-                "schema_version": JSON_SCHEMA_VERSION,
-                "command": "validate",
-                "compat": COMPAT_VALIDATE,
-                "ok": False,
-                "path": str(path),
-                "warnings": [],
-                "error": _error_payload(error, source),
-            }
+            payload = _json_failure_payload(
+                command="validate",
+                compat=COMPAT_VALIDATE,
+                path=path,
+                error_payload=_error_payload(error, source),
+            )
             print(json.dumps(payload, indent=2, sort_keys=True), file=sys.stderr)
             return 1
         print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
@@ -384,6 +346,51 @@ def _print_warnings(summary) -> int:
             file=sys.stderr,
         )
     return len(warnings)
+
+
+def _strict_warning_failure_payload(
+    command: str,
+    compat: str,
+    path: Path,
+    summary,
+) -> dict:
+    return {
+        "schema_version": JSON_SCHEMA_VERSION,
+        "command": command,
+        "compat": compat,
+        "ok": False,
+        "path": str(path),
+        "warnings": _warnings_payload(summary),
+        "summary": _validation_summary_payload(summary),
+        "error": _strict_warning_error_payload(command),
+    }
+
+
+def _strict_warning_error_payload(command: str) -> dict:
+    return {
+        "code": "CTW0001",
+        "title": "Warnings treated as errors",
+        "message": (
+            f"{command.capitalize()} produced warnings while --strict-warnings was enabled."
+        ),
+    }
+
+
+def _json_failure_payload(
+    command: str,
+    compat: str,
+    path: Path,
+    error_payload: dict,
+) -> dict:
+    return {
+        "schema_version": JSON_SCHEMA_VERSION,
+        "command": command,
+        "compat": compat,
+        "ok": False,
+        "path": str(path),
+        "warnings": [],
+        "error": error_payload,
+    }
 
 
 def _libraries_command(verbose: bool, as_json: bool) -> int:
