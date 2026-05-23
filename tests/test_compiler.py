@@ -803,6 +803,24 @@ def test_cli_compile_strict_warnings_plain_fails_and_skips_output(
     assert not (tmp_path / "warn.py").exists()
 
 
+def test_cli_compile_plain_warning_still_writes_output_and_exits_zero(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["compile", str(source_path)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "Wrote " in captured.out
+    assert captured.err == ""
+    assert (tmp_path / "warn.py").exists()
+
+
 def test_cli_compile_json_strict_warnings_fails(tmp_path: Path, capsys) -> None:
     source_path = tmp_path / "warn.ct"
     source_path.write_text(
@@ -1129,6 +1147,23 @@ def test_cli_validate_strict_warnings_plain_fails(tmp_path: Path, capsys) -> Non
     assert "CTW1002" in stderr_output
     assert "Total warnings: 1" in stderr_output
     assert "Warnings treated as errors" in stderr_output
+
+
+def test_cli_validate_plain_warning_still_exits_zero_and_prints_validated(
+    tmp_path: Path, capsys
+) -> None:
+    source_path = tmp_path / "warn.ct"
+    source_path.write_text(
+        'using core.\nusing io.\n\nSet name to "Kris".\nShow "done".\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "Validated " in captured.out
+    assert captured.err == ""
 
 
 def test_cli_compile_strict_warnings_plain_lists_deterministic_multi_warning_order(

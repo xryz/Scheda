@@ -62,6 +62,7 @@ With `--json`, compile emits machine-readable success/error payloads on stdout, 
 Compile and validate JSON error payloads include `source_excerpt` with `line_text` and `caret`.
 JSON `warnings` can include soft diagnostics such as `CTW1001` (unused non-core `using` library), `CTW1002` (unused top-level variable), `CTW1003` (unused function), and `CTW1004` (unused function parameter).
 `--strict-warnings` returns exit code `2` when warnings are present.
+Without `--strict-warnings`, warnings are advisory and do not fail compile/validate.
 When combined with `--json`, strict warning failures include the same validation `summary` shape as success payloads.
 When combined with `--json-errors`, strict warning failures are emitted as JSON on stderr.
 Plain `--strict-warnings` mode prints warning details and a total warning count on stderr.
