@@ -227,14 +227,15 @@ class Parser:
                 _offset_span(span, offsets[0]),
             )
             for part, offset in zip(chain_parts[1:], offsets[1:]):
-                if not _FUNCTION_NAME_RE.fullmatch(part):
+                normalized_part = _strip_leading_composition_joiner(part)
+                if not _FUNCTION_NAME_RE.fullmatch(normalized_part):
                     raise syntax_error(
                         "Expected a function name after `then`.",
                         _offset_span(span, offset),
                     )
                 current = nodes.FunctionCall(
-                    name=part,
-                    python_name=_python_name(part),
+                    name=normalized_part,
+                    python_name=_python_name(normalized_part),
                     arguments=[current],
                     argument_names=[None],
                     span=_offset_span(span, offset),
@@ -504,12 +505,19 @@ def _strip_leading_argument_joiner(text: str) -> str:
     return text
 
 
+def _strip_leading_composition_joiner(text: str) -> str:
+    if text.startswith("and "):
+        return text[4:].strip()
+    return text
+
+
 def _split_composition_chain(text: str) -> list[str]:
     pieces: list[str] = []
     start = 0
     in_string = False
     escaped = False
     depth = 0
+    saw_explicit_then = False
     index = 0
     while index < len(text):
         char = text[index]
@@ -538,10 +546,17 @@ def _split_composition_chain(text: str) -> list[str]:
             pieces.append(text[start:index].strip())
             index += 7
             start = index
+            saw_explicit_then = True
             continue
         if depth == 0 and text.startswith(" then ", index):
             pieces.append(text[start:index].strip())
             index += 6
+            start = index
+            saw_explicit_then = True
+            continue
+        if depth == 0 and saw_explicit_then and char == ",":
+            pieces.append(text[start:index].strip())
+            index += 1
             start = index
             continue
         index += 1

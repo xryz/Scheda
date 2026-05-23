@@ -15,6 +15,6 @@ To square:
   return value times value.
 
 Set total to add numbers using right as 2, left as 1.
-Set result to 3, then increment, then square.
+Set result to 3, then increment, square.
 Show total.
 Show result.

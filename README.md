@@ -196,8 +196,8 @@ Supported expressions:
 - function calls may use comma separators such as `calculate sales tax using 24.99, 0.06`
 - named arguments may use commas such as `add numbers using right as 2, left as 1`
 - explicit function composition such as `3 then increment then square`
-- composition may use commas for a more sentence-like cadence, such as `3, then increment, then square`
-  - `then` remains the explicit composition marker
+- composition may use commas for a more sentence-like cadence, such as `3, then increment, square`
+  - the first composition transition remains explicit with `then`
   - each `then <function name>` step passes the previous value as a single argument
 
 ## Philosophy
