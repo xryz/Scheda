@@ -289,6 +289,7 @@ def test_cli_libraries_verbose_shows_functions_and_options(capsys) -> None:
     assert exit_code == 0
     assert "functions:" in output
     assert "range numbers -> range_numbers" in output
+    assert "normalize recipient -> str" in output
     assert "required options:" in output
     assert "duplicate recipient handling" in output
 
@@ -328,6 +329,16 @@ def test_cli_libraries_json_output(capsys) -> None:
     core = next(library for library in payload["libraries"] if library["name"] == "core")
     assert core["namespace"] == "cleartext.core"
     assert core["version"] == "1.0.0"
+    email_library = next(
+        library for library in payload["libraries"] if library["name"] == "email"
+    )
+    assert any(
+        function["source_name"] == "normalize recipient"
+        and function["symbol_name"] == "str"
+        and function["parameter_types"] == ["string"]
+        and function["return_type"] == "string"
+        for function in email_library["functions"]
+    )
     assert payload["schema_load_errors"] == []
 
 
