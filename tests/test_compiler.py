@@ -564,6 +564,42 @@ def test_cli_search_functions_json_error_output(monkeypatch, capsys) -> None:
     assert payload["schema_load_errors"][0]["library_name"] == "broken"
 
 
+def test_cli_search_functions_library_filter_plain_output(capsys) -> None:
+    exit_code = main(["search-functions", "json field", "--library", "stdlib"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert 'Search results for "json field" in libraries: stdlib' in output
+    assert "parse json field (cleartext.stdlib@0.2.0) -> stdlib.parse_json_field" in output
+
+
+def test_cli_search_functions_library_filter_json_output(capsys) -> None:
+    exit_code = main(
+        [
+            "search-functions",
+            "json field",
+            "--library",
+            "cleartext.stdlib@0.2.0",
+            "--json",
+        ]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["library_filters"] == ["cleartext.stdlib@0.2.0"]
+    assert payload["results"]
+    assert all(item["library_name"] == "stdlib" for item in payload["results"])
+
+
+def test_cli_search_functions_library_filter_no_results(capsys) -> None:
+    exit_code = main(["search-functions", "json field", "--library", "math"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Search results for \"json field\" in libraries: math" in output
+    assert "- none" in output
+
+
 def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     valid = tmp_path / "valid.ct"
     valid.write_text(

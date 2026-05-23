@@ -93,6 +93,8 @@ Search the semantic vocabulary registry:
 ```powershell
 cleartext search-functions "json field"
 cleartext search-functions "csv average" --json
+cleartext search-functions "json field" --library stdlib
+cleartext search-functions "normal distribution" --library cleartext.scientific@0.2.0 --json
 ```
 
 Library schemas can also define `python_expression` templates for semantic vocabulary

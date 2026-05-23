@@ -111,6 +111,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=20,
         help="Maximum number of results to return.",
     )
+    search_parser.add_argument(
+        "--library",
+        action="append",
+        default=[],
+        help=(
+            "Filter search to one or more libraries by name, namespace, or "
+            "namespace@version (repeatable)."
+        ),
+    )
 
     stub_parser = subcommands.add_parser(
         "generate-stub",
@@ -175,7 +184,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "libraries":
         return _libraries_command(verbose=args.verbose, as_json=args.json)
     if args.command == "search-functions":
-        return _search_functions_command(query=args.query, as_json=args.json, limit=args.limit)
+        return _search_functions_command(
+            query=args.query,
+            as_json=args.json,
+            limit=args.limit,
+            library_filters=args.library,
+        )
     if args.command == "generate-stub":
         return _generate_stub_command(
             module=args.module,
@@ -581,14 +595,22 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
     return 0
 
 
-def _search_functions_command(query: str, as_json: bool, limit: int) -> int:
+def _search_functions_command(
+    query: str,
+    as_json: bool,
+    limit: int,
+    library_filters: list[str] | None = None,
+) -> int:
     normalized_query = query.strip().lower()
     libraries = list_libraries()
     load_errors = list_library_load_errors()
+    filters = [item.strip().lower() for item in (library_filters or []) if item.strip()]
     ranked_results: list[dict] = []
 
     for library in libraries:
         library_id = f"{library.namespace}@{library.version}"
+        if filters and not _library_matches_filters(library, library_id, filters):
+            continue
         for function in library.functions:
             score, matched_fields = _function_match_score(function, normalized_query)
             if score <= 0:
@@ -626,6 +648,7 @@ def _search_functions_command(query: str, as_json: bool, limit: int) -> int:
     if as_json:
         payload_root = {
             "query": query,
+            "library_filters": list(library_filters or []),
             "results": limited,
             "schema_load_errors": [
                 {
@@ -652,7 +675,13 @@ def _search_functions_command(query: str, as_json: bool, limit: int) -> int:
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 1 if load_errors else 0
 
-    print(f'Search results for "{query}":')
+    if filters:
+        print(
+            f'Search results for "{query}" in libraries: '
+            f'{", ".join(library_filters or [])}'
+        )
+    else:
+        print(f'Search results for "{query}":')
     if limited:
         for item in limited:
             print(
@@ -738,6 +767,15 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
         matched_fields.append("example")
 
     return score, matched_fields
+
+
+def _library_matches_filters(library, library_id: str, filters: list[str]) -> bool:
+    candidates = {
+        library.name.lower(),
+        library.namespace.lower(),
+        library_id.lower(),
+    }
+    return any(filter_value in candidates for filter_value in filters)
 
 
 def _generate_stub_command(
