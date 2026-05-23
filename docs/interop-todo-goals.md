@@ -99,7 +99,8 @@ Needed features:
 ## Semantic vocabulary goals
 
 - Done: first-class `aliases` on schema functions so multiple readable phrases can resolve to one implementation symbol.
+- Done: `cleartext search-functions "<query>"` command that searches function `source_name`, `aliases`, and `symbol_name`.
 - Add a `category`, `keywords`, or `concepts` field to each function contract for dynamic lookup and editor/tooling search.
 - Add generated documentation that groups functions by human intent instead of implementation module.
 - Add optional examples to schema entries so tooling can show runnable snippets for each vocabulary phrase.
-- Add a registry query command, for example `cleartext search-functions "csv average"`, that searches names, aliases, concepts, and examples.
+- Expand search to include concepts and examples once those schema fields exist.

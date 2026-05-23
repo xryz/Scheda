@@ -22,6 +22,7 @@ JSON_SCHEMA_VERSION = "1"
 COMPAT_COMPILE = "compile_json_v1"
 COMPAT_VALIDATE = "validate_json_v1"
 COMPAT_LIBRARIES = "libraries_json_v1"
+COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -94,6 +95,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output libraries and load errors as JSON.",
     )
 
+    search_parser = subcommands.add_parser(
+        "search-functions",
+        help="Search function vocabulary across loaded library schemas.",
+    )
+    search_parser.add_argument("query", help="Search query for source names, aliases, or symbols.")
+    search_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output search results as JSON.",
+    )
+    search_parser.add_argument(
+        "--limit",
+        type=int,
+        default=20,
+        help="Maximum number of results to return.",
+    )
+
     stub_parser = subcommands.add_parser(
         "generate-stub",
         help="Generate a library schema stub from a Python module.",
@@ -156,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "libraries":
         return _libraries_command(verbose=args.verbose, as_json=args.json)
+    if args.command == "search-functions":
+        return _search_functions_command(query=args.query, as_json=args.json, limit=args.limit)
     if args.command == "generate-stub":
         return _generate_stub_command(
             module=args.module,
@@ -548,6 +568,137 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
 
     print("\nSchema load errors: none")
     return 0
+
+
+def _search_functions_command(query: str, as_json: bool, limit: int) -> int:
+    normalized_query = query.strip().lower()
+    libraries = list_libraries()
+    load_errors = list_library_load_errors()
+    ranked_results: list[dict] = []
+
+    for library in libraries:
+        library_id = f"{library.namespace}@{library.version}"
+        for function in library.functions:
+            score, matched_fields = _function_match_score(function, normalized_query)
+            if score <= 0:
+                continue
+            ranked_results.append(
+                {
+                    "score": score,
+                    "matched_fields": matched_fields,
+                    "library_name": library.name,
+                    "namespace": library.namespace,
+                    "version": library.version,
+                    "library_id": library_id,
+                    "source_name": function.source_name,
+                    "aliases": list(function.aliases),
+                    "symbol_name": function.symbol_name,
+                    "parameter_types": list(function.parameter_types),
+                    "return_type": function.return_type,
+                    "python_expression": function.python_expression,
+                }
+            )
+
+    ranked_results.sort(
+        key=lambda item: (
+            -item["score"],
+            item["source_name"],
+            item["symbol_name"],
+            item["library_id"],
+        )
+    )
+    limited = ranked_results[: max(limit, 0)]
+
+    if as_json:
+        payload_root = {
+            "query": query,
+            "results": limited,
+            "schema_load_errors": [
+                {
+                    "library_name": error.library_name,
+                    "schema_path": str(error.schema_path),
+                    "message": error.message,
+                }
+                for error in load_errors
+            ],
+        }
+        payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "search-functions",
+            "compat": COMPAT_SEARCH_FUNCTIONS,
+            "ok": True,
+            "warnings": [],
+            "summary": {
+                "result_count": len(limited),
+                "schema_error_count": len(load_errors),
+                "registry_fingerprint": _fingerprint_jsonable(payload_root),
+            },
+            **payload_root,
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 1 if load_errors else 0
+
+    print(f'Search results for "{query}":')
+    if limited:
+        for item in limited:
+            print(
+                f"- {item['source_name']} ({item['library_id']}) -> {item['symbol_name']}"
+            )
+            if item["aliases"]:
+                print(f"  aliases: {', '.join(item['aliases'])}")
+            print(f"  match: {', '.join(item['matched_fields'])}")
+    else:
+        print("- none")
+
+    if load_errors:
+        print("\nSchema load errors:")
+        for error in load_errors:
+            print(f"- {error.library_name} ({error.schema_path.name}): {error.message}")
+        return 1
+
+    return 0
+
+
+def _function_match_score(function, query: str) -> tuple[int, list[str]]:
+    if not query:
+        return 0, []
+    score = 0
+    matched_fields: list[str] = []
+    source = function.source_name.lower()
+    symbol = function.symbol_name.lower()
+    aliases = [alias.lower() for alias in function.aliases]
+
+    if source == query:
+        score += 100
+        matched_fields.append("source_name_exact")
+    elif query in source:
+        score += 60
+        matched_fields.append("source_name")
+
+    if symbol == query:
+        score += 90
+        matched_fields.append("symbol_exact")
+    elif query in symbol:
+        score += 35
+        matched_fields.append("symbol_name")
+
+    alias_exact = any(alias == query for alias in aliases)
+    alias_contains = any(query in alias for alias in aliases)
+    if alias_exact:
+        score += 95
+        matched_fields.append("alias_exact")
+    elif alias_contains:
+        score += 70
+        matched_fields.append("alias")
+
+    query_tokens = [token for token in query.split() if token]
+    if query_tokens:
+        haystacks = [source, symbol, *aliases]
+        if all(any(token in haystack for haystack in haystacks) for token in query_tokens):
+            score += 10
+            matched_fields.append("token_coverage")
+
+    return score, matched_fields
 
 
 def _generate_stub_command(

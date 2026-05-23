@@ -492,6 +492,54 @@ def test_cli_libraries_json_error_output(monkeypatch, capsys) -> None:
     assert payload["schema_load_errors"][0]["library_name"] == "broken"
 
 
+def test_cli_search_functions_plain_output(capsys) -> None:
+    exit_code = main(["search-functions", "json field"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert 'Search results for "json field":' in output
+    assert "parse json field (cleartext.stdlib@0.2.0) -> stdlib.parse_json_field" in output
+    assert "aliases: json field, read json field" in output
+
+
+def test_cli_search_functions_json_output(capsys) -> None:
+    exit_code = main(["search-functions", "json field", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "search-functions"
+    assert payload["compat"] == "search_functions_json_v1"
+    assert payload["ok"] is True
+    assert payload["summary"]["result_count"] >= 1
+    assert len(payload["summary"]["registry_fingerprint"]) == 64
+    first = payload["results"][0]
+    assert first["source_name"] == "parse json field"
+    assert first["aliases"] == ["json field", "read json field"]
+    assert first["symbol_name"] == "stdlib.parse_json_field"
+    assert "matched_fields" in first
+    assert payload["schema_load_errors"] == []
+
+
+def test_cli_search_functions_json_error_output(monkeypatch, capsys) -> None:
+    class _FakeError:
+        library_name = "broken"
+        schema_path = Path("broken.toml")
+        message = "invalid contract"
+
+    monkeypatch.setattr("cleartext.cli.list_library_load_errors", lambda: [_FakeError()])
+
+    exit_code = main(["search-functions", "json field", "--json"])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 1
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "search-functions"
+    assert payload["compat"] == "search_functions_json_v1"
+    assert payload["summary"]["schema_error_count"] == 1
+    assert payload["schema_load_errors"][0]["library_name"] == "broken"
+
+
 def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     valid = tmp_path / "valid.ct"
     valid.write_text(

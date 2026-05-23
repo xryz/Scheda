@@ -88,6 +88,13 @@ cleartext generate-stub --module math --name my_math --stdout --max-functions 10
 cleartext generate-stub --module math --name my_math --output src/cleartext/libraries/schemas/my_math.toml
 ```
 
+Search the semantic vocabulary registry:
+
+```powershell
+cleartext search-functions "json field"
+cleartext search-functions "csv average" --json
+```
+
 Library schemas can also define `python_expression` templates for semantic vocabulary
 that needs object construction, method calls, generators, or keyword arguments without
 shipping a separate helper module:
