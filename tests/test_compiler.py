@@ -647,6 +647,28 @@ def test_cli_search_functions_field_filter_excludes_other_matches(capsys) -> Non
     assert payload["results"] == []
 
 
+def test_cli_search_functions_strict_plain_no_results(capsys) -> None:
+    exit_code = main(["search-functions", "not-a-real-function", "--strict"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert 'Search results for "not-a-real-function":' in captured.out
+    assert "- none" in captured.out
+    assert "No search results (strict mode)." in captured.err
+
+
+def test_cli_search_functions_strict_json_no_results(capsys) -> None:
+    exit_code = main(["search-functions", "not-a-real-function", "--strict", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 2
+    assert payload["command"] == "search-functions"
+    assert payload["ok"] is False
+    assert payload["strict"] is True
+    assert payload["results"] == []
+    assert payload["error"]["code"] == "CTS0001"
+
+
 def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:
     valid = tmp_path / "valid.ct"
     valid.write_text(

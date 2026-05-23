@@ -131,6 +131,11 @@ def build_parser() -> argparse.ArgumentParser:
             "(repeatable: source, alias, symbol, category, concept, keyword, example)."
         ),
     )
+    search_parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Return exit code 2 when no matches are found.",
+    )
 
     stub_parser = subcommands.add_parser(
         "generate-stub",
@@ -201,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             limit=args.limit,
             library_filters=args.library,
             search_fields=args.search_fields,
+            strict=args.strict,
         )
     if args.command == "generate-stub":
         return _generate_stub_command(
@@ -616,6 +622,7 @@ def _search_functions_command(
     limit: int,
     library_filters: list[str] | None = None,
     search_fields: list[str] | None = None,
+    strict: bool = False,
 ) -> int:
     normalized_query = query.strip().lower()
     libraries = list_libraries()
@@ -668,10 +675,22 @@ def _search_functions_command(
     limited = ranked_results[: max(limit, 0)]
 
     if as_json:
+        strict_error = None
+        ok = True
+        exit_code = 1 if load_errors else 0
+        if strict and not limited:
+            ok = False
+            exit_code = 2
+            strict_error = {
+                "code": "CTS0001",
+                "title": "No search results",
+                "message": "No functions matched the query while --strict was enabled.",
+            }
         payload_root = {
             "query": query,
             "library_filters": list(library_filters or []),
             "search_fields": list(search_fields or []),
+            "strict": strict,
             "results": limited,
             "schema_load_errors": [
                 {
@@ -686,7 +705,7 @@ def _search_functions_command(
             "schema_version": JSON_SCHEMA_VERSION,
             "command": "search-functions",
             "compat": COMPAT_SEARCH_FUNCTIONS,
-            "ok": True,
+            "ok": ok,
             "warnings": [],
             "summary": {
                 "result_count": len(limited),
@@ -695,8 +714,10 @@ def _search_functions_command(
             },
             **payload_root,
         }
+        if strict_error is not None:
+            payload["error"] = strict_error
         print(json.dumps(payload, indent=2, sort_keys=True))
-        return 1 if load_errors else 0
+        return exit_code
 
     line = f'Search results for "{query}"'
     if filters:
@@ -720,6 +741,10 @@ def _search_functions_command(
         for error in load_errors:
             print(f"- {error.library_name} ({error.schema_path.name}): {error.message}")
         return 1
+
+    if strict and not limited:
+        print("No search results (strict mode).", file=sys.stderr)
+        return 2
 
     return 0
 
