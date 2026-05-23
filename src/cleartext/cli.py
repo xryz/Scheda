@@ -177,6 +177,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Output grouped vocabulary as JSON.",
     )
+    vocabulary_parser.add_argument(
+        "--markdown",
+        action="store_true",
+        help="Render grouped vocabulary as Markdown documentation.",
+    )
+    vocabulary_parser.add_argument(
+        "--output",
+        type=Path,
+        help="Write Markdown output to a file path instead of stdout.",
+    )
 
     run_examples_parser = subcommands.add_parser(
         "run-examples",
@@ -287,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
             group_by=args.group_by,
             library_filters=args.library,
             as_json=args.json,
+            as_markdown=args.markdown,
+            output=args.output,
         )
     if args.command == "run-examples":
         return _run_examples_command(
@@ -1015,7 +1027,16 @@ def _vocabulary_command(
     group_by: str,
     library_filters: list[str] | None = None,
     as_json: bool = False,
+    as_markdown: bool = False,
+    output: Path | None = None,
 ) -> int:
+    if as_json and as_markdown:
+        print("`vocabulary` cannot use --json and --markdown together.", file=sys.stderr)
+        return 1
+    if output is not None and not as_markdown:
+        print("`vocabulary --output` requires --markdown.", file=sys.stderr)
+        return 1
+
     libraries = list_libraries()
     load_errors = list_library_load_errors()
     filters = [item.strip().lower() for item in (library_filters or []) if item.strip()]
@@ -1100,6 +1121,25 @@ def _vocabulary_command(
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 1 if load_errors else 0
 
+    if as_markdown:
+        markdown = _render_vocabulary_markdown(
+            group_by=group_by,
+            groups=groups,
+            library_filters=list(library_filters or []),
+        )
+        if output is not None:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(markdown, encoding="utf-8")
+            print(f"Wrote {output}")
+        else:
+            print(markdown, end="")
+        if load_errors:
+            print("\nSchema load errors:")
+            for error in load_errors:
+                print(f"- {error.library_name} ({error.schema_path.name}): {error.message}")
+            return 1
+        return 0
+
     label = f"Vocabulary grouped by {group_by}"
     if filters:
         label += f" in libraries: {', '.join(library_filters or [])}"
@@ -1123,6 +1163,42 @@ def _vocabulary_command(
         return 1
 
     return 0
+
+
+def _render_vocabulary_markdown(
+    *,
+    group_by: str,
+    groups: list[dict],
+    library_filters: list[str],
+) -> str:
+    lines = ["# ClearText Vocabulary", ""]
+    subtitle = f"Grouped by {group_by}"
+    if library_filters:
+        subtitle += f" | libraries: {', '.join(library_filters)}"
+    lines.extend([subtitle, ""])
+    if not groups:
+        lines.append("_No vocabulary entries found._")
+        lines.append("")
+        return "\n".join(lines)
+    for group in groups:
+        lines.append(f"## {group['group']}")
+        lines.append("")
+        for item in group["functions"]:
+            lines.append(f"- `{item['source_name']}` -> `{item['symbol_name']}`")
+            lines.append(f"  - Library: `{item['library_id']}`")
+            lines.append(
+                "  - Parameters: "
+                f"`{', '.join(item['parameter_types']) if item['parameter_types'] else '(none)'}`"
+            )
+            lines.append(f"  - Return: `{item['return_type']}`")
+            if item["aliases"]:
+                lines.append(f"  - Aliases: `{', '.join(item['aliases'])}`")
+            if item["examples"]:
+                lines.append("  - Examples:")
+                for example in item["examples"]:
+                    lines.append(f"    - `{example}`")
+        lines.append("")
+    return "\n".join(lines)
 
 
 def _run_examples_command(path: Path, as_json: bool, strict_skips: bool) -> int:

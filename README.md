@@ -100,6 +100,8 @@ cleartext search-functions "normal distribution" --library cleartext.scientific@
 cleartext search-functions "parse_json_field" --in symbol --json
 cleartext search-functions "extract" --in keyword
 cleartext search-functions "not-a-real-function" --strict
+cleartext vocabulary --markdown
+cleartext vocabulary --group-by concept --markdown --output docs/vocabulary.md
 cleartext run-examples
 cleartext run-examples examples --strict-skips
 cleartext run-examples examples --json

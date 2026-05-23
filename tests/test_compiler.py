@@ -1038,6 +1038,46 @@ def test_cli_vocabulary_json_error_output(monkeypatch, capsys) -> None:
     assert payload["schema_load_errors"][0]["library_name"] == "broken"
 
 
+def test_cli_vocabulary_markdown_stdout(capsys) -> None:
+    exit_code = main(["vocabulary", "--markdown"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "# ClearText Vocabulary" in output
+    assert "Grouped by category" in output
+    assert "## data parsing" in output
+    assert "`parse json field` -> `stdlib.parse_json_field`" in output
+
+
+def test_cli_vocabulary_markdown_writes_file(tmp_path: Path, capsys) -> None:
+    output_path = tmp_path / "vocabulary.md"
+
+    exit_code = main(["vocabulary", "--markdown", "--output", str(output_path)])
+
+    stdout_text = capsys.readouterr().out
+    assert exit_code == 0
+    assert f"Wrote {output_path}" in stdout_text
+    text = output_path.read_text(encoding="utf-8")
+    assert "# ClearText Vocabulary" in text
+    assert "## data parsing" in text
+
+
+def test_cli_vocabulary_rejects_json_markdown_combo(capsys) -> None:
+    exit_code = main(["vocabulary", "--json", "--markdown"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "`vocabulary` cannot use --json and --markdown together." in captured.err
+
+
+def test_cli_vocabulary_rejects_output_without_markdown(capsys, tmp_path: Path) -> None:
+    exit_code = main(["vocabulary", "--output", str(tmp_path / "vocabulary.md")])
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "`vocabulary --output` requires --markdown." in captured.err
+
+
 def test_cli_run_examples_plain_skips_missing_dependencies(
     monkeypatch, tmp_path: Path, capsys
 ) -> None:
