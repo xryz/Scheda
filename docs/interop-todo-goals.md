@@ -25,6 +25,7 @@ This branch adds practical curated Python interop examples for the standard libr
 - `examples/named_arguments_reordered.ct` demonstrates keyword argument ordering in local function calls.
 - `examples/optional_defaults_and_named_args.ct` demonstrates optional defaults and named argument reordering in one flow.
 - `examples/object_telemetry_flow.ct` demonstrates direct `object` creation and object-typed call chaining.
+- `examples/object_batch_from_list.ct` demonstrates object creation inside list-driven loops.
 - `examples/feature_showcase.ct` combines list/map literals, object flow, and optional defaults in one example.
 
 ## Remaining blockers for direct Python API examples

@@ -1,0 +1,8 @@
+using demo.
+using io.
+
+Set readings to [88.1, 91.4, 86.9].
+Repeat for each reading in readings:
+  Set record to make telemetry record using "C3" and reading and false.
+  Show telemetry line using record.
+  Show telemetry value using record.
