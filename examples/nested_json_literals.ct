@@ -1,0 +1,8 @@
+using io.
+
+Set events to [{"line": "A1", "ok": true}, {"line": "B2", "ok": false}].
+Repeat for each event in events:
+  Show event.
+
+Set config to {"window": [1, 2, 3], "mode": "demo"}.
+Show config.

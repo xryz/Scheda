@@ -21,6 +21,7 @@ This branch adds practical curated Python interop examples for the standard libr
 - `examples/factory_quality_dashboard.ct` demonstrates a richer deterministic business-style workflow.
 - `examples/list_literal_repeat.ct` demonstrates native JSON-style list literals with `Repeat`.
 - `examples/map_literal_payload.ct` demonstrates native JSON-style map literals.
+- `examples/nested_json_literals.ct` demonstrates nested JSON list/map literals.
 - `examples/named_arguments_reordered.ct` demonstrates keyword argument ordering in local function calls.
 - `examples/optional_defaults_and_named_args.ct` demonstrates optional defaults and named argument reordering in one flow.
 - `examples/object_telemetry_flow.ct` demonstrates direct `object` creation and object-typed call chaining.
