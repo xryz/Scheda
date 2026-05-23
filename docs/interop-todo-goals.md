@@ -23,6 +23,7 @@ This branch adds practical curated Python interop examples for the standard libr
 - `examples/map_literal_payload.ct` demonstrates native JSON-style map literals.
 - `examples/nested_json_literals.ct` demonstrates nested JSON list/map literals.
 - `examples/json_alias_lookup.ct` demonstrates semantic alias calls (`json field`, `read json field`) with nested key lookup.
+- `examples/versioned_namespace_alias.ct` demonstrates `using namespace@version` with semantic alias lookup.
 - `examples/named_arguments_reordered.ct` demonstrates keyword argument ordering in local function calls.
 - `examples/optional_defaults_and_named_args.ct` demonstrates optional defaults and named argument reordering in one flow.
 - `examples/object_telemetry_flow.ct` demonstrates direct `object` creation and object-typed call chaining.
