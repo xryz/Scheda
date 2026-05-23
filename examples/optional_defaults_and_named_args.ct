@@ -1,0 +1,7 @@
+using demo.
+using io.
+
+Set p95_default to format latency using 12.5.
+Set p95_seconds to format latency using unit as "s" and value as 0.42.
+Show p95_default.
+Show p95_seconds.

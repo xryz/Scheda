@@ -22,6 +22,7 @@ This branch adds practical curated Python interop examples for the standard libr
 - `examples/list_literal_repeat.ct` demonstrates native JSON-style list literals with `Repeat`.
 - `examples/map_literal_payload.ct` demonstrates native JSON-style map literals.
 - `examples/named_arguments_reordered.ct` demonstrates keyword argument ordering in local function calls.
+- `examples/optional_defaults_and_named_args.ct` demonstrates optional defaults and named argument reordering in one flow.
 
 ## Remaining blockers for direct Python API examples
 

@@ -59,3 +59,13 @@ symbol_name = "demo.report_footer"
 parameter_types = ["number", "string"]
 return_type = "string"
 python_expression = '"final projected score=%.2f; final operating status=%s" % (float({arg0}), str({arg1}))'
+
+[[functions]]
+source_name = "format latency"
+symbol_name = "demo.format_latency"
+parameter_names = ["value", "unit"]
+parameter_types = ["number", "string"]
+required_parameter_count = 1
+default_arguments = ['"ms"']
+return_type = "string"
+python_expression = '"latency=%0.2f %s" % (float({arg0}), str({arg1}))'
