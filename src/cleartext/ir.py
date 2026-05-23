@@ -119,6 +119,18 @@ class IRBinary(IRNode):
 
 
 @dataclass(frozen=True)
+class IRList(IRNode):
+    items: list[IRExpression]
+    resolved_type: str
+
+
+@dataclass(frozen=True)
+class IRMap(IRNode):
+    entries: list[tuple[str, IRExpression]]
+    resolved_type: str
+
+
+@dataclass(frozen=True)
 class IRCall(IRNode):
     source_name: str
     symbol_name: str
@@ -139,6 +151,8 @@ IRExpression = Union[
     IRBoolean,
     IRReference,
     IRBinary,
+    IRList,
+    IRMap,
     IRCall,
 ]
 
@@ -320,6 +334,23 @@ class IRLowerer:
                 span=expression.span,
                 node_id=self._new_node_id("binary", expression.span),
             )
+        if isinstance(expression, ast.ListLiteral):
+            return IRList(
+                items=[self._lower_expression(item) for item in expression.items],
+                resolved_type=self._resolved_type(expression, "iterable[object]"),
+                span=expression.span,
+                node_id=self._new_node_id("list", expression.span),
+            )
+        if isinstance(expression, ast.MapLiteral):
+            return IRMap(
+                entries=[
+                    (key, self._lower_expression(item))
+                    for key, item in expression.entries
+                ],
+                resolved_type=self._resolved_type(expression, "object"),
+                span=expression.span,
+                node_id=self._new_node_id("map", expression.span),
+            )
         if isinstance(expression, ast.FunctionCall):
             target = self._function_targets.get(
                 expression.name,
@@ -479,6 +510,19 @@ def _serialize_expression(expression: IRExpression) -> dict:
         payload["resolved_type"] = expression.resolved_type
         payload["left"] = _serialize_expression(expression.left)
         payload["right"] = _serialize_expression(expression.right)
+        return payload
+    if isinstance(expression, IRList):
+        payload["kind"] = "list"
+        payload["resolved_type"] = expression.resolved_type
+        payload["items"] = [_serialize_expression(item) for item in expression.items]
+        return payload
+    if isinstance(expression, IRMap):
+        payload["kind"] = "map"
+        payload["resolved_type"] = expression.resolved_type
+        payload["entries"] = [
+            {"key": key, "value": _serialize_expression(value)}
+            for key, value in expression.entries
+        ]
         return payload
     if isinstance(expression, IRCall):
         payload["kind"] = "call"

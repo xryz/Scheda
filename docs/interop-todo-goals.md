@@ -39,8 +39,8 @@ ClearText can loop over iterables returned by contracts, but it cannot yet expre
 
 Needed features:
 
-- List literals and typed list declarations.
-- Map/dictionary literals.
+- Done: list literals with typed iterable inference.
+- Done: map/dictionary literals.
 - Record/struct literals.
 - Access syntax for record/map fields.
 

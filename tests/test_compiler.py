@@ -97,6 +97,32 @@ def test_compiles_repeat_with_core_iterable_contract() -> None:
     assert "    print(item)" in python
 
 
+def test_compiles_repeat_with_list_literal() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set items to [1, 2, 3].\n"
+        "Repeat for each item in items:\n"
+        "  Show item.\n"
+    )
+
+    assert "items = [1, 2, 3]" in python
+    assert "for item in items:" in python
+    assert "    print(item)" in python
+
+
+def test_compiles_map_literal() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set payload to {\"name\": \"ClearText\", \"value\": 5}.\n"
+        "Show payload.\n"
+    )
+
+    assert "payload = {'name': 'ClearText', 'value': 5}" in python
+    assert "print(payload)" in python
+
+
 def test_compiles_function_with_iterable_expect_contract() -> None:
     python = compile_source(
         "using core.\n"
@@ -112,6 +138,23 @@ def test_compiles_function_with_iterable_expect_contract() -> None:
     assert "def count_items(items):" in python
     assert "numbers = range_numbers(1, 3)" in python
     assert "total = count_items(numbers)" in python
+
+
+def test_rejects_mixed_list_when_iterable_number_is_required() -> None:
+    with pytest.raises(
+        ClearTextError,
+        match="Expected `iterable\\[number\\]` but got `iterable\\[object\\]`",
+    ):
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "To consume:\n"
+            "  expect items as iterable[number].\n"
+            "  return 1.\n\n"
+            "Set items to [1, \"two\"].\n"
+            "Set total to consume using items.\n"
+            "Show total.\n"
+        )
 
 
 def test_compiles_then_composition_expression() -> None:

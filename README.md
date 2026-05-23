@@ -177,6 +177,7 @@ Repeat for each item in items:
 Supported expressions:
 
 - strings, integers, floats, booleans
+- JSON-style list and map literals (for example `[1, 2, 3]`, `{"name": "Kris"}`)
 - identifiers
 - `plus`, `minus`, `times`, `divided by`
 - `is equal to`, `is greater than`, `is less than`

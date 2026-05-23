@@ -223,6 +223,16 @@ class TypeChecker:
             return self._remember_expression_type(expression, "float")
         if isinstance(expression, nodes.BooleanLiteral):
             return self._remember_expression_type(expression, "boolean")
+        if isinstance(expression, nodes.ListLiteral):
+            item_types = [
+                self._check_expression(item, env, functions) for item in expression.items
+            ]
+            item_type = _infer_iterable_item_type(item_types)
+            return self._remember_expression_type(expression, f"iterable[{item_type}]")
+        if isinstance(expression, nodes.MapLiteral):
+            for _, item in expression.entries:
+                self._check_expression(item, env, functions)
+            return self._remember_expression_type(expression, "object")
         if isinstance(expression, nodes.Identifier):
             if expression.name not in env:
                 raise unknown_variable(expression.name, expression.span)
@@ -441,6 +451,29 @@ def _iterable_item_type(type_name: str) -> str | None:
     if not match:
         return None
     return match.group(1)
+
+
+def _infer_iterable_item_type(item_types: list[str]) -> str:
+    if not item_types:
+        return "object"
+    resolved = item_types[0]
+    for current in item_types[1:]:
+        if _types_compatible(resolved, current):
+            if _is_number(resolved) and _is_number(current):
+                resolved = "number"
+            elif resolved == "unknown":
+                resolved = current
+            elif current == "unknown":
+                continue
+            elif resolved != current:
+                resolved = "object"
+        else:
+            return "object"
+    if resolved in SUPPORTED_TYPE_NAMES:
+        return resolved
+    if resolved == "unknown":
+        return "object"
+    return "object"
 
 
 def _format_available_libraries() -> list[str]:

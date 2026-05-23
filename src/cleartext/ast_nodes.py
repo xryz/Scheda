@@ -110,6 +110,16 @@ class BinaryExpression(Node):
 
 
 @dataclass(frozen=True)
+class ListLiteral(Node):
+    items: list[Expression]
+
+
+@dataclass(frozen=True)
+class MapLiteral(Node):
+    entries: list[tuple[str, Expression]]
+
+
+@dataclass(frozen=True)
 class FunctionCall(Node):
     name: str
     python_name: str
@@ -124,5 +134,7 @@ Expression = Union[
     BooleanLiteral,
     Identifier,
     BinaryExpression,
+    ListLiteral,
+    MapLiteral,
     FunctionCall,
 ]

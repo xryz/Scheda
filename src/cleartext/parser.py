@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import re
 from dataclasses import dataclass
 
@@ -308,6 +309,10 @@ class Parser:
                 argument_names=argument_names,
                 span=span,
             )
+        if text.startswith("[") and text.endswith("]"):
+            return self._parse_collection_literal(text, span)
+        if text.startswith("{") and text.endswith("}"):
+            return self._parse_collection_literal(text, span)
         if text.startswith('"'):
             try:
                 value = ast.literal_eval(text)
@@ -325,6 +330,16 @@ class Parser:
         if _IDENTIFIER_RE.fullmatch(text):
             return nodes.Identifier(name=text, span=span)
         raise syntax_error("This expression does not match ClearText grammar.", span)
+
+    def _parse_collection_literal(self, text: str, span: SourceSpan) -> nodes.Expression:
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise syntax_error("Invalid collection literal.", span) from exc
+        expression = _json_value_to_expression(value, span)
+        if expression is None:
+            raise syntax_error("Collection literals must use JSON-compatible values.", span)
+        return expression
 
     def _require_child_indent(self, parent_indent: int, line: LexedLine) -> int:
         if self._at_end() or self._peek().indent <= parent_indent:
@@ -436,6 +451,36 @@ def _split_named_argument(text: str) -> tuple[str, str] | None:
     if not value:
         raise syntax_error("Named arguments require a value expression.", SourceSpan(1, 1))
     return name, value
+
+
+def _json_value_to_expression(value, span: SourceSpan) -> nodes.Expression | None:
+    if isinstance(value, str):
+        return nodes.StringLiteral(value=value, span=span)
+    if isinstance(value, bool):
+        return nodes.BooleanLiteral(value=value, span=span)
+    if isinstance(value, int):
+        return nodes.IntegerLiteral(value=value, span=span)
+    if isinstance(value, float):
+        return nodes.FloatLiteral(value=value, span=span)
+    if isinstance(value, list):
+        items: list[nodes.Expression] = []
+        for item in value:
+            converted = _json_value_to_expression(item, span)
+            if converted is None:
+                return None
+            items.append(converted)
+        return nodes.ListLiteral(items=items, span=span)
+    if isinstance(value, dict):
+        entries: list[tuple[str, nodes.Expression]] = []
+        for key, item in value.items():
+            if not isinstance(key, str):
+                return None
+            converted = _json_value_to_expression(item, span)
+            if converted is None:
+                return None
+            entries.append((key, converted))
+        return nodes.MapLiteral(entries=entries, span=span)
+    return None
 
 
 def _split_all_outside_string(text: str, phrase: str) -> list[str]:

@@ -225,6 +225,14 @@ class PythonBackend:
             self._collect_expression_symbols(expression.left, used)
             self._collect_expression_symbols(expression.right, used)
             return
+        if isinstance(expression, ir.IRList):
+            for item in expression.items:
+                self._collect_expression_symbols(item, used)
+            return
+        if isinstance(expression, ir.IRMap):
+            for _, item in expression.entries:
+                self._collect_expression_symbols(item, used)
+            return
         if isinstance(
             expression,
             (ir.IRString, ir.IRInteger, ir.IRFloat, ir.IRBoolean, ir.IRReference),
@@ -290,6 +298,15 @@ class PythonBackend:
             left = self._compile_expression(expression.left)
             right = self._compile_expression(expression.right)
             return f"({left} {expression.operator} {right})"
+        if isinstance(expression, ir.IRList):
+            items = ", ".join(self._compile_expression(item) for item in expression.items)
+            return f"[{items}]"
+        if isinstance(expression, ir.IRMap):
+            entries = ", ".join(
+                f"{repr(key)}: {self._compile_expression(value)}"
+                for key, value in expression.entries
+            )
+            return "{" + entries + "}"
         raise AssertionError(f"Unhandled IR expression: {expression!r}")
 
     def _compile_python_expression_template(self, expression: ir.IRCall) -> str:
@@ -358,6 +375,14 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
         if isinstance(expression, ir.IRBinary):
             visit_expression(expression.left)
             visit_expression(expression.right)
+            return
+        if isinstance(expression, ir.IRList):
+            for item in expression.items:
+                visit_expression(item)
+            return
+        if isinstance(expression, ir.IRMap):
+            for _, item in expression.entries:
+                visit_expression(item)
             return
         if isinstance(
             expression,
@@ -574,6 +599,14 @@ def _collect_expression_references(expression: nodes.Expression, referenced: set
         _collect_expression_references(expression.left, referenced)
         _collect_expression_references(expression.right, referenced)
         return
+    if isinstance(expression, nodes.ListLiteral):
+        for item in expression.items:
+            _collect_expression_references(item, referenced)
+        return
+    if isinstance(expression, nodes.MapLiteral):
+        for _, item in expression.entries:
+            _collect_expression_references(item, referenced)
+        return
     if isinstance(expression, nodes.FunctionCall):
         for argument in expression.arguments:
             _collect_expression_references(argument, referenced)
@@ -603,6 +636,14 @@ def _collect_called_functions_in_expression(
     if isinstance(expression, nodes.BinaryExpression):
         _collect_called_functions_in_expression(expression.left, called)
         _collect_called_functions_in_expression(expression.right, called)
+        return
+    if isinstance(expression, nodes.ListLiteral):
+        for item in expression.items:
+            _collect_called_functions_in_expression(item, called)
+        return
+    if isinstance(expression, nodes.MapLiteral):
+        for _, item in expression.entries:
+            _collect_called_functions_in_expression(item, called)
         return
     if isinstance(
         expression,
@@ -662,6 +703,14 @@ def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
         if isinstance(expression, ir.IRBinary):
             visit_expression(expression.left)
             visit_expression(expression.right)
+            return
+        if isinstance(expression, ir.IRList):
+            for item in expression.items:
+                visit_expression(item)
+            return
+        if isinstance(expression, ir.IRMap):
+            for _, item in expression.entries:
+                visit_expression(item)
             return
         if isinstance(
             expression,
