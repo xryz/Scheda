@@ -1,0 +1,24 @@
+using core.
+using io.
+
+To increment:
+  expect value as number.
+  return value plus 1.
+
+To square:
+  expect value as number.
+  return value times value.
+
+Set result_then to 3 then increment then square.
+Set result_comma to 3, increment, and square.
+Set result_colon to 3: increment, and square.
+Set result_semicolon to 3; increment; and square.
+Set result_pipe to 3 |> increment |> and square.
+Set result_arrow to 3 -> increment -> and square.
+
+Show result_then.
+Show result_comma.
+Show result_colon.
+Show result_semicolon.
+Show result_pipe.
+Show result_arrow.
