@@ -1,0 +1,8 @@
+using io.
+using stdlib@0.2.0.
+
+Set rows to count rows in csv file using "examples/data/quality.csv".
+Set throughput_total to sum numbers in csv column using "examples/data/quality.csv" and "throughput".
+Set average_throughput to throughput_total divided by rows.
+Show rows.
+Show average_throughput.
