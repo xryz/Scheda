@@ -821,6 +821,9 @@ def test_cli_libraries_json_output(capsys) -> None:
     core = next(library for library in payload["libraries"] if library["name"] == "core")
     assert core["namespace"] == "cleartext.core"
     assert core["version"] == "1.0.0"
+    assert core["reading_level"] == "general literacy with basic arithmetic"
+    assert "functions" in core["assumed_knowledge"]
+    assert core["domain_knowledge"] == ["general programming"]
     math_library = next(library for library in payload["libraries"] if library["name"] == "math")
     assert math_library["interop_module"] == "math"
     assert any(

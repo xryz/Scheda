@@ -119,6 +119,15 @@ return_type = "float"
 python_expression = "float(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].mean())"
 ```
 
+Schemas may declare reader-profile metadata so generated docs and tooling can show
+the level of reading and domain knowledge assumed by a library:
+
+```toml
+reading_level = "technical literacy with introductory statistics"
+assumed_knowledge = ["CSV data", "mean", "summary statistics"]
+domain_knowledge = ["scientific Python", "quality analysis"]
+```
+
 ## Syntax
 
 ```cleartext

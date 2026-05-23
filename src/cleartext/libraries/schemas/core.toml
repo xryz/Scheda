@@ -2,6 +2,9 @@ name = "core"
 namespace = "cleartext.core"
 version = "1.0.0"
 description = "Core language types, arithmetic, comparisons, functions, and control flow."
+reading_level = "general literacy with basic arithmetic"
+assumed_knowledge = ["variables", "functions", "conditionals", "loops"]
+domain_knowledge = ["general programming"]
 python_imports = []
 
 [[functions]]

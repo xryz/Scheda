@@ -43,6 +43,13 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
     description = _require_string(data, "description")
     namespace = _require_string(data, "namespace", required=False) or name
     version = _require_string(data, "version", required=False) or "1.0.0"
+    reading_level = _require_string(data, "reading_level", required=False)
+    assumed_knowledge = tuple(_require_string_list(data, "assumed_knowledge", required=False))
+    domain_knowledge = tuple(_require_string_list(data, "domain_knowledge", required=False))
+    if any(not item.strip() for item in assumed_knowledge):
+        raise ValueError("`assumed_knowledge` must contain non-empty strings.")
+    if any(not item.strip() for item in domain_knowledge):
+        raise ValueError("`domain_knowledge` must contain non-empty strings.")
     if not SEMVER_RE.fullmatch(version):
         raise ValueError("`version` must match <major>.<minor>.<patch> (example: 1.0.0).")
     interop_module = _require_string(data, "interop_module", required=False)
@@ -68,6 +75,9 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
         description=description,
         namespace=namespace,
         version=version,
+        reading_level=reading_level,
+        assumed_knowledge=assumed_knowledge,
+        domain_knowledge=domain_knowledge,
         interop_module=interop_module,
         requires=requires,
         python_imports=python_imports,

@@ -32,6 +32,9 @@ class LibraryContract:
     description: str
     namespace: str = ""
     version: str = "1.0.0"
+    reading_level: str = ""
+    assumed_knowledge: tuple[str, ...] = ()
+    domain_knowledge: tuple[str, ...] = ()
     interop_module: str = ""
     requires: tuple[str, ...] = ()
     python_imports: tuple[str, ...] = ()

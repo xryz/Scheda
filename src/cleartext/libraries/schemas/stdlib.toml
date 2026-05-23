@@ -2,6 +2,9 @@ name = "stdlib"
 namespace = "cleartext.stdlib"
 version = "0.2.0"
 description = "Semantic ClearText vocabulary over Python standard-library filesystem, URL, JSON, and CSV operations."
+reading_level = "general literacy with basic data-file concepts"
+assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
+domain_knowledge = ["standard-library data handling"]
 python_imports = ["import csv", "import functools", "import json", "import pathlib", "import urllib.request"]
 
 [[functions]]

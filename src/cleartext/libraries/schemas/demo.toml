@@ -2,6 +2,9 @@ name = "demo"
 namespace = "cleartext.demo"
 version = "1.0.0"
 description = "Deterministic demo vocabulary for richer ClearText examples."
+reading_level = "general literacy with light operations vocabulary"
+assumed_knowledge = ["metrics", "thresholds", "status labels", "telemetry records"]
+domain_knowledge = ["factory operations", "quality reporting"]
 python_imports = []
 
 [[functions]]

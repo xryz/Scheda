@@ -624,6 +624,9 @@ def _libraries_command(verbose: bool, as_json: bool, check_deps: bool = False) -
                 "description": library.description,
                 "namespace": library.namespace,
                 "version": library.version,
+                "reading_level": library.reading_level,
+                "assumed_knowledge": list(library.assumed_knowledge),
+                "domain_knowledge": list(library.domain_knowledge),
                 "interop_module": library.interop_module,
                 "requires": list(library.requires),
                 "python_imports": list(library.python_imports),
@@ -709,6 +712,12 @@ def _libraries_command(verbose: bool, as_json: bool, check_deps: bool = False) -
                 f"{library.description}"
             )
             if verbose:
+                if library.reading_level:
+                    print(f"  reading level: {library.reading_level}")
+                if library.assumed_knowledge:
+                    print(f"  assumed knowledge: {', '.join(library.assumed_knowledge)}")
+                if library.domain_knowledge:
+                    print(f"  domain knowledge: {', '.join(library.domain_knowledge)}")
                 if library.interop_module:
                     print(f"  interop module: {library.interop_module}")
                 if library.requires:

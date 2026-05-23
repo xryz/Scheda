@@ -78,6 +78,37 @@ def test_parse_library_contract_accepts_requires_dependencies() -> None:
     assert contract.requires == ("numpy", "pandas")
 
 
+def test_parse_library_contract_accepts_reader_profile_metadata() -> None:
+    contract = libraries._parse_library_contract(
+        {
+            "name": "quality",
+            "description": "Quality helpers",
+            "reading_level": "technical literacy with introductory statistics",
+            "assumed_knowledge": ["CSV data", "mean"],
+            "domain_knowledge": ["quality analysis"],
+            "functions": [],
+            "required_options": [],
+        }
+    )
+
+    assert contract.reading_level == "technical literacy with introductory statistics"
+    assert contract.assumed_knowledge == ("CSV data", "mean")
+    assert contract.domain_knowledge == ("quality analysis",)
+
+
+def test_parse_library_contract_rejects_blank_reader_profile_items() -> None:
+    with pytest.raises(ValueError, match="`assumed_knowledge` must contain non-empty strings."):
+        libraries._parse_library_contract(
+            {
+                "name": "quality",
+                "description": "Quality helpers",
+                "assumed_knowledge": [""],
+                "functions": [],
+                "required_options": [],
+            }
+        )
+
+
 def test_parse_library_contract_rejects_invalid_requires_module_name() -> None:
     with pytest.raises(ValueError, match="`requires` must contain valid Python module paths."):
         libraries._parse_library_contract(
