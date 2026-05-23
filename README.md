@@ -88,6 +88,18 @@ cleartext generate-stub --module math --name my_math --stdout --max-functions 10
 cleartext generate-stub --module math --name my_math --output src/cleartext/libraries/schemas/my_math.toml
 ```
 
+Library schemas can also define `python_expression` templates for semantic vocabulary
+that needs object construction, method calls, generators, or keyword arguments without
+shipping a separate helper module:
+
+```toml
+source_name = "mean of csv column"
+symbol_name = "scientific.mean_of_csv_column"
+parameter_types = ["string", "string"]
+return_type = "float"
+python_expression = "float(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].mean())"
+```
+
 ## Syntax
 
 ```cleartext

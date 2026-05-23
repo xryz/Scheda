@@ -1,0 +1,105 @@
+# ClearText interop TODO goals
+
+This branch adds practical curated Python interop examples for the standard library, NumPy/Pandas/SciPy, NiceGUI, and p5.py. The goal is to make those examples compile from ClearText vocabulary and schema data instead of helper Python modules that hide unsupported language features.
+
+## Implemented in this slice
+
+- Function-call interop through TOML library contracts.
+- Scalar values: `number`, `integer`, `float`, `string`, `boolean`, and `unknown`.
+- Iterable contracts such as `iterable[string]` for `Repeat for each ...` loops.
+- Schema-level `python_expression` templates for semantic vocabulary that needs object construction, method calls, generators, or formatting.
+- Stub generation with `cleartext generate-stub --module ...`, best for simple module-level functions with inspectable signatures.
+
+## Added examples
+
+- `examples/stdlib_filesystem_walk.ct` walks files under `examples/` and filters `.ct` paths.
+- `examples/stdlib_fetch_and_parse.ct` fetches JSON from a URL and reads fields from the response.
+- `examples/stdlib_csv_parse.ct` parses CSV data with Python's standard library.
+- `examples/scientific_quality_analysis.ct` uses direct NumPy, Pandas, and SciPy expression templates.
+- `examples/nicegui_quality_dashboard.ct` builds a minimal NiceGUI dashboard.
+- `examples/p5_3d_box.ct` wires a minimal p5.py sketch.
+- `examples/factory_quality_dashboard.ct` demonstrates a richer deterministic business-style workflow.
+
+## Remaining blockers for direct Python API examples
+
+### 1. Object values and method calls
+
+Many Python APIs are object-first: `Path(...).rglob(...)`, `DataFrame.mean()`, `ui.card()`, and p5/NiceGUI context managers. ClearText can now compile schema-owned expression templates for those operations, but the language itself still does not expose object construction, property access, or method calls.
+
+Needed features:
+
+- Object/reference type support, even if initially opaque.
+- Method-call syntax or a desugaring to helper calls.
+- Property/attribute access.
+- Optional object lifetime rules for UI/context-heavy libraries.
+
+### 2. Native list/map/table literals
+
+ClearText can loop over iterables returned by contracts, but it cannot yet express list literals, dictionaries, records, or table-like values directly.
+
+Needed features:
+
+- List literals and typed list declarations.
+- Map/dictionary literals.
+- Record/struct literals.
+- Access syntax for record/map fields.
+
+### 3. Optional/default arguments and keyword arguments
+
+Python libraries often rely on defaults and keyword-only parameters. The current contract format uses fixed positional parameters only, and expression templates are the escape hatch for APIs that need defaults or keyword arguments.
+
+Needed features:
+
+- Optional parameter metadata in library contracts.
+- Keyword argument syntax in ClearText.
+- Default value serialization in generated schemas.
+
+### 4. Better stubgen type mapping
+
+The current stub generator intentionally stays conservative. It skips varargs/kwargs and maps unknown input annotations to `number`, which is too optimistic for broad standard-library coverage.
+
+Needed features:
+
+- Map unknown parameters to `unknown` or configurable fallback types.
+- Support union/optional types.
+- Support path-like and file-like concepts.
+- Emit warnings explaining why callables were skipped.
+- Generate expression-template or wrapper shims for functions that need keyword/default adaptation.
+
+### 5. Import/package dependency metadata
+
+Third-party examples should declare external package requirements in library schemas.
+
+Needed features:
+
+- Schema field for Python package dependencies, for example `requires = ["numpy", "pandas"]`.
+- CLI validation that reports missing optional dependencies before runtime.
+- Example runner that can skip optional examples when packages are absent.
+
+### 6. Error handling
+
+Network requests, CSV parsing, Pandas reads, and UI startup can fail. ClearText currently relies on Python exceptions from generated output.
+
+Needed features:
+
+- `Try` / `Otherwise` or result-style error handling.
+- Standard error/result type.
+- User-friendly generated error boundaries for interop calls.
+
+### 7. Multi-file/module output
+
+NiceGUI and p5 work better when user-defined functions can be wired to framework callbacks, routes, and event handlers.
+
+Needed features:
+
+- Explicit export/callback declarations.
+- Generated module entrypoint control.
+- Support for callback registration without requiring helper-side global discovery.
+
+## Semantic vocabulary goals
+
+- Done: first-class `aliases` on schema functions so multiple readable phrases can resolve to one implementation symbol.
+- Add a `category`, `keywords`, or `concepts` field to each function contract for dynamic lookup and editor/tooling search.
+- Add generated documentation that groups functions by human intent instead of implementation module.
+- Add optional examples to schema entries so tooling can show runnable snippets for each vocabulary phrase.
+- Add a registry query command, for example `cleartext search-functions "csv average"`, that searches names, aliases, concepts, and examples.
