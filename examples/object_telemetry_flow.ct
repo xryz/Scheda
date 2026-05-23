@@ -1,0 +1,10 @@
+using demo.
+using io.
+
+Set record to make telemetry record using "A1" and 92.4 and false.
+Set line to telemetry line using record.
+Set value to telemetry value using record.
+Set alert to telemetry alert using record.
+Show line.
+Show value.
+Show alert.

@@ -69,3 +69,31 @@ required_parameter_count = 1
 default_arguments = ['"ms"']
 return_type = "string"
 python_expression = '"latency=%0.2f %s" % (float({arg0}), str({arg1}))'
+
+[[functions]]
+source_name = "make telemetry record"
+symbol_name = "demo.make_telemetry_record"
+parameter_types = ["string", "number", "boolean"]
+return_type = "object"
+python_expression = '{"line": str({arg0}), "value": float({arg1}), "alert": bool({arg2})}'
+
+[[functions]]
+source_name = "telemetry line"
+symbol_name = "demo.telemetry_line"
+parameter_types = ["object"]
+return_type = "string"
+python_expression = 'str({arg0}["line"])'
+
+[[functions]]
+source_name = "telemetry value"
+symbol_name = "demo.telemetry_value"
+parameter_types = ["object"]
+return_type = "float"
+python_expression = 'float({arg0}["value"])'
+
+[[functions]]
+source_name = "telemetry alert"
+symbol_name = "demo.telemetry_alert"
+parameter_types = ["object"]
+return_type = "boolean"
+python_expression = 'bool({arg0}["alert"])'

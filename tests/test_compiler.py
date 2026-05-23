@@ -2761,6 +2761,7 @@ def test_cli_validate_json_warning_payload_fields_are_precise(
         "p5_3d_box.ct",
         "factory_quality_dashboard.ct",
         "optional_defaults_and_named_args.ct",
+        "object_telemetry_flow.ct",
     ],
 )
 def test_richer_examples_compile_and_validate(example_name: str, capsys) -> None:
