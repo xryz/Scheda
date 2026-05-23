@@ -43,6 +43,7 @@ python_expression = 'urllib.request.urlopen(urllib.request.Request({arg0}, heade
 source_name = "parse json field"
 aliases = ["json field", "read json field"]
 category = "data parsing"
+concepts = ["json decoding", "field extraction", "payload lookup"]
 keywords = ["json", "field", "extract", "payload"]
 examples = [
   "Set project_name to parse json field using response and \"name\".",

@@ -517,6 +517,7 @@ def test_cli_search_functions_json_output(capsys) -> None:
     assert first["source_name"] == "parse json field"
     assert first["aliases"] == ["json field", "read json field"]
     assert first["category"] == "data parsing"
+    assert "json decoding" in first["concepts"]
     assert "json" in first["keywords"]
     assert first["examples"]
     assert first["symbol_name"] == "stdlib.parse_json_field"
@@ -543,6 +544,17 @@ def test_cli_search_functions_matches_keywords_and_category(capsys) -> None:
     assert "keyword" in ",".join(keyword_top["matched_fields"]) or "token_coverage" in keyword_top[
         "matched_fields"
     ]
+
+
+def test_cli_search_functions_matches_concepts(capsys) -> None:
+    exit_code = main(["search-functions", "field extraction", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["results"]
+    top = payload["results"][0]
+    assert top["source_name"] == "parse json field"
+    assert "concept_exact" in top["matched_fields"] or "concept" in top["matched_fields"]
 
 
 def test_cli_search_functions_json_error_output(monkeypatch, capsys) -> None:

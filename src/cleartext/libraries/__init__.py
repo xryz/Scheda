@@ -66,11 +66,14 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
     if not isinstance(data, dict):
         raise ValueError("Each function entry must be a table.")
     aliases = tuple(_require_string_list(data, "aliases", required=False))
+    concepts = tuple(_require_string_list(data, "concepts", required=False))
     keywords = tuple(_require_string_list(data, "keywords", required=False))
     examples = tuple(_require_string_list(data, "examples", required=False))
     category = _require_string(data, "category", required=False)
     if any(not alias.strip() for alias in aliases):
         raise ValueError("`aliases` must contain non-empty strings.")
+    if any(not concept.strip() for concept in concepts):
+        raise ValueError("`concepts` must contain non-empty strings.")
     if any(not keyword.strip() for keyword in keywords):
         raise ValueError("`keywords` must contain non-empty strings.")
     if any(not example.strip() for example in examples):
@@ -78,8 +81,13 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
     source_name = _require_string(data, "source_name")
     if source_name in aliases:
         raise ValueError("`aliases` cannot contain the same phrase as `source_name`.")
+    lowered_concepts = {concept.lower() for concept in concepts}
     lowered_aliases = {alias.lower() for alias in aliases}
     lowered_keywords = {keyword.lower() for keyword in keywords}
+    if lowered_aliases & lowered_concepts:
+        raise ValueError("`aliases` and `concepts` must not duplicate each other.")
+    if lowered_concepts & lowered_keywords:
+        raise ValueError("`concepts` and `keywords` must not duplicate each other.")
     if lowered_aliases & lowered_keywords:
         raise ValueError("`aliases` and `keywords` must not duplicate each other.")
     return FunctionContract(
@@ -90,6 +98,7 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
         python_expression=_require_string(data, "python_expression", required=False),
         aliases=aliases,
         category=category,
+        concepts=concepts,
         keywords=keywords,
         examples=examples,
     )

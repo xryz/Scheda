@@ -78,6 +78,7 @@ def test_parse_function_contract_accepts_python_expression_template() -> None:
                     "python_expression": "({arg0} * 2)",
                     "aliases": ["double number", "twice value"],
                     "category": "math",
+                    "concepts": ["scaling"],
                     "keywords": ["double", "times two"],
                     "examples": ["Set value to double value using 3."],
                 }
@@ -89,6 +90,7 @@ def test_parse_function_contract_accepts_python_expression_template() -> None:
     assert function.python_expression == "({arg0} * 2)"
     assert function.aliases == ("double number", "twice value")
     assert function.category == "math"
+    assert function.concepts == ("scaling",)
     assert function.keywords == ("double", "times two")
     assert function.examples == ("Set value to double value using 3.",)
 

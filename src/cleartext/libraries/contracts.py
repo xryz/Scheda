@@ -12,6 +12,7 @@ class FunctionContract:
     python_expression: str = ""
     aliases: tuple[str, ...] = ()
     category: str = ""
+    concepts: tuple[str, ...] = ()
     keywords: tuple[str, ...] = ()
     examples: tuple[str, ...] = ()
 

@@ -497,6 +497,7 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                         "source_name": function.source_name,
                         "aliases": list(function.aliases),
                         "category": function.category,
+                        "concepts": list(function.concepts),
                         "keywords": list(function.keywords),
                         "examples": list(function.examples),
                         "symbol_name": function.symbol_name,
@@ -569,6 +570,8 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                             print(f"      aliases: {', '.join(function.aliases)}")
                         if function.category:
                             print(f"      category: {function.category}")
+                        if function.concepts:
+                            print(f"      concepts: {', '.join(function.concepts)}")
                         if function.keywords:
                             print(f"      keywords: {', '.join(function.keywords)}")
                         if function.examples:
@@ -626,6 +629,7 @@ def _search_functions_command(
                     "source_name": function.source_name,
                     "aliases": list(function.aliases),
                     "category": function.category,
+                    "concepts": list(function.concepts),
                     "keywords": list(function.keywords),
                     "examples": list(function.examples),
                     "symbol_name": function.symbol_name,
@@ -711,6 +715,7 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
     symbol = function.symbol_name.lower()
     aliases = [alias.lower() for alias in function.aliases]
     keywords = [keyword.lower() for keyword in function.keywords]
+    concepts = [concept.lower() for concept in function.concepts]
     category = function.category.lower()
     examples = [example.lower() for example in function.examples]
 
@@ -739,7 +744,7 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
 
     query_tokens = [token for token in query.split() if token]
     if query_tokens:
-        haystacks = [source, symbol, category, *aliases, *keywords, *examples]
+        haystacks = [source, symbol, category, *aliases, *concepts, *keywords, *examples]
         if all(any(token in haystack for haystack in haystacks) for token in query_tokens):
             score += 10
             matched_fields.append("token_coverage")
@@ -751,6 +756,15 @@ def _function_match_score(function, query: str) -> tuple[int, list[str]]:
         elif query in category:
             score += 20
             matched_fields.append("category")
+
+    concept_exact = any(concept == query for concept in concepts)
+    concept_contains = any(query in concept for concept in concepts)
+    if concept_exact:
+        score += 50
+        matched_fields.append("concept_exact")
+    elif concept_contains:
+        score += 26
+        matched_fields.append("concept")
 
     keyword_exact = any(keyword == query for keyword in keywords)
     keyword_contains = any(query in keyword for keyword in keywords)
