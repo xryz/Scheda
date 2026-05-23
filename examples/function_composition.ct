@@ -9,5 +9,5 @@ To square:
   expect value as number.
   return value times value.
 
-Set result to 3, then increment, square.
+Set result to 3, increment, square.
 Show result.
