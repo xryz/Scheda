@@ -1,0 +1,17 @@
+using core.
+using p5.
+
+To setup:
+  Set window to open three d window using 640 and 360.
+  return 0.
+
+To draw:
+  Set frame to set background using 24.
+  Set position to move origin using 320 and 180 and 0.
+  Set xspin to rotate around x using 0.6.
+  Set yspin to rotate around y using 0.8.
+  Set light to turn on lights using 0.
+  Set cube to draw box using 120.
+  return 0.
+
+Set app to run sketch using 0.

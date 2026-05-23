@@ -1,0 +1,16 @@
+using core.
+using io.
+using scientific.
+using nicegui.
+
+Set path to "examples/data/quality.csv".
+Set title to page title using "ClearText Quality Dashboard".
+Set mean_throughput to mean of csv column using path and "throughput".
+Set first_card to metric card using "Mean throughput" and mean_throughput and "parts/hour".
+Set load_score to sum linear space using 10 and 50 and 9.
+Set second_card to metric card using "Simulated load score" and load_score and "points".
+Set app to run web app using 8080.
+Show title.
+Show first_card.
+Show second_card.
+Show app.

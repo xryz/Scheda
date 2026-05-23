@@ -1,0 +1,13 @@
+using core.
+using io.
+using scientific.
+
+Set path to "examples/data/quality.csv".
+Set mean_throughput to mean of csv column using path and "throughput".
+Set defect_summary to describe csv column using path and "defect_rate".
+Set simulated_load to sum linear space using 10 and 50 and 9.
+Set probability to normal distribution cdf using 1.25.
+Show mean_throughput.
+Show defect_summary.
+Show simulated_load.
+Show probability.

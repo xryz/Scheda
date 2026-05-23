@@ -251,6 +251,57 @@ def test_lowers_library_function_call_to_contract_symbol() -> None:
     assert assignment.expression.resolved_type == "iterable[number]"
 
 
+def test_lowers_library_function_alias_to_contract_symbol() -> None:
+    program = lower_source_to_ir(
+        "using core.\n"
+        "using io.\n"
+        "using stdlib.\n\n"
+        "Set response to \"{\\\"name\\\":\\\"ClearText\\\"}\".\n"
+        "Set name to json field using response and \"name\".\n"
+    )
+
+    assignment = program.statements[1]
+    assert isinstance(assignment, ir.IRAssign)
+    assert isinstance(assignment.expression, ir.IRCall)
+    assert assignment.expression.source_name == "json field"
+    assert assignment.expression.symbol_name == "stdlib.parse_json_field"
+    assert assignment.expression.target_id == "cleartext.stdlib@0.2.0:stdlib.parse_json_field"
+
+
+def test_compiler_emits_schema_python_expression_template() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using stdlib.\n\n"
+        "Set rows to count rows in csv file using \"examples/data/quality.csv\".\n"
+        "Set total to sum numbers in csv column using \"examples/data/quality.csv\" "
+        "and \"throughput\".\n"
+        "Show rows.\n"
+        "Show total.\n"
+    )
+
+    assert "from cleartext.stdlib_helpers" not in python
+    assert "import csv" in python
+    assert "csv.DictReader" in python
+    assert "pathlib.Path('examples/data/quality.csv')" in python
+    assert "float(row['throughput'])" in python
+
+
+def test_compiler_resolves_library_function_alias() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using stdlib.\n\n"
+        "Set response to \"{\\\"name\\\":\\\"ClearText\\\"}\".\n"
+        "Set project_name to json field using response and \"name\".\n"
+        "Show project_name.\n"
+    )
+
+    assert "str(functools.reduce(" in python
+    assert "json.loads(response)" in python
+    assert "project_name =" in python
+
+
 def test_lowers_using_with_explicit_version_selector() -> None:
     program = lower_source_to_ir(
         "using core@1.0.0.\n"
@@ -353,6 +404,7 @@ def test_cli_libraries_verbose_shows_functions_and_options(capsys) -> None:
     assert "interop module: math" in output
     assert "required options:" in output
     assert "duplicate recipient handling" in output
+    assert "aliases: json field, read json field" in output
 
 
 def test_cli_libraries_returns_error_if_schema_load_fails(monkeypatch, capsys) -> None:
@@ -406,6 +458,14 @@ def test_cli_libraries_json_output(capsys) -> None:
         and function["parameter_types"] == ["string"]
         and function["return_type"] == "string"
         for function in email_library["functions"]
+    )
+    stdlib_library = next(
+        library for library in payload["libraries"] if library["name"] == "stdlib"
+    )
+    assert any(
+        function["source_name"] == "parse json field"
+        and function["aliases"] == ["json field", "read json field"]
+        for function in stdlib_library["functions"]
     )
     assert payload["schema_load_errors"] == []
 
@@ -1642,6 +1702,32 @@ def test_cli_validate_json_warning_payload_fields_are_precise(
     assert warnings[3]["span"]["line"] == 9
     assert all(warning["span"]["column"] >= 1 for warning in warnings)
     assert all(warning["span"]["length"] >= 1 for warning in warnings)
+
+
+@pytest.mark.parametrize(
+    "example_name",
+    [
+        "stdlib_filesystem_walk.ct",
+        "stdlib_fetch_and_parse.ct",
+        "stdlib_csv_parse.ct",
+        "scientific_quality_analysis.ct",
+        "nicegui_quality_dashboard.ct",
+        "p5_3d_box.ct",
+        "factory_quality_dashboard.ct",
+    ],
+)
+def test_richer_examples_compile_and_validate(example_name: str, capsys) -> None:
+    source_path = Path("examples") / example_name
+
+    compile_exit = main(["compile", str(source_path), "--json", "--stdout"])
+    compile_payload = json.loads(capsys.readouterr().out)
+    assert compile_exit == 0
+    assert compile_payload["ok"] is True
+
+    validate_exit = main(["validate", str(source_path), "--json"])
+    validate_payload = json.loads(capsys.readouterr().out)
+    assert validate_exit == 0
+    assert validate_payload["ok"] is True
 
 
 def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:

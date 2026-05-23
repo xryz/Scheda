@@ -1,0 +1,26 @@
+name = "nicegui"
+namespace = "cleartext.nicegui"
+version = "0.1.0"
+description = "Curated NiceGUI bindings for a minimal dashboard-style web app. Requires the external nicegui package."
+python_imports = ["from nicegui import ui"]
+
+[[functions]]
+source_name = "page title"
+symbol_name = "nicegui.page_title"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = '(ui.label({arg0}).classes("text-2xl font-bold"), {arg0})[-1]'
+
+[[functions]]
+source_name = "metric card"
+symbol_name = "nicegui.metric_card"
+parameter_types = ["string", "number", "string"]
+return_type = "string"
+python_expression = '(lambda card: (card.__enter__(), ui.label({arg0}).classes("text-sm text-gray-500"), ui.label(format(float({arg1}), ".2f") + " " + str({arg2})).classes("text-xl"), card.__exit__(None, None, None), str({arg0}) + ": " + format(float({arg1}), ".2f") + " " + str({arg2}))[-1])(ui.card())'
+
+[[functions]]
+source_name = "run web app"
+symbol_name = "nicegui.run_web_app"
+parameter_types = ["number"]
+return_type = "integer"
+python_expression = '(ui.run(port=int({arg0})), int({arg0}))[-1]'

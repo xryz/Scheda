@@ -1,0 +1,49 @@
+using core.
+using io.
+using math.
+using demo.
+
+To calculate quality score:
+  expect throughput as number.
+  expect defect_rate as number.
+  expect downtime as number.
+  Set defect_penalty to defect_rate times 12.
+  Set downtime_penalty to downtime times 4.
+  return throughput minus defect_penalty minus downtime_penalty.
+
+To calculate capacity target:
+  expect score as number.
+  Set scaled_score to score times 1.15.
+  Set target to round up using scaled_score.
+  return target.
+
+To classify score:
+  expect score as number.
+  If score is greater than 88:
+    return "stable".
+  If score is greater than 72:
+    return "watch".
+  return "intervene".
+
+Set heading to report title using "factory quality dashboard".
+Show heading.
+
+Set days to scenario days using 1 and 7.
+Repeat for each day in days:
+  Set throughput to simulated throughput using day.
+  Set defect_rate to simulated defect rate using day.
+  Set downtime to simulated downtime using day.
+  Set energy to simulated energy using day.
+  Set score to calculate quality score using throughput and defect_rate and downtime.
+  Set target to calculate capacity target using score.
+  Set status to classify score using score.
+  Set line to report line using day and score and status and target and energy.
+  Show line.
+
+Set final_throughput to simulated throughput using 7.
+Set final_defect_rate to simulated defect rate using 7.
+Set final_downtime to simulated downtime using 7.
+Set final_score to calculate quality score using final_throughput and final_defect_rate and final_downtime.
+Set final_status to classify score using final_score.
+Set footer to report footer using final_score and final_status.
+Show footer.

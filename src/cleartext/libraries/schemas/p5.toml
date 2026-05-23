@@ -1,0 +1,56 @@
+name = "p5"
+namespace = "cleartext.p5"
+version = "0.1.0"
+description = "Curated p5.py interop bindings for a minimal 3D sketch. Requires the external p5 package."
+python_imports = ["from p5 import *"]
+
+[[functions]]
+source_name = "open three d window"
+symbol_name = "p5.open_three_d_window"
+parameter_types = ["number", "number"]
+return_type = "unknown"
+python_expression = 'size(int({arg0}), int({arg1}), P3D)'
+
+[[functions]]
+source_name = "set background"
+symbol_name = "background"
+parameter_types = ["number"]
+return_type = "unknown"
+
+[[functions]]
+source_name = "move origin"
+symbol_name = "translate"
+parameter_types = ["number", "number", "number"]
+return_type = "unknown"
+
+[[functions]]
+source_name = "rotate around x"
+symbol_name = "rotate_x"
+parameter_types = ["number"]
+return_type = "unknown"
+
+[[functions]]
+source_name = "rotate around y"
+symbol_name = "rotate_y"
+parameter_types = ["number"]
+return_type = "unknown"
+
+[[functions]]
+source_name = "turn on lights"
+symbol_name = "p5.turn_on_lights"
+parameter_types = ["number"]
+return_type = "unknown"
+python_expression = 'lights()'
+
+[[functions]]
+source_name = "draw box"
+symbol_name = "box"
+parameter_types = ["number"]
+return_type = "unknown"
+
+[[functions]]
+source_name = "run sketch"
+symbol_name = "p5.run_sketch"
+parameter_types = ["number"]
+return_type = "unknown"
+python_expression = 'run()'

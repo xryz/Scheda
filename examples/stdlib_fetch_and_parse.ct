@@ -1,0 +1,9 @@
+using core.
+using io.
+using stdlib.
+
+Set response to request url as text using "https://api.github.com/repos/python/cpython".
+Set project_name to parse json field using response and "name".
+Set stars to parse json field using response and "stargazers_count".
+Show project_name.
+Show stars.

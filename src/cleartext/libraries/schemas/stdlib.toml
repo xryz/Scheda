@@ -1,0 +1,62 @@
+name = "stdlib"
+namespace = "cleartext.stdlib"
+version = "0.2.0"
+description = "Semantic ClearText vocabulary over Python standard-library filesystem, URL, JSON, and CSV operations."
+python_imports = ["import csv", "import functools", "import json", "import pathlib", "import urllib.request"]
+
+[[functions]]
+source_name = "walk filesystem paths"
+symbol_name = "stdlib.walk_filesystem_paths"
+parameter_types = ["string"]
+return_type = "iterable[string]"
+python_expression = 'sorted(str(path) for path in pathlib.Path({arg0}).rglob("*") if path.is_file())'
+
+[[functions]]
+source_name = "file extension"
+symbol_name = "stdlib.file_extension"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'pathlib.Path({arg0}).suffix.lstrip(".")'
+
+[[functions]]
+source_name = "path contains text"
+symbol_name = "stdlib.path_contains_text"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = '{arg1}.lower() in str({arg0}).lower()'
+
+[[functions]]
+source_name = "read file as text"
+symbol_name = "stdlib.read_file_as_text"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'pathlib.Path({arg0}).read_text(encoding="utf-8")'
+
+[[functions]]
+source_name = "request url as text"
+symbol_name = "stdlib.request_url_as_text"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'urllib.request.urlopen(urllib.request.Request({arg0}, headers={"User-Agent": "ClearText-stdlib-demo/0.1"}), timeout=10).read().decode("utf-8", errors="replace")'
+
+[[functions]]
+source_name = "parse json field"
+aliases = ["json field", "read json field"]
+symbol_name = "stdlib.parse_json_field"
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = 'str(functools.reduce(lambda value, part: value[part], {arg1}.split("."), json.loads({arg0})))'
+
+[[functions]]
+source_name = "count rows in csv file"
+symbol_name = "stdlib.count_rows_in_csv_file"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = 'sum(1 for _ in csv.DictReader(pathlib.Path({arg0}).read_text(encoding="utf-8").splitlines()))'
+
+[[functions]]
+source_name = "sum numbers in csv column"
+symbol_name = "stdlib.sum_numbers_in_csv_column"
+parameter_types = ["string", "string"]
+return_type = "float"
+python_expression = 'sum(float(row[{arg1}]) for row in csv.DictReader(pathlib.Path({arg0}).read_text(encoding="utf-8").splitlines()))'

@@ -1,0 +1,9 @@
+using core.
+using io.
+using stdlib.
+
+Set files to walk filesystem paths using "examples".
+Repeat for each file in files:
+  Set is_cleartext to path contains text using file and ".ct".
+  If is_cleartext:
+    Show file.
