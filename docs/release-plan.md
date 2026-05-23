@@ -118,6 +118,18 @@ Deliverables:
 - integrate Sprint 2-3 features
 - release `v0.2.0`
 
+## Future design notes (captured for later planning)
+
+1. Support-file scaffolding and boilerplate generators:
+- Add dev tooling for schema and support-file generation (starting with TOML contract scaffolds).
+- Evaluate modular file layout patterns for larger ClearText apps, including separation of object models and related support files.
+- Keep generated boilerplate deterministic and style-enforced to preserve readability.
+
+2. Functional readability features and grammar:
+- Continue exploring functional-style composition/pipeline grammar that improves intent clarity while staying explicit.
+- Keep indentation-sensitive structure and enforce formatting rules that encourage good writing form and readable flow.
+- Borrow useful readability ideas from languages such as Elm/Python without importing opaque symbolic syntax that weakens approachability.
+
 ## Immediate commit split for current tree
 
 To avoid a single oversized commit, split the current working tree like this:
