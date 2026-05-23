@@ -1465,6 +1465,67 @@ def test_cli_generate_stub_reports_skipped_callable_reasons(
     assert "bad: varargs/kwargs are not supported" in captured.err
 
 
+def test_cli_generate_stub_emits_keyword_only_python_expression_shim(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    module_name = f"stubmod_{uuid.uuid4().hex}"
+    module_path = tmp_path / f"{module_name}.py"
+    module_path.write_text(
+        "def measure(value: int, *, unit: str = 'ms') -> str:\n"
+        "    return f\"{value}{unit}\"\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    exit_code = main(
+        [
+            "generate-stub",
+            "--module",
+            module_name,
+            "--name",
+            "gen_kw",
+            "--stdout",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert 'parameter_types = ["integer", "string"]' in output
+    assert "required_parameter_count = 1" in output
+    assert 'default_arguments = ["\'ms\'"]' in output
+    assert f'python_expression = "{module_name}.measure({{arg0}}, unit={{arg1}})"' in output
+
+
+def test_cli_generate_stub_skips_non_trailing_optional_defaults(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    module_name = f"stubmod_{uuid.uuid4().hex}"
+    module_path = tmp_path / f"{module_name}.py"
+    module_path.write_text(
+        "def odd(*, mode='fast', threshold):\n"
+        "    return f\"{mode}:{threshold}\"\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    exit_code = main(
+        [
+            "generate-stub",
+            "--module",
+            module_name,
+            "--name",
+            "gen_skip",
+            "--stdout",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "[[functions]]" not in captured.out
+    assert "Skipped callables:" in captured.err
+    assert "odd: required parameter appears after optional parameter" in captured.err
+
+
 def test_cli_generate_stub_supports_optional_union_path_and_file_annotations(
     monkeypatch, tmp_path: Path, capsys
 ) -> None:

@@ -18,6 +18,9 @@ class GeneratedFunction:
     symbol_name: str
     parameter_types: tuple[str, ...]
     return_type: str
+    required_parameter_count: int
+    default_arguments: tuple[str, ...] = ()
+    python_expression: str = ""
 
 
 @dataclass(frozen=True)
@@ -95,7 +98,14 @@ def render_stub_toml(
                 f'source_name = "{function.source_name}"',
                 f'symbol_name = "{function.symbol_name}"',
                 f"parameter_types = {_toml_string_list(function.parameter_types)}",
+                f"required_parameter_count = {function.required_parameter_count}",
+                f"default_arguments = {_toml_string_list(function.default_arguments)}",
                 f'return_type = "{function.return_type}"',
+                (
+                    f'python_expression = "{function.python_expression}"'
+                    if function.python_expression
+                    else ""
+                ),
                 "",
             ]
         )
@@ -120,12 +130,34 @@ def _function_from_callable(
         return None, "signature is not inspectable"
 
     parameter_types: list[str] = []
+    parameter_kinds: list[inspect._ParameterKind] = []
+    parameter_names: list[str] = []
+    default_arguments: list[str] = []
+    saw_optional = False
     for parameter in signature.parameters.values():
         if parameter.kind in {
             inspect.Parameter.VAR_POSITIONAL,
             inspect.Parameter.VAR_KEYWORD,
         }:
             return None, "varargs/kwargs are not supported"
+        if parameter.kind not in {
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        }:
+            return None, "unsupported parameter kind"
+        if parameter.default is inspect.Signature.empty:
+            if saw_optional:
+                return None, "required parameter appears after optional parameter"
+        else:
+            saw_optional = True
+            serialized_default = _serialize_default_argument(parameter.default)
+            if serialized_default is None:
+                return (
+                    None,
+                    f"default value for `{parameter.name}` is not representable in schema",
+                )
+            default_arguments.append(serialized_default)
         parameter_types.append(
             _map_annotation(
                 parameter.annotation,
@@ -133,6 +165,22 @@ def _function_from_callable(
                 unknown_parameter_fallback=unknown_parameter_fallback,
             )
         )
+        parameter_kinds.append(parameter.kind)
+        parameter_names.append(parameter.name)
+
+    required_parameter_count = len(parameter_types) - len(default_arguments)
+    python_expression = ""
+    if inspect.Parameter.KEYWORD_ONLY in parameter_kinds:
+        call_parts: list[str] = []
+        for index, (parameter_kind, parameter_name) in enumerate(
+            zip(parameter_kinds, parameter_names)
+        ):
+            placeholder = f"{{arg{index}}}"
+            if parameter_kind is inspect.Parameter.KEYWORD_ONLY:
+                call_parts.append(f"{parameter_name}={placeholder}")
+            else:
+                call_parts.append(placeholder)
+        python_expression = f"{module_name}.{name}({', '.join(call_parts)})"
 
     return (
         GeneratedFunction(
@@ -140,6 +188,9 @@ def _function_from_callable(
             symbol_name=f"{module_name}.{name}",
             parameter_types=tuple(parameter_types),
             return_type=_map_annotation(signature.return_annotation, for_return=True),
+            required_parameter_count=required_parameter_count,
+            default_arguments=tuple(default_arguments),
+            python_expression=python_expression,
         ),
         None,
     )
@@ -247,3 +298,9 @@ def _is_file_like_annotation(annotation: Any) -> bool:
 def _toml_string_list(values: tuple[str, ...]) -> str:
     quoted = ", ".join(f'"{value}"' for value in values)
     return f"[{quoted}]"
+
+
+def _serialize_default_argument(value: Any) -> str | None:
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return repr(value)
+    return None

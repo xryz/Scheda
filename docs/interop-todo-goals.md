@@ -64,7 +64,7 @@ Needed features:
 - Done: stubgen supports union/optional annotations.
 - Done: stubgen maps path-like and file-like annotations to usable schema scalar types.
 - Done: stubgen reports callable skip reasons in CLI output.
-- Generate expression-template or wrapper shims for functions that need keyword/default adaptation.
+- Done: stubgen emits `python_expression` shims for keyword-only/default adaptation cases.
 
 ### 5. Import/package dependency metadata
 
