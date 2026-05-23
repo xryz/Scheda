@@ -29,6 +29,7 @@ COMPAT_LIBRARIES = "libraries_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
 COMPAT_VOCABULARY = "vocabulary_json_v1"
 COMPAT_RUN_EXAMPLES = "run_examples_json_v1"
+COMPAT_READABILITY = "readability_json_v1"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -210,6 +211,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Return exit code 2 when one or more examples are skipped.",
     )
 
+    readability_parser = subcommands.add_parser(
+        "readability",
+        help="Estimate reading difficulty and assumed knowledge for a .ct file.",
+    )
+    readability_parser.add_argument("path", type=Path)
+    readability_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output readability profile as JSON.",
+    )
+
     stub_parser = subcommands.add_parser(
         "generate-stub",
         help="Generate a library schema stub from a Python module.",
@@ -306,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
             strict_skips=args.strict_skips,
         )
+    if args.command == "readability":
+        return _readability_command(path=args.path, as_json=args.json)
     if args.command == "generate-stub":
         return _generate_stub_command(
             module=args.module,
@@ -1334,6 +1348,122 @@ def _run_examples_command(path: Path, as_json: bool, strict_skips: bool) -> int:
             print(f"- {error.library_name} ({error.schema_path.name}): {error.message}")
         return 1
     return exit_code
+
+
+def _readability_command(path: Path, as_json: bool) -> int:
+    try:
+        source = path.read_text(encoding="utf-8")
+        summary = validate_file_with_summary(path)
+    except ClearTextError as error:
+        if as_json:
+            payload = _json_failure_payload(
+                command="readability",
+                compat=COMPAT_READABILITY,
+                path=path,
+                error_payload=_error_payload(error, source if "source" in locals() else None),
+            )
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
+        print(error.render(source) if "source" in locals() else str(error), file=sys.stderr)
+        return 1
+
+    by_id = {
+        f"{library.namespace}@{library.version}": library
+        for library in list_libraries()
+    }
+    library_profiles: list[dict] = []
+    assumed_knowledge: set[str] = set()
+    domain_knowledge: set[str] = set()
+    reading_level_hints: list[str] = []
+    for resolved in summary.resolved_libraries:
+        library_id = f"{resolved.namespace}@{resolved.version}"
+        contract = by_id.get(library_id)
+        if contract is None:
+            continue
+        if contract.reading_level:
+            reading_level_hints.append(contract.reading_level)
+        assumed_knowledge.update(contract.assumed_knowledge)
+        domain_knowledge.update(contract.domain_knowledge)
+        library_profiles.append(
+            {
+                "library_name": contract.name,
+                "library_id": library_id,
+                "reading_level": contract.reading_level,
+                "assumed_knowledge": list(contract.assumed_knowledge),
+                "domain_knowledge": list(contract.domain_knowledge),
+            }
+        )
+
+    score = _readability_score(summary, reading_level_hints)
+    level, grade_band = _readability_level(score)
+    payload = {
+        "schema_version": JSON_SCHEMA_VERSION,
+        "command": "readability",
+        "compat": COMPAT_READABILITY,
+        "ok": True,
+        "path": str(path),
+        "warnings": _warnings_payload(summary),
+        "summary": _validation_summary_payload(summary),
+        "readability": {
+            "score": score,
+            "level": level,
+            "grade_band": grade_band,
+            "library_profiles": sorted(library_profiles, key=lambda item: item["library_id"]),
+            "assumed_knowledge": sorted(assumed_knowledge),
+            "domain_knowledge": sorted(domain_knowledge),
+        },
+    }
+    if as_json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+
+    print(f"Readability profile for {path}:")
+    print(f"- level: {level} ({grade_band})")
+    print(f"- score: {score} (1=light, 8=dense)")
+    if library_profiles:
+        print("- library reading hints:")
+        for item in sorted(library_profiles, key=lambda row: row["library_id"]):
+            if item["reading_level"]:
+                print(f"  - {item['library_id']}: {item['reading_level']}")
+            else:
+                print(f"  - {item['library_id']}: (no reading level declared)")
+    if assumed_knowledge:
+        print(f"- assumed knowledge: {', '.join(sorted(assumed_knowledge))}")
+    if domain_knowledge:
+        print(f"- domain knowledge: {', '.join(sorted(domain_knowledge))}")
+    return 0
+
+
+def _readability_score(summary, reading_level_hints: list[str]) -> int:
+    score = 1
+    if summary.statement_count > 10:
+        score += 1
+    if summary.statement_count > 25:
+        score += 1
+    if summary.function_count > 0:
+        score += 1
+    if summary.function_count > 3:
+        score += 1
+    if summary.expression_count > 25:
+        score += 1
+    if summary.expression_count > 60:
+        score += 1
+    hint_text = " ".join(reading_level_hints).lower()
+    if "technical" in hint_text or "statistics" in hint_text:
+        score += 1
+    if "advanced" in hint_text:
+        score += 1
+    return min(score, 8)
+
+
+def _readability_level(score: int) -> tuple[str, str]:
+    if score <= 2:
+        return "introductory", "Grade 6-8"
+    if score <= 4:
+        return "intermediate", "Grade 9-10"
+    if score <= 6:
+        return "advanced", "Grade 11-12"
+    return "specialized", "Post-secondary"
 
 
 def _generate_stub_command(

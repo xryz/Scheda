@@ -857,6 +857,41 @@ def test_cli_libraries_json_output(capsys) -> None:
     assert payload["schema_load_errors"] == []
 
 
+def test_cli_readability_plain_output(capsys) -> None:
+    exit_code = main(["readability", "examples/hello.ct"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Readability profile for examples\\hello.ct:" in output
+    assert "- level:" in output
+    assert "- score:" in output
+    assert "cleartext.core@1.0.0" in output
+
+
+def test_cli_readability_json_output(capsys) -> None:
+    exit_code = main(["readability", "examples/hello.ct", "--json"])
+
+    output = capsys.readouterr().out
+    payload = json.loads(output)
+    assert exit_code == 0
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "readability"
+    assert payload["compat"] == "readability_json_v1"
+    assert payload["ok"] is True
+    assert payload["readability"]["score"] >= 1
+    assert payload["readability"]["grade_band"] in {
+        "Grade 6-8",
+        "Grade 9-10",
+        "Grade 11-12",
+        "Post-secondary",
+    }
+    assert any(
+        item["library_id"] == "cleartext.core@1.0.0"
+        for item in payload["readability"]["library_profiles"]
+    )
+    assert payload["readability"]["assumed_knowledge"]
+
+
 def test_cli_libraries_json_error_output(monkeypatch, capsys) -> None:
     class _FakeError:
         library_name = "broken"

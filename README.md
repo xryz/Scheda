@@ -105,6 +105,8 @@ cleartext vocabulary --group-by concept --markdown --output docs/vocabulary.md
 cleartext run-examples
 cleartext run-examples examples --strict-skips
 cleartext run-examples examples --json
+cleartext readability examples/hello.ct
+cleartext readability examples/hello.ct --json
 ```
 
 Library schemas can also define `python_expression` templates for semantic vocabulary
@@ -195,6 +197,7 @@ Supported expressions:
 - named arguments may use commas such as `add numbers using right as 2, left as 1`
 - explicit function composition such as `3 then increment then square`
 - composition may use commas for a more sentence-like cadence, such as `3, then increment, then square`
+  - `then` remains the explicit composition marker
   - each `then <function name>` step passes the previous value as a single argument
 
 ## Philosophy
