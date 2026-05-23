@@ -2941,6 +2941,7 @@ def test_cli_validate_json_warning_payload_fields_are_precise(
         "flask_quality_status_app.ct",
         "fasthtml_status_app.ct",
         "audio_tone_and_midi.ct",
+        "punctuation_media_pipeline.ct",
         "serial_microcontroller_probe.ct",
         "qr_and_markdown_artifacts.ct",
     ],
