@@ -398,6 +398,92 @@ def test_compiles_library_function_named_arguments(monkeypatch) -> None:
     assert "row = \"value=%s unit=%s\" % (5, 's')" in python
 
 
+def test_compiles_object_typed_library_flow(monkeypatch) -> None:
+    object_library = LibraryContract(
+        name="objlib",
+        description="Object flow test library",
+        namespace="cleartext.objlib",
+        version="0.1.0",
+        functions=(
+            FunctionContract(
+                source_name="make object",
+                symbol_name="objlib.make_object",
+                parameter_names=("value",),
+                parameter_types=("number",),
+                required_parameter_count=1,
+                return_type="object",
+                python_expression='{"value": {arg0}}',
+            ),
+            FunctionContract(
+                source_name="read object value",
+                symbol_name="objlib.read_object_value",
+                parameter_names=("item",),
+                parameter_types=("object",),
+                required_parameter_count=1,
+                return_type="number",
+                python_expression="float({arg0}['value'])",
+            ),
+        ),
+    )
+
+    def _patched_resolve_library(name: str, version: str | None = None):
+        if name == "objlib":
+            return object_library
+        return resolve_library_contract(name, version)
+
+    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using objlib.\n\n"
+        "Set item to make object using 5.\n"
+        "Set value to read object value using item.\n"
+        "Show value.\n"
+    )
+
+    assert 'item = {"value": 5}' in python
+    assert "value = float(item['value'])" in python
+
+
+def test_object_typed_library_argument_rejects_non_object(monkeypatch) -> None:
+    object_library = LibraryContract(
+        name="objlib",
+        description="Object flow test library",
+        namespace="cleartext.objlib",
+        version="0.1.0",
+        functions=(
+            FunctionContract(
+                source_name="read object value",
+                symbol_name="objlib.read_object_value",
+                parameter_names=("item",),
+                parameter_types=("object",),
+                required_parameter_count=1,
+                return_type="number",
+                python_expression="float({arg0}['value'])",
+            ),
+        ),
+    )
+
+    def _patched_resolve_library(name: str, version: str | None = None):
+        if name == "objlib":
+            return object_library
+        return resolve_library_contract(name, version)
+
+    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+
+    with pytest.raises(ClearTextError, match="Expected `object` but got `integer`"):
+        compile_source(
+            "using core.\n"
+            "using io.\n"
+            "using objlib.\n\n"
+            "Set value to read object value using 5.\n"
+            "Show value.\n"
+        )
+
+
 def test_optional_library_parameters_reject_too_many_arguments(monkeypatch) -> None:
     optional_library = LibraryContract(
         name="optlib",
@@ -1642,6 +1728,37 @@ def test_cli_generate_stub_supports_optional_union_path_and_file_annotations(
     assert 'parameter_types = ["integer"]' in output
     assert 'parameter_types = ["number"]' in output
     assert output.count('parameter_types = ["string"]') >= 3
+
+
+def test_cli_generate_stub_maps_custom_class_annotations_to_object(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    module_name = f"stubmod_{uuid.uuid4().hex}"
+    module_path = tmp_path / f"{module_name}.py"
+    module_path.write_text(
+        "class Payload:\n"
+        "    pass\n\n"
+        "def read_payload(value: Payload) -> Payload:\n"
+        "    return value\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    exit_code = main(
+        [
+            "generate-stub",
+            "--module",
+            module_name,
+            "--name",
+            "gen_object",
+            "--stdout",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert 'parameter_types = ["object"]' in output
+    assert 'return_type = "object"' in output
 
 
 def test_cli_compile_strict_warnings_plain_fails_and_skips_output(

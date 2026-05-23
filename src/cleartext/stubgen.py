@@ -221,6 +221,8 @@ def _map_annotation(
         return "float"
     if annotation is str:
         return "string"
+    if inspect.isclass(annotation):
+        return "object"
 
     origin = get_origin(annotation)
     args = get_args(annotation)

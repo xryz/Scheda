@@ -191,6 +191,8 @@ ClearText makes only mechanical assumptions defined by the language, such as obv
 - `"hello"` is a string
 - `true` and `false` are booleans
 
+Contract-declared types now include `object` for opaque reference-style values passed between library calls.
+
 It does not "think through" application consequences. If duplicate email handling, database uniqueness, or another domain rule is required, that requirement must be declared by a loaded library contract.
 
 ## Architecture Direction

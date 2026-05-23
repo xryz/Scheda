@@ -23,8 +23,8 @@ from cleartext.libraries import (
 )
 from cleartext.libraries.contracts import LibraryContract
 
-TypeName = Literal["integer", "float", "number", "string", "boolean", "unknown"]
-SUPPORTED_TYPE_NAMES = {"integer", "float", "number", "string", "boolean"}
+TypeName = Literal["integer", "float", "number", "string", "boolean", "object", "unknown"]
+SUPPORTED_TYPE_NAMES = {"integer", "float", "number", "string", "boolean", "object"}
 ITERABLE_DECLARED_TYPE_RE = re.compile(r"iterable\[(.+)\]\Z")
 
 

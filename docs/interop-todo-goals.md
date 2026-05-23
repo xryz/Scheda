@@ -28,7 +28,7 @@ Many Python APIs are object-first: `Path(...).rglob(...)`, `DataFrame.mean()`, `
 
 Needed features:
 
-- Object/reference type support, even if initially opaque.
+- Done: object/reference type support with contract-level `object` typing.
 - Method-call syntax or a desugaring to helper calls.
 - Property/attribute access.
 - Optional object lifetime rules for UI/context-heavy libraries.
