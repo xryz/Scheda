@@ -625,6 +625,8 @@ def _libraries_command(verbose: bool, as_json: bool, check_deps: bool = False) -
                         "examples": list(function.examples),
                         "symbol_name": function.symbol_name,
                         "parameter_types": list(function.parameter_types),
+                        "required_parameter_count": function.required_parameter_count,
+                        "default_arguments": list(function.default_arguments),
                         "return_type": function.return_type,
                         "python_expression": function.python_expression,
                     }
@@ -706,6 +708,17 @@ def _libraries_command(verbose: bool, as_json: bool, check_deps: bool = False) -
                             f"    - {function.source_name} -> {function.symbol_name} "
                             f"({params}) -> {function.return_type}"
                         )
+                        if function.required_parameter_count < len(function.parameter_types):
+                            optional_count = (
+                                len(function.parameter_types) - function.required_parameter_count
+                            )
+                            print(
+                                f"      optional trailing args: {optional_count}"
+                            )
+                        if function.default_arguments:
+                            print(
+                                f"      default arguments: {', '.join(function.default_arguments)}"
+                            )
                         if function.aliases:
                             print(f"      aliases: {', '.join(function.aliases)}")
                         if function.category:
@@ -796,6 +809,8 @@ def _search_functions_command(
                     "examples": list(function.examples),
                     "symbol_name": function.symbol_name,
                     "parameter_types": list(function.parameter_types),
+                    "required_parameter_count": function.required_parameter_count,
+                    "default_arguments": list(function.default_arguments),
                     "return_type": function.return_type,
                     "python_expression": function.python_expression,
                 }
@@ -1022,6 +1037,8 @@ def _vocabulary_command(
                 "examples": list(function.examples),
                 "symbol_name": function.symbol_name,
                 "parameter_types": list(function.parameter_types),
+                "required_parameter_count": function.required_parameter_count,
+                "default_arguments": list(function.default_arguments),
                 "return_type": function.return_type,
                 "python_expression": function.python_expression,
             }

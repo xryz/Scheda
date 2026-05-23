@@ -33,6 +33,7 @@ class FunctionSignature:
     name: str
     symbol_name: str
     parameter_types: list[str]
+    required_parameter_count: int
     return_type: str
 
 
@@ -56,6 +57,7 @@ class TypeChecker:
                     name=statement.name,
                     symbol_name=statement.python_name,
                     parameter_types=[expect.type_name for expect in statement.expects],
+                    required_parameter_count=len(statement.expects),
                     return_type="unknown",
                 )
         for statement in self.program.statements:
@@ -97,6 +99,7 @@ class TypeChecker:
                     name=function.source_name,
                     symbol_name=function.symbol_name,
                     parameter_types=list(function.parameter_types),
+                    required_parameter_count=function.required_parameter_count,
                     return_type=function.return_type,
                 )
                 signatures[function.source_name] = signature
@@ -138,6 +141,7 @@ class TypeChecker:
                 name=statement.name,
                 symbol_name=statement.python_name,
                 parameter_types=[expect.type_name for expect in statement.expects],
+                required_parameter_count=len(statement.expects),
                 return_type=return_type,
             )
             return None
@@ -223,10 +227,17 @@ class TypeChecker:
             signature = functions.get(expression.name)
             if signature is None:
                 raise unknown_function(expression.name, expression.span)
-            if len(signature.parameter_types) != len(expression.arguments):
+            actual_count = len(expression.arguments)
+            min_count = signature.required_parameter_count
+            max_count = len(signature.parameter_types)
+            if not (min_count <= actual_count <= max_count):
+                if min_count == max_count:
+                    expected_message = f"{max_count} argument(s)"
+                else:
+                    expected_message = f"between {min_count} and {max_count} argument(s)"
                 raise type_error(
-                    f"`{expression.name}` expects {len(signature.parameter_types)} argument(s), "
-                    f"but got {len(expression.arguments)}.",
+                    f"`{expression.name}` expects {expected_message}, "
+                    f"but got {actual_count}.",
                     expression.span,
                 )
             for expected, argument in zip(signature.parameter_types, expression.arguments):

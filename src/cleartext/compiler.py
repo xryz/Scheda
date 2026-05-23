@@ -299,6 +299,16 @@ class PythonBackend:
                 f"{{arg{index}}}",
                 self._compile_expression(argument),
             )
+        total_params = len(expression.expected_parameter_types)
+        provided = len(expression.arguments)
+        missing = total_params - provided
+        if missing > 0:
+            trailing_defaults = expression.default_arguments[-missing:]
+            for offset, default_value in enumerate(trailing_defaults):
+                rendered = rendered.replace(
+                    f"{{arg{provided + offset}}}",
+                    default_value,
+                )
         return rendered
 
 

@@ -13,6 +13,8 @@ class FunctionTarget:
     symbol_name: str
     target_id: str
     parameter_types: tuple[str, ...]
+    required_parameter_count: int
+    default_arguments: tuple[str, ...]
     return_type: str
     python_expression: str = ""
 
@@ -121,6 +123,8 @@ class IRCall(IRNode):
     symbol_name: str
     target_id: str
     expected_parameter_types: tuple[str, ...]
+    required_parameter_count: int
+    default_arguments: tuple[str, ...]
     declared_return_type: str
     resolved_type: str
     python_expression: str
@@ -182,6 +186,8 @@ class IRLowerer:
                     symbol_name=function.symbol_name,
                     target_id=f"{library_id}:{function.symbol_name}",
                     parameter_types=tuple(function.parameter_types),
+                    required_parameter_count=function.required_parameter_count,
+                    default_arguments=tuple(function.default_arguments),
                     return_type=function.return_type,
                     python_expression=function.python_expression,
                 )
@@ -194,6 +200,8 @@ class IRLowerer:
                     symbol_name=statement.python_name,
                     target_id=f"local:{statement.python_name}",
                     parameter_types=tuple(expect.type_name for expect in statement.expects),
+                    required_parameter_count=len(statement.expects),
+                    default_arguments=(),
                     return_type="unknown",
                 )
         return targets
@@ -316,6 +324,8 @@ class IRLowerer:
                     symbol_name=expression.python_name,
                     target_id=f"local:{expression.python_name}",
                     parameter_types=(),
+                    required_parameter_count=0,
+                    default_arguments=(),
                     return_type="unknown",
                     python_expression="",
                 ),
@@ -325,6 +335,8 @@ class IRLowerer:
                 symbol_name=target.symbol_name,
                 target_id=target.target_id,
                 expected_parameter_types=target.parameter_types,
+                required_parameter_count=target.required_parameter_count,
+                default_arguments=target.default_arguments,
                 declared_return_type=target.return_type,
                 resolved_type=self._resolved_type(expression, target.return_type),
                 python_expression=target.python_expression,
@@ -439,6 +451,9 @@ def _serialize_expression(expression: IRExpression) -> dict:
         payload["symbol_name"] = expression.symbol_name
         payload["target_id"] = expression.target_id
         payload["expected_parameter_types"] = list(expression.expected_parameter_types)
+        payload["required_parameter_count"] = expression.required_parameter_count
+        if expression.default_arguments:
+            payload["default_arguments"] = list(expression.default_arguments)
         payload["declared_return_type"] = expression.declared_return_type
         payload["resolved_type"] = expression.resolved_type
         if expression.python_expression:

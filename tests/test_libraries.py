@@ -102,6 +102,8 @@ def test_parse_function_contract_accepts_python_expression_template() -> None:
                     "symbol_name": "demo.double_value",
                     "parameter_types": ["number"],
                     "return_type": "number",
+                    "required_parameter_count": 0,
+                    "default_arguments": ["2"],
                     "python_expression": "({arg0} * 2)",
                     "aliases": ["double number", "twice value"],
                     "category": "math",
@@ -115,11 +117,73 @@ def test_parse_function_contract_accepts_python_expression_template() -> None:
 
     function = contract.functions[0]
     assert function.python_expression == "({arg0} * 2)"
+    assert function.required_parameter_count == 0
+    assert function.default_arguments == ("2",)
     assert function.aliases == ("double number", "twice value")
     assert function.category == "math"
     assert function.concepts == ("scaling",)
     assert function.keywords == ("double", "times two")
     assert function.examples == ("Set value to double value using 3.",)
+
+
+def test_parse_function_contract_defaults_required_parameter_count() -> None:
+    contract = libraries._parse_library_contract(
+        {
+            "name": "demo",
+            "description": "Demo contract",
+            "functions": [
+                {
+                    "source_name": "sum numbers",
+                    "symbol_name": "demo.sum_numbers",
+                    "parameter_types": ["number", "number"],
+                    "return_type": "number",
+                }
+            ],
+        }
+    )
+
+    function = contract.functions[0]
+    assert function.required_parameter_count == 2
+    assert function.default_arguments == ()
+
+
+def test_parse_function_contract_rejects_invalid_required_parameter_count() -> None:
+    with pytest.raises(ValueError, match="`required_parameter_count` must be between 0 and 2"):
+        libraries._parse_library_contract(
+            {
+                "name": "demo",
+                "description": "Demo contract",
+                "functions": [
+                    {
+                        "source_name": "sum numbers",
+                        "symbol_name": "demo.sum_numbers",
+                        "parameter_types": ["number", "number"],
+                        "required_parameter_count": 3,
+                        "return_type": "number",
+                    }
+                ],
+            }
+        )
+
+
+def test_parse_function_contract_rejects_default_argument_count_mismatch() -> None:
+    with pytest.raises(ValueError, match="`default_arguments` must provide exactly 1 trailing"):
+        libraries._parse_library_contract(
+            {
+                "name": "demo",
+                "description": "Demo contract",
+                "functions": [
+                    {
+                        "source_name": "sum numbers",
+                        "symbol_name": "demo.sum_numbers",
+                        "parameter_types": ["number", "number"],
+                        "required_parameter_count": 1,
+                        "default_arguments": [],
+                        "return_type": "number",
+                    }
+                ],
+            }
+        )
 
 
 def test_inspect_library_dependencies_reports_missing_modules(monkeypatch) -> None:

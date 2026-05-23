@@ -8,8 +8,10 @@ import pytest
 from cleartext import ir
 from cleartext.cli import main
 from cleartext.compiler import compile_source, lower_source_to_ir
+from cleartext.errors import ClearTextError
 from cleartext.libraries import get_library as get_library_contract
-from cleartext.libraries.contracts import LibraryContract
+from cleartext.libraries import resolve_library as resolve_library_contract
+from cleartext.libraries.contracts import FunctionContract, LibraryContract
 
 
 def test_compiles_set_show_and_arithmetic() -> None:
@@ -301,6 +303,80 @@ def test_compiler_resolves_library_function_alias() -> None:
     assert "str(functools.reduce(" in python
     assert "json.loads(response)" in python
     assert "project_name =" in python
+
+
+def test_compiles_optional_library_parameters_with_default_arguments(monkeypatch) -> None:
+    optional_library = LibraryContract(
+        name="optlib",
+        description="Optional parameter test library",
+        namespace="cleartext.optlib",
+        version="0.1.0",
+        functions=(
+            FunctionContract(
+                source_name="format metric",
+                symbol_name="optlib.format_metric",
+                parameter_types=("number", "string"),
+                required_parameter_count=1,
+                default_arguments=("'ms'",),
+                return_type="string",
+                python_expression='"value=%s unit=%s" % ({arg0}, {arg1})',
+            ),
+        ),
+    )
+
+    def _patched_resolve_library(name: str, version: str | None = None):
+        if name == "optlib":
+            return optional_library
+        return resolve_library_contract(name, version)
+
+    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using optlib.\n\n"
+        "Set row to format metric using 5.\n"
+        "Show row.\n"
+    )
+
+    assert "row = \"value=%s unit=%s\" % (5, 'ms')" in python
+
+
+def test_optional_library_parameters_reject_too_many_arguments(monkeypatch) -> None:
+    optional_library = LibraryContract(
+        name="optlib",
+        description="Optional parameter test library",
+        namespace="cleartext.optlib",
+        version="0.1.0",
+        functions=(
+            FunctionContract(
+                source_name="format metric",
+                symbol_name="optlib.format_metric",
+                parameter_types=("number", "string"),
+                required_parameter_count=1,
+                default_arguments=("'ms'",),
+                return_type="string",
+            ),
+        ),
+    )
+
+    def _patched_resolve_library(name: str, version: str | None = None):
+        if name == "optlib":
+            return optional_library
+        return resolve_library_contract(name, version)
+
+    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+
+    with pytest.raises(ClearTextError, match="expects between 1 and 2 argument\\(s\\), but got 3"):
+        compile_source(
+            "using core.\n"
+            "using io.\n"
+            "using optlib.\n\n"
+            "Set row to format metric using 5 and \"ms\" and \"extra\".\n"
+            "Show row.\n"
+        )
 
 
 def test_lowers_using_with_explicit_version_selector() -> None:

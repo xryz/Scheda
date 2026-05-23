@@ -82,6 +82,7 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
     concepts = tuple(_require_string_list(data, "concepts", required=False))
     keywords = tuple(_require_string_list(data, "keywords", required=False))
     examples = tuple(_require_string_list(data, "examples", required=False))
+    default_arguments = tuple(_require_string_list(data, "default_arguments", required=False))
     category = _require_string(data, "category", required=False)
     if any(not alias.strip() for alias in aliases):
         raise ValueError("`aliases` must contain non-empty strings.")
@@ -92,6 +93,24 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
     if any(not example.strip() for example in examples):
         raise ValueError("`examples` must contain non-empty strings.")
     source_name = _require_string(data, "source_name")
+    parameter_types = tuple(_require_string_list(data, "parameter_types", required=True))
+    required_parameter_count = _require_int(
+        data,
+        "required_parameter_count",
+        required=False,
+        default=len(parameter_types),
+    )
+    if required_parameter_count < 0 or required_parameter_count > len(parameter_types):
+        raise ValueError(
+            "`required_parameter_count` must be between 0 and "
+            f"{len(parameter_types)} for function `{source_name}`."
+        )
+    expected_default_count = len(parameter_types) - required_parameter_count
+    if expected_default_count != len(default_arguments):
+        raise ValueError(
+            f"`default_arguments` must provide exactly {expected_default_count} trailing "
+            f"default value(s) for function `{source_name}`."
+        )
     if source_name in aliases:
         raise ValueError("`aliases` cannot contain the same phrase as `source_name`.")
     lowered_concepts = {concept.lower() for concept in concepts}
@@ -106,8 +125,10 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
     return FunctionContract(
         source_name=source_name,
         symbol_name=_require_string(data, "symbol_name"),
-        parameter_types=tuple(_require_string_list(data, "parameter_types", required=True)),
+        parameter_types=parameter_types,
         return_type=_require_string(data, "return_type"),
+        required_parameter_count=required_parameter_count,
+        default_arguments=default_arguments,
         python_expression=_require_string(data, "python_expression", required=False),
         aliases=aliases,
         category=category,
@@ -147,6 +168,17 @@ def _require_string_list(data: dict[str, Any], key: str, required: bool) -> list
     value = data[key]
     if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
         raise ValueError(f"`{key}` must be an array of strings.")
+    return value
+
+
+def _require_int(data: dict[str, Any], key: str, required: bool, default: int) -> int:
+    if key not in data:
+        if required:
+            raise ValueError(f"`{key}` is required.")
+        return default
+    value = data[key]
+    if not isinstance(value, int):
+        raise ValueError(f"`{key}` must be an integer.")
     return value
 
 
