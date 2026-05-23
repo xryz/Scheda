@@ -1,0 +1,7 @@
+using io.
+using cad.
+
+Set block to make box model using 80, 40, 12.
+Set bracket to add center hole using block, 12.
+Set output_file to save cad model as step using bracket, "examples/output/bracket.step".
+Show output_file.

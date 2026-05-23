@@ -1,5 +1,5 @@
 using io.
 using math.
 
-Set rounded_root to 15 then square root then round up.
+Set rounded_root to 15, then square root, round up.
 Show rounded_root.

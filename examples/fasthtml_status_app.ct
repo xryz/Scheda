@@ -1,0 +1,7 @@
+using io.
+using webapps.
+
+Set app to make fasthtml app using "ClearText FastHTML Status".
+Set app to add fasthtml text page using app, "/", "FastHTML status", "ClearText generated a FastHTML route from readable vocabulary.".
+Set summary to describe fasthtml app using app.
+Show summary.

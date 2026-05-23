@@ -1,0 +1,9 @@
+using io.
+using desktop.
+
+Set screen to describe screen size using "now".
+Set mouse to describe mouse position using "now".
+Set screenshot to save desktop screenshot using "examples/output/desktop_snapshot.png".
+Show screen.
+Show mouse.
+Show screenshot.

@@ -1,0 +1,14 @@
+using io.
+using database.
+
+Set database_path to "examples/output/quality.sqlite".
+Set database to create quality database using database_path.
+Show database.
+Set row_one to add quality measurement using database_path, "line-a", 91.5, 1.2.
+Set row_two to add quality measurement using database_path, "line-b", 87.3, 2.1.
+Set row_three to add quality measurement using database_path, "line-c", 94.8, 0.8.
+Show row_one.
+Show row_two.
+Show row_three.
+Set summary to summarize quality database using database_path.
+Show summary.

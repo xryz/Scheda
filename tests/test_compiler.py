@@ -2931,6 +2931,18 @@ def test_cli_validate_json_warning_payload_fields_are_precise(
         "object_telemetry_flow.ct",
         "object_batch_from_list.ct",
         "feature_showcase.ct",
+        "sqlite_quality_store.ct",
+        "plotly_quality_chart.ct",
+        "pil_badge_image.ct",
+        "desktop_window_tk.ct",
+        "pyautogui_desktop_snapshot.ct",
+        "cadquery_bracket_model.ct",
+        "office_excel_com_report.ct",
+        "flask_quality_status_app.ct",
+        "fasthtml_status_app.ct",
+        "audio_tone_and_midi.ct",
+        "serial_microcontroller_probe.ct",
+        "qr_and_markdown_artifacts.ct",
     ],
 )
 def test_richer_examples_compile_and_validate(example_name: str, capsys) -> None:

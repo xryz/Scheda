@@ -1,0 +1,46 @@
+name = "hardware"
+namespace = "cleartext.hardware"
+version = "0.1.0"
+description = "Semantic ClearText vocabulary for serial devices, USB-adjacent controls, and microcontroller command experiments."
+reading_level = "basic maker electronics literacy"
+assumed_knowledge = ["serial port", "baud rate", "device command"]
+domain_knowledge = ["pyserial", "microcontrollers"]
+requires = ["serial"]
+python_imports = ["import serial", "import serial.tools.list_ports"]
+
+[[functions]]
+source_name = "describe serial ports"
+symbol_name = "hardware.describe_serial_ports"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = '(lambda ports: "serial ports=none found" if not ports else "serial ports=" + ", ".join(f"{port.device} ({port.description})" for port in ports))(list(serial.tools.list_ports.comports()))'
+aliases = ["list serial ports", "scan serial ports"]
+category = "hardware"
+concepts = ["device discovery"]
+keywords = ["serial", "usb", "microcontroller"]
+
+[[functions]]
+source_name = "make serial command"
+symbol_name = "hardware.make_serial_command"
+parameter_names = ["port", "baud_rate", "command"]
+parameter_types = ["string", "integer", "string"]
+return_type = "object"
+python_expression = '{"port": str({arg0}), "baud_rate": int({arg1}), "command": str({arg2})}'
+aliases = ["prepare microcontroller command"]
+category = "hardware"
+concepts = ["command"]
+keywords = ["serial", "arduino", "microcontroller"]
+
+[[functions]]
+source_name = "send serial command"
+symbol_name = "hardware.send_serial_command"
+parameter_names = ["command_ref", "timeout_seconds"]
+parameter_types = ["object", "number"]
+return_type = "string"
+required_parameter_count = 1
+default_arguments = ["2.0"]
+python_expression = '(lambda device: (device.write({arg0}["command"].encode("utf-8")), response := device.readline().decode("utf-8", errors="replace").strip(), device.close(), response)[-1])(serial.Serial({arg0}["port"], {arg0}["baud_rate"], timeout=float({arg1})))'
+aliases = ["send microcontroller command"]
+category = "hardware"
+concepts = ["device communication"]
+keywords = ["serial", "arduino", "microcontroller"]

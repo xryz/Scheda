@@ -1,0 +1,9 @@
+using io.
+using data_apps.
+
+Set image to create blank image using 640, 360, "white".
+Set boxed to draw rectangle on image using image, 24, 24, 616, 336.
+Set titled to draw text on image using boxed, "ClearText artifact pipeline", 60, 90.
+Set labeled to draw text on image using titled, "semantic vocabulary -> Python output", 60, 150.
+Set output_file to save image as using labeled, "examples/output/cleartext_badge.png".
+Show output_file.

@@ -1,0 +1,32 @@
+name = "office"
+namespace = "cleartext.office"
+version = "0.1.0"
+description = "Semantic ClearText vocabulary for Windows Office COM experiments through pywin32."
+reading_level = "general literacy with spreadsheet concepts"
+assumed_knowledge = ["Excel workbook", "worksheet", "cell"]
+domain_knowledge = ["pywin32", "Office COM", "Windows automation"]
+requires = ["win32com.client"]
+python_imports = ["import pathlib", "import win32com.client"]
+
+[[functions]]
+source_name = "create excel workbook"
+symbol_name = "office.create_excel_workbook"
+parameter_names = ["path", "sheet_name"]
+parameter_types = ["string", "string"]
+return_type = "object"
+python_expression = '(lambda target, excel: (target.parent.mkdir(parents=True, exist_ok=True), workbook := excel.Workbooks.Add(), setattr(workbook.Worksheets(1), "Name", str({arg1})), workbook.SaveAs(str(target.resolve())), {"excel": excel, "workbook": workbook, "path": str(target.resolve())})[-1])(pathlib.Path({arg0}), win32com.client.Dispatch("Excel.Application"))'
+
+[[functions]]
+source_name = "write excel cell"
+symbol_name = "office.write_excel_cell"
+parameter_names = ["workbook", "cell", "value"]
+parameter_types = ["object", "string", "string"]
+return_type = "object"
+python_expression = '(setattr({arg0}["workbook"].Worksheets(1).Range(str({arg1})), "Value", str({arg2})), {arg0}["workbook"].Save(), {arg0})[-1]'
+
+[[functions]]
+source_name = "close excel workbook"
+symbol_name = "office.close_excel_workbook"
+parameter_types = ["object"]
+return_type = "string"
+python_expression = '({arg0}["workbook"].Close(SaveChanges=True), {arg0}["excel"].Quit(), {arg0}["path"])[-1]'

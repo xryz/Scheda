@@ -1,0 +1,63 @@
+name = "data_apps"
+namespace = "cleartext.data_apps"
+version = "0.1.0"
+description = "Semantic ClearText vocabulary for HTML charts and image editing artifacts."
+reading_level = "general literacy with files, tables, charts, and images"
+assumed_knowledge = ["chart", "image", "file path"]
+domain_knowledge = ["Plotly", "Pillow"]
+requires = ["plotly", "PIL"]
+python_imports = ["import pathlib", "import plotly.graph_objects as go", "from PIL import Image, ImageDraw"]
+
+[[functions]]
+source_name = "create bar chart"
+symbol_name = "data_apps.create_bar_chart"
+parameter_names = ["labels", "values", "title"]
+parameter_types = ["iterable[string]", "iterable[number]", "string"]
+return_type = "object"
+python_expression = 'go.Figure(data=[go.Bar(x=[str(item) for item in {arg0}], y=[float(value) for value in {arg1}])], layout={"title": str({arg2})})'
+
+[[functions]]
+source_name = "create line chart"
+symbol_name = "data_apps.create_line_chart"
+parameter_names = ["labels", "values", "title"]
+parameter_types = ["iterable[string]", "iterable[number]", "string"]
+return_type = "object"
+python_expression = 'go.Figure(data=[go.Scatter(x=[str(item) for item in {arg0}], y=[float(value) for value in {arg1}], mode="lines+markers")], layout={"title": str({arg2})})'
+
+[[functions]]
+source_name = "save chart as html"
+symbol_name = "data_apps.save_chart_as_html"
+parameter_types = ["object", "string"]
+return_type = "string"
+python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), {arg0}.write_html(str(target), include_plotlyjs="cdn"), str(target))[-1])(pathlib.Path({arg1}))'
+
+[[functions]]
+source_name = "create blank image"
+symbol_name = "data_apps.create_blank_image"
+parameter_names = ["width", "height", "color"]
+parameter_types = ["integer", "integer", "string"]
+return_type = "object"
+python_expression = 'Image.new("RGB", (int({arg0}), int({arg1})), str({arg2}))'
+
+[[functions]]
+source_name = "draw text on image"
+symbol_name = "data_apps.draw_text_on_image"
+parameter_names = ["image", "text", "x", "y"]
+parameter_types = ["object", "string", "integer", "integer"]
+return_type = "object"
+python_expression = '(lambda copy: (ImageDraw.Draw(copy).text((int({arg2}), int({arg3})), str({arg1}), fill="black"), copy)[-1])({arg0}.copy())'
+
+[[functions]]
+source_name = "draw rectangle on image"
+symbol_name = "data_apps.draw_rectangle_on_image"
+parameter_names = ["image", "x1", "y1", "x2", "y2"]
+parameter_types = ["object", "integer", "integer", "integer", "integer"]
+return_type = "object"
+python_expression = '(lambda copy: (ImageDraw.Draw(copy).rectangle((int({arg1}), int({arg2}), int({arg3}), int({arg4})), outline="black", width=3), copy)[-1])({arg0}.copy())'
+
+[[functions]]
+source_name = "save image as"
+symbol_name = "data_apps.save_image_as"
+parameter_types = ["object", "string"]
+return_type = "string"
+python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), {arg0}.save(str(target)), str(target))[-1])(pathlib.Path({arg1}))'

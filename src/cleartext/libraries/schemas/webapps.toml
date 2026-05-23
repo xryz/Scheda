@@ -1,0 +1,80 @@
+name = "webapps"
+namespace = "cleartext.webapps"
+version = "0.1.0"
+description = "Semantic ClearText vocabulary for small Flask and FastHTML web apps."
+reading_level = "general literacy with web pages and routes"
+assumed_knowledge = ["web page", "route", "app"]
+domain_knowledge = ["Flask", "FastHTML"]
+requires = ["flask", "fasthtml"]
+python_imports = ["from fasthtml.common import FastHTML, H1, P, Title", "from flask import Flask"]
+
+[[functions]]
+source_name = "make flask app"
+symbol_name = "webapps.make_flask_app"
+parameter_names = ["title"]
+parameter_types = ["string"]
+return_type = "object"
+python_expression = '(lambda app: (app.config.__setitem__("CLEAR_TEXT_TITLE", str({arg0})), app)[-1])(Flask(str({arg0}).replace(" ", "_")))'
+aliases = ["create flask application"]
+category = "web app"
+concepts = ["application", "routing"]
+keywords = ["flask", "web", "server"]
+examples = ["Set app to make flask app using \"Factory dashboard\"."]
+
+[[functions]]
+source_name = "add flask text page"
+symbol_name = "webapps.add_flask_text_page"
+parameter_names = ["app", "route", "heading", "body"]
+parameter_types = ["object", "string", "string", "string"]
+return_type = "object"
+python_expression = '(lambda route_text, endpoint, view: ({arg0}.add_url_rule(route_text, endpoint, view), {arg0})[-1])(str({arg1}), "cleartext_" + (str({arg1}).strip("/").replace("/", "_").replace("-", "_") or "home"), (lambda heading, body, app: (lambda: "<!doctype html><html><head><title>" + str(app.config.get("CLEAR_TEXT_TITLE", "ClearText")) + "</title><style>body{font-family:system-ui;margin:2rem;max-width:48rem}code{background:#f2f2f2;padding:.1rem .3rem;border-radius:.25rem}</style></head><body><h1>" + str(heading) + "</h1><p>" + str(body) + "</p></body></html>"))({arg2}, {arg3}, {arg0}))'
+aliases = ["add flask route with text"]
+category = "web app"
+concepts = ["route", "page"]
+keywords = ["flask", "html", "endpoint"]
+
+[[functions]]
+source_name = "describe flask routes"
+symbol_name = "webapps.describe_flask_routes"
+parameter_names = ["app"]
+parameter_types = ["object"]
+return_type = "string"
+python_expression = '"flask routes=" + ", ".join(sorted(str(rule) for rule in {arg0}.url_map.iter_rules() if rule.endpoint != "static"))'
+category = "web app"
+concepts = ["introspection"]
+keywords = ["flask", "url map"]
+
+[[functions]]
+source_name = "make fasthtml app"
+symbol_name = "webapps.make_fasthtml_app"
+parameter_names = ["title"]
+parameter_types = ["string"]
+return_type = "object"
+python_expression = '(lambda app: (setattr(app, "cleartext_title", str({arg0})), app)[-1])(FastHTML())'
+aliases = ["create fasthtml application"]
+category = "web app"
+concepts = ["application", "routing"]
+keywords = ["fasthtml", "web", "server"]
+
+[[functions]]
+source_name = "add fasthtml text page"
+symbol_name = "webapps.add_fasthtml_text_page"
+parameter_names = ["app", "route", "heading", "body"]
+parameter_types = ["object", "string", "string", "string"]
+return_type = "object"
+python_expression = '(lambda handler: ({arg0}.add_route(str({arg1}), handler, methods=["GET"]), {arg0})[-1])((lambda heading, body, app: (lambda _request=None: (Title(getattr(app, "cleartext_title", "ClearText")), H1(str(heading)), P(str(body)))))({arg2}, {arg3}, {arg0}))'
+aliases = ["add fasthtml route with text"]
+category = "web app"
+concepts = ["route", "page"]
+keywords = ["fasthtml", "html", "endpoint"]
+
+[[functions]]
+source_name = "describe fasthtml app"
+symbol_name = "webapps.describe_fasthtml_app"
+parameter_names = ["app"]
+parameter_types = ["object"]
+return_type = "string"
+python_expression = '"fasthtml app routes=" + ", ".join(sorted(set(str(getattr(route, "path", route)) for route in getattr(getattr({arg0}, "router", None), "routes", []))))'
+category = "web app"
+concepts = ["introspection"]
+keywords = ["fasthtml", "url map"]

@@ -2,4 +2,26 @@ name = "database"
 namespace = "cleartext.database"
 version = "1.0.0"
 description = "Database object contracts. Uniqueness and conflict handling must be explicit."
-python_imports = []
+python_imports = ["import pathlib", "import sqlite3"]
+
+[[functions]]
+source_name = "create quality database"
+symbol_name = "database.create_quality_database"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), (con := sqlite3.connect(target)), con.execute("create table if not exists measurements (id integer primary key autoincrement, station text not null, throughput real not null, defect_rate real not null)"), con.close(), str(target))[-1])(pathlib.Path({arg0}))'
+
+[[functions]]
+source_name = "add quality measurement"
+symbol_name = "database.add_quality_measurement"
+parameter_names = ["path", "station", "throughput", "defect_rate"]
+parameter_types = ["string", "string", "number", "number"]
+return_type = "string"
+python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), (con := sqlite3.connect(target)), con.execute("insert into measurements(station, throughput, defect_rate) values (?, ?, ?)", (str({arg1}), float({arg2}), float({arg3}))), con.close(), "stored measurement for " + str({arg1}))[-1])(pathlib.Path({arg0}))'
+
+[[functions]]
+source_name = "summarize quality database"
+symbol_name = "database.summarize_quality_database"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = '(lambda con: (row := con.execute("select count(*), avg(throughput), avg(defect_rate) from measurements").fetchone(), con.close(), "rows=%d; average throughput=%.2f; average defect rate=%.3f" % (int(row[0]), float(row[1] or 0.0), float(row[2] or 0.0)))[-1])(sqlite3.connect(pathlib.Path({arg0})))'

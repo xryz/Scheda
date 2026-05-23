@@ -1,0 +1,7 @@
+using io.
+using media.
+
+Set qr_path to create qr code using "https://example.com/cleartext-demo", "examples/output/cleartext_qr.png".
+Show qr_path.
+Set html_path to render markdown to html using "# ClearText artifact\n\nThis page was rendered from Markdown through semantic library interop.", "examples/output/cleartext_note.html".
+Show html_path.

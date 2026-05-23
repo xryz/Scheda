@@ -1,0 +1,8 @@
+using io.
+using data_apps.
+
+Set stations to ["line-a", "line-b", "line-c", "line-d"].
+Set throughput to [91.5, 87.3, 94.8, 89.2].
+Set chart to create bar chart using stations, throughput, "Throughput by production line".
+Set output_file to save chart as html using chart, "examples/output/throughput_chart.html".
+Show output_file.

@@ -1,0 +1,7 @@
+using io.
+using hardware.
+
+Set ports to describe serial ports using "".
+Show ports.
+Set command to make serial command using "COM3", 115200, "LED ON\n".
+Show command.

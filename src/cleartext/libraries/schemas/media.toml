@@ -1,0 +1,98 @@
+name = "media"
+namespace = "cleartext.media"
+version = "0.1.0"
+description = "Semantic ClearText vocabulary for audio, MIDI, QR codes, and document rendering."
+reading_level = "general literacy with media files"
+assumed_knowledge = ["file path", "audio frequency", "MIDI note"]
+domain_knowledge = ["WAV", "MIDI", "QR code", "Markdown"]
+requires = ["numpy", "mido", "qrcode", "markdown"]
+python_imports = ["import pathlib", "import markdown", "import mido", "import numpy as np", "import qrcode", "import wave"]
+
+[[functions]]
+source_name = "create sine wave"
+symbol_name = "media.create_sine_wave"
+parameter_names = ["frequency", "seconds", "sample_rate"]
+parameter_types = ["number", "number", "integer"]
+return_type = "object"
+required_parameter_count = 2
+default_arguments = ["44100"]
+python_expression = '0.5 * np.sin(2 * np.pi * float({arg0}) * np.linspace(0, float({arg1}), int(int({arg2}) * float({arg1})), endpoint=False))'
+aliases = ["make tone samples"]
+category = "audio"
+concepts = ["synthesis"]
+keywords = ["wav", "sine", "tone"]
+examples = ["Set tone to create sine wave using 440 and 1.0."]
+
+[[functions]]
+source_name = "save wave file"
+symbol_name = "media.save_wave_file"
+parameter_names = ["samples", "path", "sample_rate"]
+parameter_types = ["object", "string", "integer"]
+return_type = "string"
+required_parameter_count = 2
+default_arguments = ["44100"]
+python_expression = '(lambda target, data: (target.parent.mkdir(parents=True, exist_ok=True), pcm := (np.clip(np.asarray(data, dtype=float), -1.0, 1.0) * 32767).astype("<i2"), wav := wave.open(str(target), "wb"), wav.setnchannels(1), wav.setsampwidth(2), wav.setframerate(int({arg2})), wav.writeframes(pcm.tobytes()), wav.close(), str(target))[-1])(pathlib.Path({arg1}), {arg0})'
+aliases = ["write wav file"]
+category = "audio"
+concepts = ["file output"]
+keywords = ["wav", "audio"]
+
+[[functions]]
+source_name = "describe wave file"
+symbol_name = "media.describe_wave_file"
+parameter_names = ["path"]
+parameter_types = ["string"]
+return_type = "string"
+python_expression = '(lambda wav: (frames := wav.getnframes(), rate := wav.getframerate(), channels := wav.getnchannels(), wav.close(), f"wave file channels={channels}; sample rate={rate}; seconds={frames / rate:.3f}")[-1])(wave.open(str({arg0}), "rb"))'
+category = "audio"
+concepts = ["inspection"]
+keywords = ["wav", "metadata"]
+
+[[functions]]
+source_name = "create midi note sequence"
+symbol_name = "media.create_midi_note_sequence"
+parameter_names = ["notes", "velocity", "ticks_per_beat"]
+parameter_types = ["iterable[number]", "integer", "integer"]
+return_type = "object"
+required_parameter_count = 2
+default_arguments = ["480"]
+python_expression = '(lambda midi_file, track: (midi_file.tracks.append(track), [track.append(mido.Message("note_on", note=int(note), velocity=int({arg1}), time=0)) or track.append(mido.Message("note_off", note=int(note), velocity=0, time=int({arg2}))) for note in {arg0}], midi_file)[-1])(mido.MidiFile(ticks_per_beat=int({arg2})), mido.MidiTrack())'
+aliases = ["make midi melody"]
+category = "midi"
+concepts = ["sequence"]
+keywords = ["midi", "notes"]
+
+[[functions]]
+source_name = "save midi file"
+symbol_name = "media.save_midi_file"
+parameter_names = ["midi_file", "path"]
+parameter_types = ["object", "string"]
+return_type = "string"
+python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), {arg0}.save(str(target)), str(target))[-1])(pathlib.Path({arg1}))'
+category = "midi"
+concepts = ["file output"]
+keywords = ["midi"]
+
+[[functions]]
+source_name = "create qr code"
+symbol_name = "media.create_qr_code"
+parameter_names = ["text", "path"]
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), image := qrcode.make(str({arg0})), image.save(str(target)), str(target))[-1])(pathlib.Path({arg1}))'
+aliases = ["save qr code image"]
+category = "image"
+concepts = ["machine readable code"]
+keywords = ["qr", "barcode"]
+
+[[functions]]
+source_name = "render markdown to html"
+symbol_name = "media.render_markdown_to_html"
+parameter_names = ["markdown_text", "path"]
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), html := markdown.markdown(str({arg0})), target.write_text("<!doctype html><meta charset=utf-8>\\n" + html, encoding="utf-8"), str(target))[-1])(pathlib.Path({arg1}))'
+aliases = ["convert markdown document to html"]
+category = "document"
+concepts = ["rendering"]
+keywords = ["markdown", "html"]
