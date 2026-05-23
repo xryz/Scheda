@@ -16,6 +16,7 @@ from cleartext.compiler import (
 )
 from cleartext.errors import ClearTextError
 from cleartext.libraries import list_libraries, list_library_load_errors
+from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub_toml
 
 JSON_SCHEMA_VERSION = "1"
 COMPAT_COMPILE = "compile_json_v1"
@@ -92,6 +93,46 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Output libraries and load errors as JSON.",
     )
+
+    stub_parser = subcommands.add_parser(
+        "generate-stub",
+        help="Generate a library schema stub from a Python module.",
+    )
+    stub_parser.add_argument("--module", required=True, help="Python module path to inspect.")
+    stub_parser.add_argument("--name", required=True, help="Library name for the generated schema.")
+    stub_parser.add_argument(
+        "--namespace",
+        help="Library namespace for the generated schema. Defaults to cleartext.<name>.",
+    )
+    stub_parser.add_argument(
+        "--version",
+        default="1.0.0",
+        help="Library version for the generated schema.",
+    )
+    stub_parser.add_argument(
+        "--description",
+        help="Description for the generated schema.",
+    )
+    stub_parser.add_argument(
+        "--max-functions",
+        type=int,
+        help="Maximum number of callables to include.",
+    )
+    stub_parser.add_argument(
+        "--include-private",
+        action="store_true",
+        help="Include underscore-prefixed callables.",
+    )
+    stub_parser.add_argument(
+        "--stdout",
+        action="store_true",
+        help="Write the generated schema to stdout instead of a file.",
+    )
+    stub_parser.add_argument(
+        "--output",
+        type=Path,
+        help="Output TOML path. Defaults to src/cleartext/libraries/schemas/<name>.toml",
+    )
     return parser
 
 
@@ -115,6 +156,18 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "libraries":
         return _libraries_command(verbose=args.verbose, as_json=args.json)
+    if args.command == "generate-stub":
+        return _generate_stub_command(
+            module=args.module,
+            name=args.name,
+            namespace=args.namespace,
+            version=args.version,
+            description=args.description,
+            max_functions=args.max_functions,
+            include_private=args.include_private,
+            stdout=args.stdout,
+            output=args.output,
+        )
     raise AssertionError(f"Unhandled command: {args.command}")
 
 
@@ -403,6 +456,7 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                 "description": library.description,
                 "namespace": library.namespace,
                 "version": library.version,
+                "interop_module": library.interop_module,
                 "python_imports": list(library.python_imports),
                 "functions": [
                     {
@@ -462,6 +516,8 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                 f"{library.description}"
             )
             if verbose:
+                if library.interop_module:
+                    print(f"  interop module: {library.interop_module}")
                 if library.functions:
                     print("  functions:")
                     for function in library.functions:
@@ -485,6 +541,50 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
         return 1
 
     print("\nSchema load errors: none")
+    return 0
+
+
+def _generate_stub_command(
+    *,
+    module: str,
+    name: str,
+    namespace: str | None,
+    version: str,
+    description: str | None,
+    max_functions: int | None,
+    include_private: bool,
+    stdout: bool,
+    output: Path | None,
+) -> int:
+    try:
+        result = generate_module_stub(
+            module_name=module,
+            include_private=include_private,
+            max_functions=max_functions,
+        )
+    except Exception as error:
+        print(f"Failed to inspect module `{module}`: {error}", file=sys.stderr)
+        return 1
+
+    resolved_namespace = namespace or f"cleartext.{name}"
+    resolved_description = description or f"Python interop bindings for module `{module}`."
+    stub_text = render_stub_toml(
+        library_name=name,
+        namespace=resolved_namespace,
+        version=version,
+        description=resolved_description,
+        interop_module=module,
+        functions=result.functions,
+    )
+    if stdout:
+        print(stub_text, end="")
+        return 0
+
+    output_path = output or Path("src/cleartext/libraries/schemas") / f"{name}.toml"
+    write_stub_toml(output_path, stub_text)
+    print(
+        f"Wrote {output_path} ({len(result.functions)} function(s), {result.skipped} skipped)."
+    )
     return 0
 
 

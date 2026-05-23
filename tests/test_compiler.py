@@ -150,6 +150,7 @@ def test_compiler_emits_python_imports_for_used_library(monkeypatch) -> None:
         "control_flow.ct",
         "repeat_numbers.ct",
         "form_email.ct",
+        "interop_math.ct",
     ],
 )
 def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> None:
@@ -179,6 +180,7 @@ def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> 
         "control_flow.ct",
         "repeat_numbers.ct",
         "form_email.ct",
+        "interop_math.ct",
     ],
 )
 def test_examples_emit_ir_json_stdout_clean(example_name: str, capsys) -> None:
@@ -348,6 +350,7 @@ def test_cli_libraries_verbose_shows_functions_and_options(capsys) -> None:
     assert "functions:" in output
     assert "range numbers -> range_numbers" in output
     assert "normalize recipient -> str" in output
+    assert "interop module: math" in output
     assert "required options:" in output
     assert "duplicate recipient handling" in output
 
@@ -387,6 +390,13 @@ def test_cli_libraries_json_output(capsys) -> None:
     core = next(library for library in payload["libraries"] if library["name"] == "core")
     assert core["namespace"] == "cleartext.core"
     assert core["version"] == "1.0.0"
+    math_library = next(library for library in payload["libraries"] if library["name"] == "math")
+    assert math_library["interop_module"] == "math"
+    assert any(
+        function["source_name"] == "square root"
+        and function["symbol_name"] == "math.sqrt"
+        for function in math_library["functions"]
+    )
     email_library = next(
         library for library in payload["libraries"] if library["name"] == "email"
     )
@@ -782,6 +792,63 @@ def test_cli_compile_json_form_email_example_has_no_unused_email_warning(capsys)
     assert "recipient = str('kris@example.com')" in payload["output"]
     assert "print(subject)" in payload["output"]
     assert "print(recipient)" in payload["output"]
+
+
+def test_cli_compile_json_interop_math_example_imports_module(capsys) -> None:
+    exit_code = main(["compile", "examples/interop_math.ct", "--json", "--stdout"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["warnings"] == []
+    assert "import math" in payload["output"]
+    assert "side = math.sqrt(area)" in payload["output"]
+    assert "buckets = math.ceil(3.2)" in payload["output"]
+
+
+def test_cli_generate_stub_stdout_for_math(capsys) -> None:
+    exit_code = main(
+        [
+            "generate-stub",
+            "--module",
+            "math",
+            "--name",
+            "gen_math",
+            "--stdout",
+            "--max-functions",
+            "5",
+        ]
+    )
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert 'name = "gen_math"' in output
+    assert 'interop_module = "math"' in output
+    assert "[[functions]]" in output
+
+
+def test_cli_generate_stub_writes_file(tmp_path: Path) -> None:
+    output_path = tmp_path / "gen_math.toml"
+
+    exit_code = main(
+        [
+            "generate-stub",
+            "--module",
+            "math",
+            "--name",
+            "gen_math",
+            "--output",
+            str(output_path),
+            "--max-functions",
+            "3",
+        ]
+    )
+
+    assert exit_code == 0
+    text = output_path.read_text(encoding="utf-8")
+    assert 'name = "gen_math"' in text
+    assert 'interop_module = "math"' in text
+    assert "[[functions]]" in text
 
 
 def test_cli_compile_strict_warnings_plain_fails_and_skips_output(

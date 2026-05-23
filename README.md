@@ -51,6 +51,7 @@ cleartext validate examples/hello.ct
 cleartext validate examples/hello.ct --json
 cleartext validate examples/hello.ct --json-errors
 cleartext validate examples/hello.ct --strict-warnings
+cleartext generate-stub --module math --name my_math --stdout --max-functions 10
 ```
 
 Without `--stdout`, the compiler writes a `.py` file next to the source file.
@@ -78,6 +79,13 @@ Inspect loaded library contracts and schema load health:
 cleartext libraries
 cleartext libraries --verbose
 cleartext libraries --json
+```
+
+Generate an interop schema stub from a Python module:
+
+```powershell
+cleartext generate-stub --module math --name my_math --stdout --max-functions 10
+cleartext generate-stub --module math --name my_math --output src/cleartext/libraries/schemas/my_math.toml
 ```
 
 ## Syntax
@@ -171,6 +179,7 @@ IR expressions also carry resolved type metadata from the checker, so downstream
 
 Library contracts are now schema-driven. Built-in contracts live under `src/cleartext/libraries/schemas/*.toml` and are loaded at compiler startup.
 Schema loading now includes semantic collision validation for function source names, symbol names, and library identity (`namespace@version`).
+Contracts can declare `interop_module` for Python FFI-style wrappers. When present, generated Python includes `import <interop_module>` automatically.
 If a used library contract declares `python_imports`, those imports are emitted deterministically in generated Python.
 
 ## Error Style

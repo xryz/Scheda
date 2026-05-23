@@ -1,0 +1,10 @@
+using core.
+using io.
+using math.
+
+Set area to 144.
+Set side to square root using area.
+Set buckets to round up using 3.2.
+
+Show side.
+Show buckets.

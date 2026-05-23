@@ -160,6 +160,8 @@ class PythonBackend:
             library = get_library(library_name)
             if library is None:
                 continue
+            if library.interop_module:
+                imports.add(f"import {library.interop_module}")
             imports.update(library.python_imports)
         if not imports:
             return []

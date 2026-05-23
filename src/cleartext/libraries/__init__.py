@@ -10,6 +10,7 @@ from cleartext.libraries.contracts import FunctionContract, LibraryContract, Req
 
 SCHEMAS_DIR = Path(__file__).with_name("schemas")
 SEMVER_RE = re.compile(r"\d+\.\d+\.\d+\Z")
+MODULE_PATH_RE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\Z")
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,9 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
     version = _require_string(data, "version", required=False) or "1.0.0"
     if not SEMVER_RE.fullmatch(version):
         raise ValueError("`version` must match <major>.<minor>.<patch> (example: 1.0.0).")
+    interop_module = _require_string(data, "interop_module", required=False)
+    if interop_module and not MODULE_PATH_RE.fullmatch(interop_module):
+        raise ValueError("`interop_module` must be a valid Python module path.")
     python_imports = tuple(_require_string_list(data, "python_imports", required=False))
 
     functions = data.get("functions", [])
@@ -51,6 +55,7 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
         description=description,
         namespace=namespace,
         version=version,
+        interop_module=interop_module,
         python_imports=python_imports,
         functions=function_contracts,
         required_options=required_options,
