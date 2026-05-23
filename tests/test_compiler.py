@@ -170,6 +170,33 @@ def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> 
     assert validate_payload["summary"]["warning_count"] == 0
 
 
+@pytest.mark.parametrize(
+    "example_name",
+    [
+        "hello.ct",
+        "variables.ct",
+        "functions.ct",
+        "control_flow.ct",
+        "repeat_numbers.ct",
+        "form_email.ct",
+    ],
+)
+def test_examples_emit_ir_json_stdout_clean(example_name: str, capsys) -> None:
+    source_path = Path("examples") / example_name
+
+    exit_code = main(["compile", str(source_path), "--emit-ir", "--json", "--stdout"])
+    payload = json.loads(capsys.readouterr().out)
+    ir_payload = json.loads(payload["output"])
+
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["output_kind"] == "ir"
+    assert payload["stdout"] is True
+    assert payload["warnings"] == []
+    assert payload["summary"]["warning_count"] == 0
+    assert ir_payload["kind"] == "program"
+
+
 def test_lowers_to_ir_with_canonical_function_symbols() -> None:
     program = lower_source_to_ir(
         "using core.\n"
