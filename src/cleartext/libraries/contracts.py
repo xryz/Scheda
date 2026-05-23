@@ -30,6 +30,7 @@ class LibraryContract:
     namespace: str = ""
     version: str = "1.0.0"
     interop_module: str = ""
+    requires: tuple[str, ...] = ()
     python_imports: tuple[str, ...] = ()
     functions: tuple[FunctionContract, ...] = ()
     required_options: tuple[RequiredOption, ...] = ()

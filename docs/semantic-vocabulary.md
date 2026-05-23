@@ -21,6 +21,10 @@ Avoid exposing implementation abbreviations unless the abbreviation is the domai
 A schema entry can now name either a direct callable or a Python expression template:
 
 ```toml
+name = "scientific"
+requires = ["pandas"]
+
+[[functions]]
 source_name = "mean of csv column"
 symbol_name = "scientific.mean_of_csv_column"
 python_expression = "float(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].mean())"
@@ -29,6 +33,7 @@ python_expression = "float(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].mean())
 - `source_name` is the ClearText phrase users write.
 - `symbol_name` is the stable implementation identity used for diagnostics and non-template calls.
 - `python_expression` is an optional compiler-owned template for APIs that need object construction, methods, generators, keyword arguments, or formatting.
+- `requires` is an optional library-level dependency list for non-stdlib packages.
 
 This lets ClearText grow a semantic function table over time. The table can act like a persistent vocabulary of states and transition triggers: programs express intent in readable phrases, while the compiler/runtime resolves those phrases into concrete Python standard-library calls or third-party-library bridges.
 
@@ -51,3 +56,12 @@ symbol_name = "scientific.mean_of_csv_column"
 ```
 
 Aliases preserve discoverability while allowing the canonical phrase to remain concise and readable.
+
+## Grouped vocabulary output
+
+Use CLI vocabulary output to generate intent-grouped docs directly from loaded schemas:
+
+- `cleartext vocabulary` groups by `category`.
+- `cleartext vocabulary --group-by concept` groups by each declared concept.
+- `cleartext vocabulary --json` emits machine-readable grouped output for editor/tooling use.
+- `cleartext libraries --check-deps` reports missing declared Python dependencies.

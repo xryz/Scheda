@@ -2,6 +2,7 @@ name = "scientific"
 namespace = "cleartext.scientific"
 version = "0.2.0"
 description = "Semantic ClearText vocabulary over direct NumPy, Pandas, and SciPy calls."
+requires = ["numpy", "pandas", "scipy"]
 python_imports = ["import numpy", "import pandas", "import pathlib", "import scipy.stats"]
 
 [[functions]]

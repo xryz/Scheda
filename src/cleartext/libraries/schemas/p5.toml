@@ -2,6 +2,7 @@ name = "p5"
 namespace = "cleartext.p5"
 version = "0.1.0"
 description = "Curated p5.py interop bindings for a minimal 3D sketch. Requires the external p5 package."
+requires = ["p5"]
 python_imports = ["from p5 import *"]
 
 [[functions]]

@@ -467,6 +467,11 @@ def test_cli_libraries_json_output(capsys) -> None:
         and function["aliases"] == ["json field", "read json field"]
         for function in stdlib_library["functions"]
     )
+    scientific_library = next(
+        library for library in payload["libraries"] if library["name"] == "scientific"
+    )
+    assert scientific_library["requires"] == ["numpy", "pandas", "scipy"]
+    assert payload["dependency_checks"] == []
     assert payload["schema_load_errors"] == []
 
 
@@ -490,6 +495,70 @@ def test_cli_libraries_json_error_output(monkeypatch, capsys) -> None:
     assert payload["summary"]["schema_error_count"] == 1
     assert len(payload["summary"]["registry_fingerprint"]) == 64
     assert payload["schema_load_errors"][0]["library_name"] == "broken"
+
+
+def test_cli_libraries_check_deps_plain_output(monkeypatch, capsys) -> None:
+    class _Status:
+        def __init__(
+            self,
+            library_name: str,
+            library_id: str,
+            requires: tuple[str, ...],
+            missing: tuple[str, ...],
+        ):
+            self.library_name = library_name
+            self.library_id = library_id
+            self.requires = requires
+            self.missing = missing
+
+    monkeypatch.setattr(
+        "cleartext.cli.inspect_library_dependencies",
+        lambda: [
+            _Status("scientific", "cleartext.scientific@0.2.0", ("numpy", "pandas"), ("pandas",)),
+            _Status("stdlib", "cleartext.stdlib@0.2.0", (), ()),
+        ],
+    )
+
+    exit_code = main(["libraries", "--check-deps"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Dependency checks:" in output
+    assert "- scientific (cleartext.scientific@0.2.0): missing pandas" in output
+    assert "- stdlib (cleartext.stdlib@0.2.0): ok" in output
+
+
+def test_cli_libraries_check_deps_json_output(monkeypatch, capsys) -> None:
+    class _Status:
+        def __init__(
+            self,
+            library_name: str,
+            library_id: str,
+            requires: tuple[str, ...],
+            missing: tuple[str, ...],
+        ):
+            self.library_name = library_name
+            self.library_id = library_id
+            self.requires = requires
+            self.missing = missing
+
+    monkeypatch.setattr(
+        "cleartext.cli.inspect_library_dependencies",
+        lambda: [
+            _Status("scientific", "cleartext.scientific@0.2.0", ("numpy", "pandas"), ("pandas",)),
+            _Status("stdlib", "cleartext.stdlib@0.2.0", (), ()),
+        ],
+    )
+
+    exit_code = main(["libraries", "--check-deps", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["command"] == "libraries"
+    assert payload["dependency_checks"][0]["library_name"] == "scientific"
+    assert payload["dependency_checks"][0]["missing"] == ["pandas"]
+    assert payload["summary"]["missing_dependency_count"] == 1
+    assert payload["summary"]["libraries_with_missing_dependencies"] == 1
 
 
 def test_cli_search_functions_plain_output(capsys) -> None:
@@ -667,6 +736,71 @@ def test_cli_search_functions_strict_json_no_results(capsys) -> None:
     assert payload["strict"] is True
     assert payload["results"] == []
     assert payload["error"]["code"] == "CTS0001"
+
+
+def test_cli_vocabulary_plain_output_grouped_by_category(capsys) -> None:
+    exit_code = main(["vocabulary"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Vocabulary grouped by category:" in output
+    assert "- data parsing:" in output
+    assert "parse json field (cleartext.stdlib@0.2.0) -> stdlib.parse_json_field" in output
+    assert "aliases: json field, read json field" in output
+
+
+def test_cli_vocabulary_json_output_grouped_by_concept(capsys) -> None:
+    exit_code = main(["vocabulary", "--group-by", "concept", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "vocabulary"
+    assert payload["compat"] == "vocabulary_json_v1"
+    assert payload["ok"] is True
+    assert payload["group_by"] == "concept"
+    assert payload["summary"]["group_count"] >= 1
+    assert payload["summary"]["function_count"] >= 1
+    assert len(payload["summary"]["registry_fingerprint"]) == 64
+    concept_group = next(
+        group for group in payload["groups"] if group["group"] == "field extraction"
+    )
+    entry = next(
+        function
+        for function in concept_group["functions"]
+        if function["source_name"] == "parse json field"
+    )
+    assert entry["symbol_name"] == "stdlib.parse_json_field"
+    assert entry["aliases"] == ["json field", "read json field"]
+    assert payload["schema_load_errors"] == []
+
+
+def test_cli_vocabulary_library_filter_no_results(capsys) -> None:
+    exit_code = main(["vocabulary", "--library", "not-a-real-library"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Vocabulary grouped by category in libraries: not-a-real-library" in output
+    assert "- none" in output
+
+
+def test_cli_vocabulary_json_error_output(monkeypatch, capsys) -> None:
+    class _FakeError:
+        library_name = "broken"
+        schema_path = Path("broken.toml")
+        message = "invalid contract"
+
+    monkeypatch.setattr("cleartext.cli.list_library_load_errors", lambda: [_FakeError()])
+
+    exit_code = main(["vocabulary", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "vocabulary"
+    assert payload["compat"] == "vocabulary_json_v1"
+    assert payload["summary"]["schema_error_count"] == 1
+    assert payload["schema_load_errors"][0]["library_name"] == "broken"
 
 
 def test_cli_compile_json_errors(tmp_path: Path, capsys) -> None:

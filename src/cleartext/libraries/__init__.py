@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import re
 import tomllib
 from dataclasses import dataclass
@@ -20,6 +21,14 @@ class LibrarySchemaLoadError:
     message: str
 
 
+@dataclass(frozen=True)
+class LibraryDependencyStatus:
+    library_name: str
+    library_id: str
+    requires: tuple[str, ...]
+    missing: tuple[str, ...]
+
+
 def _load_library_contract(path: Path) -> LibraryContract:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     return _parse_library_contract(data)
@@ -38,6 +47,9 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
     interop_module = _require_string(data, "interop_module", required=False)
     if interop_module and not MODULE_PATH_RE.fullmatch(interop_module):
         raise ValueError("`interop_module` must be a valid Python module path.")
+    requires = tuple(_require_string_list(data, "requires", required=False))
+    if any(not MODULE_PATH_RE.fullmatch(module_name) for module_name in requires):
+        raise ValueError("`requires` must contain valid Python module paths.")
     python_imports = tuple(_require_string_list(data, "python_imports", required=False))
 
     functions = data.get("functions", [])
@@ -56,6 +68,7 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
         namespace=namespace,
         version=version,
         interop_module=interop_module,
+        requires=requires,
         python_imports=python_imports,
         functions=function_contracts,
         required_options=required_options,
@@ -257,3 +270,28 @@ def list_libraries() -> list[LibraryContract]:
 
 def list_library_load_errors() -> list[LibrarySchemaLoadError]:
     return [LOAD_ERRORS[name] for name in sorted(LOAD_ERRORS.keys())]
+
+
+def inspect_library_dependencies() -> list[LibraryDependencyStatus]:
+    statuses: list[LibraryDependencyStatus] = []
+    for library in list_libraries():
+        library_id = f"{library.namespace}@{library.version}"
+        missing = tuple(
+            module_name for module_name in library.requires if not _is_module_available(module_name)
+        )
+        statuses.append(
+            LibraryDependencyStatus(
+                library_name=library.name,
+                library_id=library_id,
+                requires=library.requires,
+                missing=missing,
+            )
+        )
+    return statuses
+
+
+def _is_module_available(module_name: str) -> bool:
+    try:
+        return importlib.util.find_spec(module_name) is not None
+    except (ImportError, ModuleNotFoundError, ValueError):
+        return False

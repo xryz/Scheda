@@ -2,6 +2,7 @@ name = "nicegui"
 namespace = "cleartext.nicegui"
 version = "0.1.0"
 description = "Curated NiceGUI bindings for a minimal dashboard-style web app. Requires the external nicegui package."
+requires = ["nicegui"]
 python_imports = ["from nicegui import ui"]
 
 [[functions]]

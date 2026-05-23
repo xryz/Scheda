@@ -15,7 +15,11 @@ from cleartext.compiler import (
     validate_source_with_summary,
 )
 from cleartext.errors import ClearTextError
-from cleartext.libraries import list_libraries, list_library_load_errors
+from cleartext.libraries import (
+    inspect_library_dependencies,
+    list_libraries,
+    list_library_load_errors,
+)
 from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub_toml
 
 JSON_SCHEMA_VERSION = "1"
@@ -23,6 +27,7 @@ COMPAT_COMPILE = "compile_json_v1"
 COMPAT_VALIDATE = "validate_json_v1"
 COMPAT_LIBRARIES = "libraries_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
+COMPAT_VOCABULARY = "vocabulary_json_v1"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -94,6 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Output libraries and load errors as JSON.",
     )
+    libraries_parser.add_argument(
+        "--check-deps",
+        action="store_true",
+        help="Check optional Python package dependencies declared by schemas.",
+    )
 
     search_parser = subcommands.add_parser(
         "search-functions",
@@ -135,6 +145,31 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict",
         action="store_true",
         help="Return exit code 2 when no matches are found.",
+    )
+
+    vocabulary_parser = subcommands.add_parser(
+        "vocabulary",
+        help="Generate intent-grouped function vocabulary from loaded library schemas.",
+    )
+    vocabulary_parser.add_argument(
+        "--group-by",
+        choices=["category", "concept"],
+        default="category",
+        help="Grouping strategy for vocabulary output.",
+    )
+    vocabulary_parser.add_argument(
+        "--library",
+        action="append",
+        default=[],
+        help=(
+            "Filter output to one or more libraries by name, namespace, or "
+            "namespace@version (repeatable)."
+        ),
+    )
+    vocabulary_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output grouped vocabulary as JSON.",
     )
 
     stub_parser = subcommands.add_parser(
@@ -198,7 +233,11 @@ def main(argv: list[str] | None = None) -> int:
             strict_warnings=args.strict_warnings,
         )
     if args.command == "libraries":
-        return _libraries_command(verbose=args.verbose, as_json=args.json)
+        return _libraries_command(
+            verbose=args.verbose,
+            as_json=args.json,
+            check_deps=args.check_deps,
+        )
     if args.command == "search-functions":
         return _search_functions_command(
             query=args.query,
@@ -207,6 +246,12 @@ def main(argv: list[str] | None = None) -> int:
             library_filters=args.library,
             search_fields=args.search_fields,
             strict=args.strict,
+        )
+    if args.command == "vocabulary":
+        return _vocabulary_command(
+            group_by=args.group_by,
+            library_filters=args.library,
+            as_json=args.json,
         )
     if args.command == "generate-stub":
         return _generate_stub_command(
@@ -498,9 +543,10 @@ def _json_failure_payload(
     }
 
 
-def _libraries_command(verbose: bool, as_json: bool) -> int:
+def _libraries_command(verbose: bool, as_json: bool, check_deps: bool = False) -> int:
     libraries = list_libraries()
     load_errors = list_library_load_errors()
+    dependency_status = inspect_library_dependencies() if check_deps else []
     if as_json:
         library_entries = [
             {
@@ -509,6 +555,7 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                 "namespace": library.namespace,
                 "version": library.version,
                 "interop_module": library.interop_module,
+                "requires": list(library.requires),
                 "python_imports": list(library.python_imports),
                 "functions": [
                     {
@@ -544,11 +591,24 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
             for error in load_errors
         ]
         payload_root = {
+            "dependency_checks": [
+                {
+                    "library_name": status.library_name,
+                    "library_id": status.library_id,
+                    "requires": list(status.requires),
+                    "missing": list(status.missing),
+                }
+                for status in dependency_status
+            ],
             "libraries": library_entries,
             "schema_load_errors": schema_error_entries,
         }
         function_count = sum(len(entry["functions"]) for entry in library_entries)
         required_option_count = sum(len(entry["required_options"]) for entry in library_entries)
+        missing_dependency_count = sum(len(status.missing) for status in dependency_status)
+        libraries_with_missing_dependencies = sum(
+            1 for status in dependency_status if status.missing
+        )
         payload = {
             "schema_version": JSON_SCHEMA_VERSION,
             "command": "libraries",
@@ -559,6 +619,8 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                 "function_count": function_count,
                 "required_option_count": required_option_count,
                 "schema_error_count": len(schema_error_entries),
+                "missing_dependency_count": missing_dependency_count,
+                "libraries_with_missing_dependencies": libraries_with_missing_dependencies,
                 "registry_fingerprint": _fingerprint_jsonable(payload_root),
             },
             **payload_root,
@@ -576,6 +638,8 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
             if verbose:
                 if library.interop_module:
                     print(f"  interop module: {library.interop_module}")
+                if library.requires:
+                    print(f"  requires: {', '.join(library.requires)}")
                 if library.functions:
                     print("  functions:")
                     for function in library.functions:
@@ -605,6 +669,21 @@ def _libraries_command(verbose: bool, as_json: bool) -> int:
                         print(f"    - {option.name}: {values}")
     else:
         print("Loaded libraries: none")
+
+    if dependency_status:
+        print("\nDependency checks:")
+        missing_any = False
+        for status in dependency_status:
+            if status.missing:
+                missing_any = True
+                print(
+                    f"- {status.library_name} ({status.library_id}): "
+                    f"missing {', '.join(status.missing)}"
+                )
+            else:
+                print(f"- {status.library_name} ({status.library_id}): ok")
+        if not missing_any:
+            print("All declared dependencies are available.")
 
     if load_errors:
         print("\nSchema load errors:")
@@ -854,6 +933,118 @@ def _library_matches_filters(library, library_id: str, filters: list[str]) -> bo
         library_id.lower(),
     }
     return any(filter_value in candidates for filter_value in filters)
+
+
+def _vocabulary_command(
+    *,
+    group_by: str,
+    library_filters: list[str] | None = None,
+    as_json: bool = False,
+) -> int:
+    libraries = list_libraries()
+    load_errors = list_library_load_errors()
+    filters = [item.strip().lower() for item in (library_filters or []) if item.strip()]
+    grouped: dict[str, list[dict]] = {}
+
+    for library in libraries:
+        library_id = f"{library.namespace}@{library.version}"
+        if filters and not _library_matches_filters(library, library_id, filters):
+            continue
+        for function in library.functions:
+            entry = {
+                "library_name": library.name,
+                "namespace": library.namespace,
+                "version": library.version,
+                "library_id": library_id,
+                "source_name": function.source_name,
+                "aliases": list(function.aliases),
+                "category": function.category,
+                "concepts": list(function.concepts),
+                "keywords": list(function.keywords),
+                "examples": list(function.examples),
+                "symbol_name": function.symbol_name,
+                "parameter_types": list(function.parameter_types),
+                "return_type": function.return_type,
+                "python_expression": function.python_expression,
+            }
+            if group_by == "concept":
+                keys = tuple(function.concepts) if function.concepts else ("uncategorized",)
+            else:
+                category = function.category.strip()
+                keys = (category,) if category else ("uncategorized",)
+            for key in keys:
+                grouped.setdefault(key, []).append(entry)
+
+    group_names = sorted(grouped.keys(), key=lambda name: (name == "uncategorized", name))
+    groups = [
+        {
+            "group": name,
+            "functions": sorted(
+                grouped[name],
+                key=lambda item: (
+                    item["source_name"],
+                    item["symbol_name"],
+                    item["library_id"],
+                ),
+            ),
+        }
+        for name in group_names
+    ]
+
+    if as_json:
+        payload_root = {
+            "group_by": group_by,
+            "library_filters": list(library_filters or []),
+            "groups": groups,
+            "schema_load_errors": [
+                {
+                    "library_name": error.library_name,
+                    "schema_path": str(error.schema_path),
+                    "message": error.message,
+                }
+                for error in load_errors
+            ],
+        }
+        payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "vocabulary",
+            "compat": COMPAT_VOCABULARY,
+            "ok": not load_errors,
+            "warnings": [],
+            "summary": {
+                "group_count": len(groups),
+                "function_count": sum(len(group["functions"]) for group in groups),
+                "schema_error_count": len(load_errors),
+                "registry_fingerprint": _fingerprint_jsonable(payload_root),
+            },
+            **payload_root,
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 1 if load_errors else 0
+
+    label = f"Vocabulary grouped by {group_by}"
+    if filters:
+        label += f" in libraries: {', '.join(library_filters or [])}"
+    print(label + ":")
+    if groups:
+        for group in groups:
+            print(f"- {group['group']}:")
+            for item in group["functions"]:
+                print(
+                    f"  - {item['source_name']} ({item['library_id']}) -> {item['symbol_name']}"
+                )
+                if item["aliases"]:
+                    print(f"    aliases: {', '.join(item['aliases'])}")
+    else:
+        print("- none")
+
+    if load_errors:
+        print("\nSchema load errors:")
+        for error in load_errors:
+            print(f"- {error.library_name} ({error.schema_path.name}): {error.message}")
+        return 1
+
+    return 0
 
 
 def _generate_stub_command(

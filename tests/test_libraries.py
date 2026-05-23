@@ -64,6 +64,33 @@ def test_parse_library_contract_defaults_namespace_and_version() -> None:
     assert contract.version == "1.0.0"
 
 
+def test_parse_library_contract_accepts_requires_dependencies() -> None:
+    contract = libraries._parse_library_contract(
+        {
+            "name": "scientific",
+            "description": "Scientific helpers",
+            "requires": ["numpy", "pandas"],
+            "functions": [],
+            "required_options": [],
+        }
+    )
+
+    assert contract.requires == ("numpy", "pandas")
+
+
+def test_parse_library_contract_rejects_invalid_requires_module_name() -> None:
+    with pytest.raises(ValueError, match="`requires` must contain valid Python module paths."):
+        libraries._parse_library_contract(
+            {
+                "name": "broken",
+                "description": "Broken requires",
+                "requires": ["numpy", "not a module"],
+                "functions": [],
+                "required_options": [],
+            }
+        )
+
+
 def test_parse_function_contract_accepts_python_expression_template() -> None:
     contract = libraries._parse_library_contract(
         {
@@ -93,6 +120,20 @@ def test_parse_function_contract_accepts_python_expression_template() -> None:
     assert function.concepts == ("scaling",)
     assert function.keywords == ("double", "times two")
     assert function.examples == ("Set value to double value using 3.",)
+
+
+def test_inspect_library_dependencies_reports_missing_modules(monkeypatch) -> None:
+    def _fake_find_spec(module_name: str):
+        return object() if module_name in {"numpy"} else None
+
+    monkeypatch.setattr(libraries.importlib.util, "find_spec", _fake_find_spec)
+    status = libraries.inspect_library_dependencies()
+
+    scientific = next(item for item in status if item.library_name == "scientific")
+    assert scientific.requires == ("numpy", "pandas", "scipy")
+    assert "pandas" in scientific.missing
+    assert "scipy" in scientific.missing
+    assert "numpy" not in scientific.missing
 
 
 def test_validate_contract_collisions_rejects_duplicate_alias_in_library() -> None:
