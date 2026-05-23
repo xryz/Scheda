@@ -51,7 +51,7 @@ Python libraries often rely on defaults and keyword-only parameters. The current
 Needed features:
 
 - Done: optional parameter metadata in library contracts (`required_parameter_count` and `default_arguments`).
-- Keyword argument syntax in ClearText.
+- Done: keyword argument call syntax in ClearText (`function using name as value`).
 - Done: default value serialization in schemas for trailing optional arguments.
 
 ### 4. Better stubgen type mapping

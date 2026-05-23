@@ -48,6 +48,22 @@ def test_compiles_function_definition_and_call() -> None:
     assert "tax = calculate_sales_tax(24.99, 0.06)" in python
 
 
+def test_compiles_local_function_named_arguments() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To add numbers:\n"
+        "  expect left as number.\n"
+        "  expect right as number.\n"
+        "  return left plus right.\n\n"
+        "Set total to add numbers using right as 2 and left as 1.\n"
+        "Show total.\n"
+    )
+
+    assert "def add_numbers(left, right):" in python
+    assert "total = add_numbers(1, 2)" in python
+
+
 def test_compiles_if_otherwise() -> None:
     python = compile_source(
         "using core.\n"
@@ -343,6 +359,45 @@ def test_compiles_optional_library_parameters_with_default_arguments(monkeypatch
     assert "row = \"value=%s unit=%s\" % (5, 'ms')" in python
 
 
+def test_compiles_library_function_named_arguments(monkeypatch) -> None:
+    optional_library = LibraryContract(
+        name="optlib",
+        description="Optional parameter test library",
+        namespace="cleartext.optlib",
+        version="0.1.0",
+        functions=(
+            FunctionContract(
+                source_name="format metric",
+                symbol_name="optlib.format_metric",
+                parameter_names=("value", "unit"),
+                parameter_types=("number", "string"),
+                required_parameter_count=1,
+                default_arguments=("'ms'",),
+                return_type="string",
+                python_expression='"value=%s unit=%s" % ({arg0}, {arg1})',
+            ),
+        ),
+    )
+
+    def _patched_resolve_library(name: str, version: str | None = None):
+        if name == "optlib":
+            return optional_library
+        return resolve_library_contract(name, version)
+
+    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using optlib.\n\n"
+        "Set row to format metric using unit as \"s\" and value as 5.\n"
+        "Show row.\n"
+    )
+
+    assert "row = \"value=%s unit=%s\" % (5, 's')" in python
+
+
 def test_optional_library_parameters_reject_too_many_arguments(monkeypatch) -> None:
     optional_library = LibraryContract(
         name="optlib",
@@ -376,6 +431,23 @@ def test_optional_library_parameters_reject_too_many_arguments(monkeypatch) -> N
             "using optlib.\n\n"
             "Set row to format metric using 5 and \"ms\" and \"extra\".\n"
             "Show row.\n"
+        )
+
+
+def test_named_arguments_reject_positional_after_named() -> None:
+    with pytest.raises(
+        ClearTextError,
+        match="Positional arguments cannot appear after named arguments",
+    ):
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "To add numbers:\n"
+            "  expect left as number.\n"
+            "  expect right as number.\n"
+            "  return left plus right.\n\n"
+            "Set total to add numbers using left as 1 and 2.\n"
+            "Show total.\n"
         )
 
 

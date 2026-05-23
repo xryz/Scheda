@@ -100,6 +100,7 @@ def test_parse_function_contract_accepts_python_expression_template() -> None:
                 {
                     "source_name": "double value",
                     "symbol_name": "demo.double_value",
+                    "parameter_names": ["value"],
                     "parameter_types": ["number"],
                     "return_type": "number",
                     "required_parameter_count": 0,
@@ -117,6 +118,7 @@ def test_parse_function_contract_accepts_python_expression_template() -> None:
 
     function = contract.functions[0]
     assert function.python_expression == "({arg0} * 2)"
+    assert function.parameter_names == ("value",)
     assert function.required_parameter_count == 0
     assert function.default_arguments == ("2",)
     assert function.aliases == ("double number", "twice value")
@@ -143,6 +145,7 @@ def test_parse_function_contract_defaults_required_parameter_count() -> None:
     )
 
     function = contract.functions[0]
+    assert function.parameter_names == ("arg0", "arg1")
     assert function.required_parameter_count == 2
     assert function.default_arguments == ()
 
@@ -159,6 +162,44 @@ def test_parse_function_contract_rejects_invalid_required_parameter_count() -> N
                         "symbol_name": "demo.sum_numbers",
                         "parameter_types": ["number", "number"],
                         "required_parameter_count": 3,
+                        "return_type": "number",
+                    }
+                ],
+            }
+        )
+
+
+def test_parse_function_contract_rejects_invalid_parameter_names() -> None:
+    with pytest.raises(ValueError, match="`parameter_names` must contain valid identifier names."):
+        libraries._parse_library_contract(
+            {
+                "name": "demo",
+                "description": "Demo contract",
+                "functions": [
+                    {
+                        "source_name": "sum numbers",
+                        "symbol_name": "demo.sum_numbers",
+                        "parameter_names": ["left", "not-valid-name"],
+                        "parameter_types": ["number", "number"],
+                        "return_type": "number",
+                    }
+                ],
+            }
+        )
+
+
+def test_parse_function_contract_rejects_parameter_name_count_mismatch() -> None:
+    with pytest.raises(ValueError, match="`parameter_names` must contain exactly 2 entries"):
+        libraries._parse_library_contract(
+            {
+                "name": "demo",
+                "description": "Demo contract",
+                "functions": [
+                    {
+                        "source_name": "sum numbers",
+                        "symbol_name": "demo.sum_numbers",
+                        "parameter_names": ["left"],
+                        "parameter_types": ["number", "number"],
                         "return_type": "number",
                     }
                 ],

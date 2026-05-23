@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Union
 
 from cleartext.errors import SourceSpan
@@ -114,6 +114,7 @@ class FunctionCall(Node):
     name: str
     python_name: str
     arguments: list[Expression]
+    argument_names: list[str | None] = field(default_factory=list)
 
 
 Expression = Union[

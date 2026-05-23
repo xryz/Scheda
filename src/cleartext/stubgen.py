@@ -16,6 +16,7 @@ from typing import IO, Any, BinaryIO, TextIO, Union, get_args, get_origin
 class GeneratedFunction:
     source_name: str
     symbol_name: str
+    parameter_names: tuple[str, ...]
     parameter_types: tuple[str, ...]
     return_type: str
     required_parameter_count: int
@@ -97,6 +98,7 @@ def render_stub_toml(
                 "[[functions]]",
                 f'source_name = "{function.source_name}"',
                 f'symbol_name = "{function.symbol_name}"',
+                f"parameter_names = {_toml_string_list(function.parameter_names)}",
                 f"parameter_types = {_toml_string_list(function.parameter_types)}",
                 f"required_parameter_count = {function.required_parameter_count}",
                 f"default_arguments = {_toml_string_list(function.default_arguments)}",
@@ -186,6 +188,7 @@ def _function_from_callable(
         GeneratedFunction(
             source_name=name.replace("_", " "),
             symbol_name=f"{module_name}.{name}",
+            parameter_names=tuple(parameter_names),
             parameter_types=tuple(parameter_types),
             return_type=_map_annotation(signature.return_annotation, for_return=True),
             required_parameter_count=required_parameter_count,

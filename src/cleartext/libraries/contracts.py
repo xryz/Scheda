@@ -9,6 +9,7 @@ class FunctionContract:
     symbol_name: str
     parameter_types: tuple[str, ...]
     return_type: str
+    parameter_names: tuple[str, ...] = ()
     required_parameter_count: int = 0
     default_arguments: tuple[str, ...] = ()
     python_expression: str = ""

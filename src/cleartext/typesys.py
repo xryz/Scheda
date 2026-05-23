@@ -32,6 +32,7 @@ ITERABLE_DECLARED_TYPE_RE = re.compile(r"iterable\[(.+)\]\Z")
 class FunctionSignature:
     name: str
     symbol_name: str
+    parameter_names: list[str]
     parameter_types: list[str]
     required_parameter_count: int
     return_type: str
@@ -56,6 +57,7 @@ class TypeChecker:
                 functions[statement.name] = FunctionSignature(
                     name=statement.name,
                     symbol_name=statement.python_name,
+                    parameter_names=[expect.name for expect in statement.expects],
                     parameter_types=[expect.type_name for expect in statement.expects],
                     required_parameter_count=len(statement.expects),
                     return_type="unknown",
@@ -98,6 +100,7 @@ class TypeChecker:
                 signature = FunctionSignature(
                     name=function.source_name,
                     symbol_name=function.symbol_name,
+                    parameter_names=list(function.parameter_names),
                     parameter_types=list(function.parameter_types),
                     required_parameter_count=function.required_parameter_count,
                     return_type=function.return_type,
@@ -140,6 +143,7 @@ class TypeChecker:
             functions[statement.name] = FunctionSignature(
                 name=statement.name,
                 symbol_name=statement.python_name,
+                parameter_names=[expect.name for expect in statement.expects],
                 parameter_types=[expect.type_name for expect in statement.expects],
                 required_parameter_count=len(statement.expects),
                 return_type=return_type,
@@ -227,7 +231,8 @@ class TypeChecker:
             signature = functions.get(expression.name)
             if signature is None:
                 raise unknown_function(expression.name, expression.span)
-            actual_count = len(expression.arguments)
+            bound_arguments, overflow_count = self._bind_call_arguments(signature, expression)
+            actual_count = len(bound_arguments) + overflow_count
             min_count = signature.required_parameter_count
             max_count = len(signature.parameter_types)
             if not (min_count <= actual_count <= max_count):
@@ -240,7 +245,7 @@ class TypeChecker:
                     f"but got {actual_count}.",
                     expression.span,
                 )
-            for expected, argument in zip(signature.parameter_types, expression.arguments):
+            for expected, argument in zip(signature.parameter_types, bound_arguments):
                 actual = self._check_expression(argument, env, functions)
                 self._ensure_assignable(expected, actual, argument.span)
             return self._remember_expression_type(expression, signature.return_type)
@@ -308,6 +313,78 @@ class TypeChecker:
         if not merged:
             return None
         return self._resolve_return_type(merged, span)
+
+    def _bind_call_arguments(
+        self,
+        signature: FunctionSignature,
+        expression: nodes.FunctionCall,
+    ) -> tuple[list[nodes.Expression], int]:
+        total = len(signature.parameter_types)
+        slots: list[nodes.Expression | None] = [None] * total
+        overflow_count = 0
+        argument_names = (
+            expression.argument_names
+            if expression.argument_names
+            else [None] * len(expression.arguments)
+        )
+        if len(argument_names) != len(expression.arguments):
+            raise type_error("Function call argument names are malformed.", expression.span)
+
+        seen_keyword = False
+        positional_index = 0
+        for argument_name, argument_expression in zip(argument_names, expression.arguments):
+            if argument_name is None:
+                if seen_keyword:
+                    raise type_error(
+                        "Positional arguments cannot appear after named arguments.",
+                        argument_expression.span,
+                    )
+                while positional_index < total and slots[positional_index] is not None:
+                    positional_index += 1
+                if positional_index >= total:
+                    overflow_count += 1
+                    continue
+                slots[positional_index] = argument_expression
+                positional_index += 1
+                continue
+
+            seen_keyword = True
+            if argument_name not in signature.parameter_names:
+                raise type_error(
+                    f"`{expression.name}` has no parameter named `{argument_name}`.",
+                    argument_expression.span,
+                )
+            target_index = signature.parameter_names.index(argument_name)
+            if slots[target_index] is not None:
+                raise type_error(
+                    f"`{expression.name}` received multiple values for `{argument_name}`.",
+                    argument_expression.span,
+                )
+            slots[target_index] = argument_expression
+
+        for index in range(signature.required_parameter_count):
+            if slots[index] is None:
+                missing_name = signature.parameter_names[index]
+                raise type_error(
+                    f"`{expression.name}` is missing required argument `{missing_name}`.",
+                    expression.span,
+                )
+
+        optional_start = signature.required_parameter_count
+        if optional_start < total:
+            seen_missing_optional = False
+            for index in range(optional_start, total):
+                if slots[index] is None:
+                    seen_missing_optional = True
+                    continue
+                if seen_missing_optional:
+                    raise type_error(
+                        "Optional arguments cannot be skipped before later arguments.",
+                        expression.span,
+                    )
+
+        bound = [argument for argument in slots if argument is not None]
+        return bound, overflow_count
 
 
 def check_program(program: nodes.Program) -> TypeCheckResult:

@@ -12,6 +12,7 @@ from cleartext.libraries import resolve_library
 class FunctionTarget:
     symbol_name: str
     target_id: str
+    parameter_names: tuple[str, ...]
     parameter_types: tuple[str, ...]
     required_parameter_count: int
     default_arguments: tuple[str, ...]
@@ -185,6 +186,7 @@ class IRLowerer:
                 target = FunctionTarget(
                     symbol_name=function.symbol_name,
                     target_id=f"{library_id}:{function.symbol_name}",
+                    parameter_names=tuple(function.parameter_names),
                     parameter_types=tuple(function.parameter_types),
                     required_parameter_count=function.required_parameter_count,
                     default_arguments=tuple(function.default_arguments),
@@ -199,6 +201,7 @@ class IRLowerer:
                 targets[statement.name] = FunctionTarget(
                     symbol_name=statement.python_name,
                     target_id=f"local:{statement.python_name}",
+                    parameter_names=tuple(expect.name for expect in statement.expects),
                     parameter_types=tuple(expect.type_name for expect in statement.expects),
                     required_parameter_count=len(statement.expects),
                     default_arguments=(),
@@ -323,6 +326,7 @@ class IRLowerer:
                 FunctionTarget(
                     symbol_name=expression.python_name,
                     target_id=f"local:{expression.python_name}",
+                    parameter_names=(),
                     parameter_types=(),
                     required_parameter_count=0,
                     default_arguments=(),
@@ -330,6 +334,7 @@ class IRLowerer:
                     python_expression="",
                 ),
             )
+            arguments = self._bind_call_arguments(expression, target)
             return IRCall(
                 source_name=expression.name,
                 symbol_name=target.symbol_name,
@@ -340,11 +345,41 @@ class IRLowerer:
                 declared_return_type=target.return_type,
                 resolved_type=self._resolved_type(expression, target.return_type),
                 python_expression=target.python_expression,
-                arguments=[self._lower_expression(arg) for arg in expression.arguments],
+                arguments=[self._lower_expression(arg) for arg in arguments],
                 span=expression.span,
                 node_id=self._new_node_id("call", expression.span),
             )
         raise AssertionError(f"Unhandled AST expression: {expression!r}")
+
+    def _bind_call_arguments(
+        self,
+        expression: ast.FunctionCall,
+        target: FunctionTarget,
+    ) -> list[ast.Expression]:
+        total = len(target.parameter_types)
+        if total == 0:
+            return list(expression.arguments)
+        slots: list[ast.Expression | None] = [None] * total
+        argument_names = (
+            expression.argument_names
+            if expression.argument_names
+            else [None] * len(expression.arguments)
+        )
+        positional_index = 0
+        for argument_name, argument_expression in zip(argument_names, expression.arguments):
+            if argument_name is None:
+                while positional_index < total and slots[positional_index] is not None:
+                    positional_index += 1
+                if positional_index >= total:
+                    continue
+                slots[positional_index] = argument_expression
+                positional_index += 1
+                continue
+            if argument_name not in target.parameter_names:
+                continue
+            target_index = target.parameter_names.index(argument_name)
+            slots[target_index] = argument_expression
+        return [argument for argument in slots if argument is not None]
 
 
 def _base_payload(node: IRNode) -> dict:

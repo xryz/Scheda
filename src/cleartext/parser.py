@@ -235,6 +235,7 @@ class Parser:
                     name=part,
                     python_name=_python_name(part),
                     arguments=[current],
+                    argument_names=[None],
                     span=_offset_span(span, offset),
                 )
             return current
@@ -286,14 +287,25 @@ class Parser:
             name, argument_text = call
             if not _FUNCTION_NAME_RE.fullmatch(name):
                 raise syntax_error("Function call names must contain only words.", span)
-            arguments = [
-                self._parse_expression(arg.strip(), _offset_span(span, text.index(arg.strip())))
-                for arg in _split_arguments(argument_text)
-            ]
+            arguments: list[nodes.Expression] = []
+            argument_names: list[str | None] = []
+            for raw_argument in _split_arguments(argument_text):
+                argument = raw_argument.strip()
+                offset = text.index(argument)
+                argument_span = _offset_span(span, offset)
+                named = _split_named_argument(argument)
+                if named is None:
+                    arguments.append(self._parse_expression(argument, argument_span))
+                    argument_names.append(None)
+                    continue
+                arg_name, arg_value = named
+                arguments.append(self._parse_expression(arg_value, argument_span))
+                argument_names.append(arg_name)
             return nodes.FunctionCall(
                 name=name,
                 python_name=_python_name(name),
                 arguments=arguments,
+                argument_names=argument_names,
                 span=span,
             )
         if text.startswith('"'):
@@ -412,6 +424,18 @@ def _split_arguments(text: str) -> list[str]:
     if any(not arg for arg in args):
         raise syntax_error("Function call arguments cannot be empty.", SourceSpan(1, 1))
     return args
+
+
+def _split_named_argument(text: str) -> tuple[str, str] | None:
+    split = _split_last_outside_string(text, " as ")
+    if split is None:
+        return None
+    name, value = split
+    if not _IDENTIFIER_RE.fullmatch(name):
+        return None
+    if not value:
+        raise syntax_error("Named arguments require a value expression.", SourceSpan(1, 1))
+    return name, value
 
 
 def _split_all_outside_string(text: str, phrase: str) -> list[str]:

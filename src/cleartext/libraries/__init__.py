@@ -12,6 +12,7 @@ from cleartext.libraries.contracts import FunctionContract, LibraryContract, Req
 SCHEMAS_DIR = Path(__file__).with_name("schemas")
 SEMVER_RE = re.compile(r"\d+\.\d+\.\d+\Z")
 MODULE_PATH_RE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\Z")
+IDENTIFIER_RE = re.compile(r"[A-Za-z_]\w*\Z")
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,20 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
         raise ValueError("`examples` must contain non-empty strings.")
     source_name = _require_string(data, "source_name")
     parameter_types = tuple(_require_string_list(data, "parameter_types", required=True))
+    parameter_names_raw = tuple(_require_string_list(data, "parameter_names", required=False))
+    if parameter_names_raw:
+        parameter_names = parameter_names_raw
+    else:
+        parameter_names = tuple(f"arg{index}" for index in range(len(parameter_types)))
+    if len(parameter_names) != len(parameter_types):
+        raise ValueError(
+            f"`parameter_names` must contain exactly {len(parameter_types)} entries for "
+            f"function `{source_name}`."
+        )
+    if any(not IDENTIFIER_RE.fullmatch(name) for name in parameter_names):
+        raise ValueError("`parameter_names` must contain valid identifier names.")
+    if len(set(parameter_names)) != len(parameter_names):
+        raise ValueError("`parameter_names` entries must be unique.")
     required_parameter_count = _require_int(
         data,
         "required_parameter_count",
@@ -127,6 +142,7 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
         symbol_name=_require_string(data, "symbol_name"),
         parameter_types=parameter_types,
         return_type=_require_string(data, "return_type"),
+        parameter_names=parameter_names,
         required_parameter_count=required_parameter_count,
         default_arguments=default_arguments,
         python_expression=_require_string(data, "python_expression", required=False),
