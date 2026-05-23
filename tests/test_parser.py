@@ -37,6 +37,19 @@ def test_parses_function_definition_and_call() -> None:
     assert isinstance(set_statement.expression, nodes.FunctionCall)
 
 
+def test_parses_comma_separated_function_arguments() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set tax to calculate sales tax using 24.99, 0.06.\n"
+    )
+
+    set_statement = program.statements[0]
+    assert isinstance(set_statement, nodes.SetStatement)
+    assert isinstance(set_statement.expression, nodes.FunctionCall)
+    assert len(set_statement.expression.arguments) == 2
+
+
 def test_parses_iterable_expect_type() -> None:
     program = parse_source(
         "using core.\n\n"
@@ -112,3 +125,22 @@ def test_parses_then_composition_expression() -> None:
     nested = statement.expression.arguments[0]
     assert isinstance(nested, nodes.FunctionCall)
     assert nested.name == "increment"
+
+
+def test_parses_comma_then_composition_expression() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "To square:\n"
+        "  expect value as number.\n"
+        "  return value times value.\n\n"
+        "Set result to 3, then increment, then square.\n"
+    )
+
+    statement = program.statements[2]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.FunctionCall)
+    assert statement.expression.name == "square"

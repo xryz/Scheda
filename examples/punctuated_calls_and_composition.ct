@@ -1,0 +1,20 @@
+using core.
+using io.
+
+To add numbers:
+  expect left as number.
+  expect right as number.
+  return left plus right.
+
+To increment:
+  expect value as number.
+  return value plus 1.
+
+To square:
+  expect value as number.
+  return value times value.
+
+Set total to add numbers using right as 2, left as 1.
+Set result to 3, then increment, then square.
+Show total.
+Show result.

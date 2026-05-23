@@ -182,7 +182,10 @@ Supported expressions:
 - `plus`, `minus`, `times`, `divided by`
 - `is equal to`, `is greater than`, `is less than`
 - function calls such as `calculate sales tax using 24.99 and 0.06`
+- function calls may use comma separators such as `calculate sales tax using 24.99, 0.06`
+- named arguments may use commas such as `add numbers using right as 2, left as 1`
 - explicit function composition such as `3 then increment then square`
+- composition may use commas for a more sentence-like cadence, such as `3, then increment, then square`
   - each `then <function name>` step passes the previous value as a single argument
 
 ## Philosophy

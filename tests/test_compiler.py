@@ -48,6 +48,37 @@ def test_compiles_function_definition_and_call() -> None:
     assert "tax = calculate_sales_tax(24.99, 0.06)" in python
 
 
+def test_compiles_function_call_with_comma_arguments() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To calculate sales tax:\n"
+        "  expect price as number.\n"
+        "  expect rate as number.\n"
+        "  return price times rate.\n\n"
+        "Set tax to calculate sales tax using 24.99, 0.06.\n"
+        "Show tax.\n"
+    )
+
+    assert "tax = calculate_sales_tax(24.99, 0.06)" in python
+
+
+def test_compiles_function_call_with_comma_and_final_and_arguments() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To calculate quality score:\n"
+        "  expect throughput as number.\n"
+        "  expect defect_rate as number.\n"
+        "  expect downtime as number.\n"
+        "  return throughput minus defect_rate minus downtime.\n\n"
+        "Set score to calculate quality score using 94, 2, and 1.\n"
+        "Show score.\n"
+    )
+
+    assert "score = calculate_quality_score(94, 2, 1)" in python
+
+
 def test_compiles_local_function_named_arguments() -> None:
     python = compile_source(
         "using core.\n"
@@ -61,6 +92,21 @@ def test_compiles_local_function_named_arguments() -> None:
     )
 
     assert "def add_numbers(left, right):" in python
+    assert "total = add_numbers(1, 2)" in python
+
+
+def test_compiles_named_arguments_with_comma_separators() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To add numbers:\n"
+        "  expect left as number.\n"
+        "  expect right as number.\n"
+        "  return left plus right.\n\n"
+        "Set total to add numbers using right as 2, left as 1.\n"
+        "Show total.\n"
+    )
+
     assert "total = add_numbers(1, 2)" in python
 
 
@@ -123,6 +169,22 @@ def test_compiles_map_literal() -> None:
     assert "print(payload)" in python
 
 
+def test_compiles_comma_call_with_collection_literal_arguments() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To count items:\n"
+        "  expect items as iterable[object].\n"
+        "  return 1.\n\n"
+        "Set total to count items using "
+        "[{\"line\": \"A1\", \"ok\": true}, {\"line\": \"B2\", \"ok\": false}].\n"
+        "Show total.\n"
+    )
+
+    expected = "total = count_items([{'line': 'A1', 'ok': True}, {'line': 'B2', 'ok': False}])"
+    assert expected in python
+
+
 def test_compiles_function_with_iterable_expect_contract() -> None:
     python = compile_source(
         "using core.\n"
@@ -174,6 +236,23 @@ def test_compiles_then_composition_expression() -> None:
     assert "result = square(increment(3))" in python
 
 
+def test_compiles_comma_then_composition_expression() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "To square:\n"
+        "  expect value as number.\n"
+        "  return value times value.\n\n"
+        "Set result to 3, then increment, then square.\n"
+        "Show result.\n"
+    )
+
+    assert "result = square(increment(3))" in python
+
+
 def test_compiler_emits_python_imports_for_used_library(monkeypatch) -> None:
     base_io = get_library_contract("io")
     assert base_io is not None
@@ -211,6 +290,7 @@ def test_compiler_emits_python_imports_for_used_library(monkeypatch) -> None:
         "functions.ct",
         "function_composition.ct",
         "library_composition_chain.ct",
+        "punctuated_calls_and_composition.ct",
         "control_flow.ct",
         "repeat_numbers.ct",
         "list_literal_repeat.ct",
@@ -251,6 +331,7 @@ def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> 
         "functions.ct",
         "function_composition.ct",
         "library_composition_chain.ct",
+        "punctuated_calls_and_composition.ct",
         "control_flow.ct",
         "repeat_numbers.ct",
         "list_literal_repeat.ct",

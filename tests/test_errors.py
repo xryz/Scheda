@@ -212,10 +212,10 @@ def test_then_composition_requires_single_argument_function() -> None:
             "  expect right as number.\n"
             "  return left plus right.\n\n"
             "Set result to 3 then add numbers.\n"
-        )
+    )
 
     assert error.value.code == "CT2002"
-    assert "`add numbers` expects 2 argument(s), but got 1." in error.value.message
+    assert "`add numbers` is missing required argument `right`." in error.value.message
 
 
 def test_then_composition_requires_function_name_segment() -> None:

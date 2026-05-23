@@ -32,6 +32,7 @@ This branch adds practical curated Python interop examples for the standard libr
 - `examples/object_batch_from_list.ct` demonstrates object creation inside list-driven loops.
 - `examples/feature_showcase.ct` combines list/map literals, object flow, and optional defaults in one example.
 - `examples/library_composition_chain.ct` demonstrates function composition chaining with library interop calls.
+- `examples/punctuated_calls_and_composition.ct` demonstrates comma-separated call arguments and comma-marked composition.
 
 ## Remaining blockers for direct Python API examples
 

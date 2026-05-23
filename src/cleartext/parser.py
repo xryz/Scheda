@@ -219,7 +219,7 @@ class Parser:
 
     def _parse_expression(self, text: str, span: SourceSpan) -> nodes.Expression:
         text = text.strip()
-        chain_parts = _split_all_outside_string(text, " then ")
+        chain_parts = _split_composition_chain(text)
         if len(chain_parts) > 1:
             offsets = _part_offsets(text, chain_parts)
             current = self._parse_expression(
@@ -413,6 +413,7 @@ def _split_arguments(text: str) -> list[str]:
     start = 0
     in_string = False
     escaped = False
+    depth = 0
     index = 0
     while index < len(text):
         char = text[index]
@@ -429,13 +430,27 @@ def _split_arguments(text: str) -> list[str]:
             in_string = True
             index += 1
             continue
-        if text.startswith(" and ", index):
+        if char in "[{":
+            depth += 1
+            index += 1
+            continue
+        if char in "]}":
+            depth = max(depth - 1, 0)
+            index += 1
+            continue
+        if depth == 0 and char == ",":
+            args.append(text[start:index].strip())
+            index += 1
+            start = index
+            continue
+        if depth == 0 and text.startswith(" and ", index) and text[start:index].strip():
             args.append(text[start:index].strip())
             index += 5
             start = index
             continue
         index += 1
-    args.append(text[start:].strip())
+    args.append(_strip_leading_argument_joiner(text[start:].strip()))
+    args = [_strip_leading_argument_joiner(arg) for arg in args]
     if any(not arg for arg in args):
         raise syntax_error("Function call arguments cannot be empty.", SourceSpan(1, 1))
     return args
@@ -483,11 +498,18 @@ def _json_value_to_expression(value, span: SourceSpan) -> nodes.Expression | Non
     return None
 
 
-def _split_all_outside_string(text: str, phrase: str) -> list[str]:
+def _strip_leading_argument_joiner(text: str) -> str:
+    if text.startswith("and "):
+        return text[4:].strip()
+    return text
+
+
+def _split_composition_chain(text: str) -> list[str]:
     pieces: list[str] = []
     start = 0
     in_string = False
     escaped = False
+    depth = 0
     index = 0
     while index < len(text):
         char = text[index]
@@ -504,7 +526,60 @@ def _split_all_outside_string(text: str, phrase: str) -> list[str]:
             in_string = True
             index += 1
             continue
-        if text.startswith(phrase, index):
+        if char in "[{":
+            depth += 1
+            index += 1
+            continue
+        if char in "]}":
+            depth = max(depth - 1, 0)
+            index += 1
+            continue
+        if depth == 0 and text.startswith(", then ", index):
+            pieces.append(text[start:index].strip())
+            index += 7
+            start = index
+            continue
+        if depth == 0 and text.startswith(" then ", index):
+            pieces.append(text[start:index].strip())
+            index += 6
+            start = index
+            continue
+        index += 1
+    pieces.append(text[start:].strip())
+    return pieces
+
+
+def _split_all_outside_string(text: str, phrase: str) -> list[str]:
+    pieces: list[str] = []
+    start = 0
+    in_string = False
+    escaped = False
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            index += 1
+            continue
+        if char in "[{":
+            depth += 1
+            index += 1
+            continue
+        if char in "]}":
+            depth = max(depth - 1, 0)
+            index += 1
+            continue
+        if depth == 0 and text.startswith(phrase, index):
             pieces.append(text[start:index].strip())
             index += len(phrase)
             start = index
