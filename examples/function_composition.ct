@@ -1,0 +1,13 @@
+using core.
+using io.
+
+To increment:
+  expect value as number.
+  return value plus 1.
+
+To square:
+  expect value as number.
+  return value times value.
+
+Set result to 3 then increment then square.
+Show result.
