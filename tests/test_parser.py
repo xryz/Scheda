@@ -316,6 +316,44 @@ def test_parses_semicolon_composition_with_and_joiner() -> None:
     assert statement.expression.name == "square"
 
 
+def test_parses_pipe_composition_expression() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "To square:\n"
+        "  expect value as number.\n"
+        "  return value times value.\n\n"
+        "Set result to 3 |> increment |> square.\n"
+    )
+
+    statement = program.statements[2]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.FunctionCall)
+    assert statement.expression.name == "square"
+
+
+def test_parses_pipe_composition_with_and_joiner() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "To square:\n"
+        "  expect value as number.\n"
+        "  return value times value.\n\n"
+        "Set result to 3 |> increment |> and square.\n"
+    )
+
+    statement = program.statements[2]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.FunctionCall)
+    assert statement.expression.name == "square"
+
+
 def test_parses_composition_with_final_and_joiner() -> None:
     program = parse_source(
         "using core.\n"
