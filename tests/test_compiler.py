@@ -31,6 +31,21 @@ def test_compiles_set_show_and_arithmetic() -> None:
     assert "print(total)" in python
 
 
+def test_compiles_show_destination_and_call_statement() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        'Show "hello" in console.\n'
+        'Set out_stream to "sink".\n'
+        'Show "saved" in out_stream.\n'
+        "Call range numbers using 1 and 3.\n"
+    )
+
+    assert "print('hello')" in python
+    assert "print('saved', file=out_stream)" in python
+    assert "range_numbers(1, 3)" in python
+
+
 def test_multi_file_project_example_compiles() -> None:
     python = compile_file(Path("examples/projects/multi_file/main.ct"))
     assert "def increment(value):" in python

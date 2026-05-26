@@ -79,6 +79,8 @@ class Parser:
             return self._parse_set(self._advance())
         if line.text.startswith("Show "):
             return self._parse_show(self._advance())
+        if line.text.startswith("Call "):
+            return self._parse_call(self._advance())
         if line.text.startswith("To "):
             return self._parse_function(indent)
         if line.text.startswith("expect "):
@@ -179,7 +181,45 @@ class Parser:
         if not match:
             raise syntax_error("Expected `Show expression.`.", line.span)
         expression_text = match.group(1)
+        for phrase, mode in [(" in ", "in"), (" on ", "on")]:
+            split = _split_last_outside_string(expression_text, phrase)
+            if split is None:
+                continue
+            value_text, destination_text = split
+            destination_expression: nodes.Expression
+            if destination_text in {"console", "terminal"}:
+                destination_expression = nodes.StringLiteral(
+                    value=destination_text,
+                    span=self._span_for(line, destination_text),
+                )
+            else:
+                destination_expression = self._parse_expression(
+                    destination_text,
+                    self._span_for(line, destination_text),
+                )
+            return nodes.ShowStatement(
+                expression=self._parse_expression(
+                    value_text,
+                    self._span_for(line, value_text),
+                ),
+                destination=destination_expression,
+                destination_mode=mode,
+                span=line.span,
+            )
         return nodes.ShowStatement(
+            expression=self._parse_expression(
+                expression_text,
+                self._span_for(line, expression_text),
+            ),
+            span=line.span,
+        )
+
+    def _parse_call(self, line: LexedLine) -> nodes.CallStatement:
+        match = re.fullmatch(r"Call (.+).", line.text)
+        if not match:
+            raise syntax_error("Expected `Call expression.`.", line.span)
+        expression_text = match.group(1)
+        return nodes.CallStatement(
             expression=self._parse_expression(
                 expression_text,
                 self._span_for(line, expression_text),

@@ -140,7 +140,7 @@ def _render_statement(
                     "print(...) argument is not in the supported Python subset.",
                 )
                 return None
-            return [f"{prefix}Show {rendered}."]
+            return [f"{prefix}Show {rendered} in console."]
         if isinstance(statement.value, ast.Call):
             rendered = _render_expression(statement.value, local_function_signatures)
             if rendered is None:
@@ -150,7 +150,7 @@ def _render_statement(
                     "Call expression statement is not in the supported Python subset.",
                 )
                 return None
-            return [f"{prefix}Set _ to {rendered}."]
+            return [f"{prefix}Call {rendered}."]
 
         _add_unsupported(
             unsupported,

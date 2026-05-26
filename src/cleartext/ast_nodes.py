@@ -50,6 +50,13 @@ class SetStatement(Node):
 @dataclass(frozen=True)
 class ShowStatement(Node):
     expression: Expression
+    destination: Expression | None = None
+    destination_mode: Literal["in", "on"] | None = None
+
+
+@dataclass(frozen=True)
+class CallStatement(Node):
+    expression: Expression
 
 
 @dataclass(frozen=True)
@@ -82,6 +89,7 @@ class RepeatStatement(Node):
 Statement = Union[
     SetStatement,
     ShowStatement,
+    CallStatement,
     ReturnStatement,
     FunctionDef,
     IfStatement,

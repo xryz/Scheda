@@ -47,6 +47,13 @@ class IRAssign(IRNode):
 @dataclass(frozen=True)
 class IRShow(IRNode):
     expression: IRExpression
+    destination: IRExpression | None = None
+    destination_mode: Literal["in", "on"] | None = None
+
+
+@dataclass(frozen=True)
+class IRCallStatement(IRNode):
+    expression: IRExpression
 
 
 @dataclass(frozen=True)
@@ -77,7 +84,7 @@ class IRRepeat(IRNode):
     body: list[IRStatement]
 
 
-IRStatement = Union[IRAssign, IRShow, IRReturn, IRFunction, IRIf, IRRepeat]
+IRStatement = Union[IRAssign, IRShow, IRCallStatement, IRReturn, IRFunction, IRIf, IRRepeat]
 
 
 @dataclass(frozen=True)
@@ -241,8 +248,20 @@ class IRLowerer:
         if isinstance(statement, ast.ShowStatement):
             return IRShow(
                 expression=self._lower_expression(statement.expression),
+                destination=(
+                    self._lower_expression(statement.destination)
+                    if statement.destination is not None
+                    else None
+                ),
+                destination_mode=statement.destination_mode,
                 span=statement.span,
                 node_id=self._new_node_id("show", statement.span),
+            )
+        if isinstance(statement, ast.CallStatement):
+            return IRCallStatement(
+                expression=self._lower_expression(statement.expression),
+                span=statement.span,
+                node_id=self._new_node_id("call_statement", statement.span),
             )
         if isinstance(statement, ast.ReturnStatement):
             return IRReturn(
@@ -438,6 +457,14 @@ def _serialize_statement_or_program(node: IRProgram | IRStatement) -> dict:
         return payload
     if isinstance(node, IRShow):
         payload["kind"] = "show"
+        payload["expression"] = _serialize_expression(node.expression)
+        if node.destination is not None:
+            payload["destination"] = _serialize_expression(node.destination)
+        if node.destination_mode is not None:
+            payload["destination_mode"] = node.destination_mode
+        return payload
+    if isinstance(node, IRCallStatement):
+        payload["kind"] = "call_statement"
         payload["expression"] = _serialize_expression(node.expression)
         return payload
     if isinstance(node, IRReturn):

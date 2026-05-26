@@ -18,6 +18,22 @@ def test_parses_set_and_show() -> None:
     assert isinstance(program.statements[1], nodes.ShowStatement)
 
 
+def test_parses_show_with_destination_and_call_statement() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Show \"hello\" in console.\n"
+        "Call run web app using 8080.\n"
+    )
+
+    show_statement = program.statements[0]
+    call_statement = program.statements[1]
+    assert isinstance(show_statement, nodes.ShowStatement)
+    assert show_statement.destination_mode == "in"
+    assert show_statement.destination is not None
+    assert isinstance(call_statement, nodes.CallStatement)
+
+
 def test_parses_use_and_export_declarations() -> None:
     program = parse_source(
         "using core.\n"

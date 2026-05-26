@@ -447,6 +447,11 @@ def _collect_called_names_in_statement(statement: nodes.Statement, called: set[s
         return
     if isinstance(statement, nodes.ShowStatement):
         _collect_called_names_in_expression(statement.expression, called)
+        if statement.destination is not None:
+            _collect_called_names_in_expression(statement.destination, called)
+        return
+    if isinstance(statement, nodes.CallStatement):
+        _collect_called_names_in_expression(statement.expression, called)
         return
     if isinstance(statement, nodes.ReturnStatement):
         _collect_called_names_in_expression(statement.expression, called)
@@ -656,6 +661,11 @@ def _collect_call_names_in_statement(statement: nodes.Statement, names: set[str]
         return
     if isinstance(statement, nodes.ShowStatement):
         _collect_call_names_in_expression(statement.expression, names)
+        if statement.destination is not None:
+            _collect_call_names_in_expression(statement.destination, names)
+        return
+    if isinstance(statement, nodes.CallStatement):
+        _collect_call_names_in_expression(statement.expression, names)
         return
     if isinstance(statement, nodes.ReturnStatement):
         _collect_call_names_in_expression(statement.expression, names)
@@ -829,6 +839,23 @@ def _rewrite_statement_call_names(
             expression=_rewrite_expression_call_names(
                 statement.expression, rewrite_map, local_function_names
             ),
+            destination=(
+                _rewrite_expression_call_names(
+                    statement.destination,
+                    rewrite_map,
+                    local_function_names,
+                )
+                if statement.destination is not None
+                else None
+            ),
+            destination_mode=statement.destination_mode,
+            span=statement.span,
+        )
+    if isinstance(statement, nodes.CallStatement):
+        return nodes.CallStatement(
+            expression=_rewrite_expression_call_names(
+                statement.expression, rewrite_map, local_function_names
+            ),
             span=statement.span,
         )
     if isinstance(statement, nodes.ReturnStatement):
@@ -986,6 +1013,11 @@ class PythonBackend:
             return
         if isinstance(statement, ir.IRShow):
             self._collect_expression_symbols(statement.expression, used)
+            if statement.destination is not None:
+                self._collect_expression_symbols(statement.destination, used)
+            return
+        if isinstance(statement, ir.IRCallStatement):
+            self._collect_expression_symbols(statement.expression, used)
             return
         if isinstance(statement, ir.IRReturn):
             self._collect_expression_symbols(statement.expression, used)
@@ -1038,7 +1070,19 @@ class PythonBackend:
         if isinstance(statement, ir.IRAssign):
             return [f"{prefix}{statement.name} = {self._compile_expression(statement.expression)}"]
         if isinstance(statement, ir.IRShow):
+            if (
+                statement.destination is not None
+                and statement.destination_mode == "in"
+                and not _is_console_destination_expression(statement.destination)
+            ):
+                return [
+                    f"{prefix}print("
+                    f"{self._compile_expression(statement.expression)}, "
+                    f"file={self._compile_expression(statement.destination)})"
+                ]
             return [f"{prefix}print({self._compile_expression(statement.expression)})"]
+        if isinstance(statement, ir.IRCallStatement):
+            return [f"{prefix}{self._compile_expression(statement.expression)}"]
         if isinstance(statement, ir.IRReturn):
             return [f"{prefix}return {self._compile_expression(statement.expression)}"]
         if isinstance(statement, ir.IRFunction):
@@ -1134,6 +1178,11 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
             visit_expression(statement.expression)
             return
         if isinstance(statement, ir.IRShow):
+            visit_expression(statement.expression)
+            if statement.destination is not None:
+                visit_expression(statement.destination)
+            return
+        if isinstance(statement, ir.IRCallStatement):
             visit_expression(statement.expression)
             return
         if isinstance(statement, ir.IRReturn):
@@ -1334,6 +1383,11 @@ def _collect_statement_references(statement: nodes.Statement, referenced: set[st
         return
     if isinstance(statement, nodes.ShowStatement):
         _collect_expression_references(statement.expression, referenced)
+        if statement.destination is not None:
+            _collect_expression_references(statement.destination, referenced)
+        return
+    if isinstance(statement, nodes.CallStatement):
+        _collect_expression_references(statement.expression, referenced)
         return
     if isinstance(statement, nodes.ReturnStatement):
         _collect_expression_references(statement.expression, referenced)
@@ -1360,6 +1414,11 @@ def _collect_called_functions(statement: nodes.Statement, called: set[str]) -> N
         _collect_called_functions_in_expression(statement.expression, called)
         return
     if isinstance(statement, nodes.ShowStatement):
+        _collect_called_functions_in_expression(statement.expression, called)
+        if statement.destination is not None:
+            _collect_called_functions_in_expression(statement.destination, called)
+        return
+    if isinstance(statement, nodes.CallStatement):
         _collect_called_functions_in_expression(statement.expression, called)
         return
     if isinstance(statement, nodes.ReturnStatement):
@@ -1464,6 +1523,11 @@ def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
         if isinstance(statement, ir.IRShow):
             uses_show = True
             visit_expression(statement.expression)
+            if statement.destination is not None:
+                visit_expression(statement.destination)
+            return
+        if isinstance(statement, ir.IRCallStatement):
+            visit_expression(statement.expression)
             return
         if isinstance(statement, ir.IRReturn):
             visit_expression(statement.expression)
@@ -1515,3 +1579,11 @@ def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
     for statement in program.statements:
         visit_statement(statement)
     return library_ids, uses_show
+
+
+def _is_console_destination_expression(expression: IRExpression) -> bool:
+    if isinstance(expression, ir.IRReference):
+        return expression.name in {"console", "terminal"}
+    if isinstance(expression, ir.IRString):
+        return expression.value in {"console", "terminal"}
+    return False

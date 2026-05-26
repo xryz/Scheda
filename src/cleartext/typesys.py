@@ -144,6 +144,11 @@ class TypeChecker:
             if "io" not in loaded_libraries:
                 raise type_error("`Show` requires `using io.`.", statement.span)
             self._check_expression(statement.expression, env, functions)
+            if statement.destination is not None:
+                self._check_expression(statement.destination, env, functions)
+            return None
+        if isinstance(statement, nodes.CallStatement):
+            self._check_expression(statement.expression, env, functions)
             return None
         if isinstance(statement, nodes.FunctionDef):
             for expect in statement.expects:
