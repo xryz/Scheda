@@ -42,6 +42,16 @@ class PackagesConfig:
     source_path: Path
 
 
+@dataclass(frozen=True)
+class DictionaryAlias:
+    source_name: str
+    target_name: str
+    namespace: str
+    step: str
+    dictionary_name: str
+    source_path: Path
+
+
 def default_packages_path(cwd: Path | None = None) -> Path:
     return (cwd or Path.cwd()) / DEFAULT_PACKAGES_FILE
 
@@ -77,6 +87,37 @@ def serialize_packages_config(config: PackagesConfig) -> dict[str, Any]:
         ],
         "source_path": str(config.source_path),
     }
+
+
+def load_packages_aliases(config: PackagesConfig) -> dict[str, tuple[DictionaryAlias, ...]]:
+    aliases_by_step: dict[str, list[DictionaryAlias]] = {
+        "project_dictionary": [],
+        "third_party": [],
+        "first_party": [],
+    }
+    if config.project_dictionary_path is not None and config.project_dictionary_path.exists():
+        aliases_by_step["project_dictionary"].extend(
+            _load_alias_entries(
+                path=config.project_dictionary_path,
+                dictionary_name="project_dictionary",
+                step="project_dictionary",
+            )
+        )
+    for dictionary in config.dictionaries:
+        if dictionary.kind == "third_party":
+            step = "third_party"
+        else:
+            step = "first_party"
+        if not dictionary.path.exists():
+            continue
+        aliases_by_step[step].extend(
+            _load_alias_entries(
+                path=dictionary.path,
+                dictionary_name=dictionary.name,
+                step=step,
+            )
+        )
+    return {step: tuple(entries) for step, entries in aliases_by_step.items()}
 
 
 def _parse_packages_config(data: dict[str, Any], *, source_path: Path) -> PackagesConfig:
@@ -184,8 +225,44 @@ def _resolve_relative_path(base_dir: Path, value: str) -> Path:
     return (base_dir / candidate).resolve(strict=False)
 
 
+def _load_alias_entries(path: Path, dictionary_name: str, step: str) -> list[DictionaryAlias]:
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Dictionary file `{path}` must be a table.")
+    entries_raw = data.get("entry", [])
+    if not isinstance(entries_raw, list):
+        raise ValueError(f"Dictionary file `{path}` must declare [[entry]] items.")
+    aliases: list[DictionaryAlias] = []
+    for entry in entries_raw:
+        if not isinstance(entry, dict):
+            raise ValueError(f"Dictionary file `{path}` has a non-table entry.")
+        source_name = _require_string(entry, "source_name")
+        target_name = _require_string(entry, "target_name")
+        namespace = _require_string_optional(entry, "namespace")
+        aliases.append(
+            DictionaryAlias(
+                source_name=source_name,
+                target_name=target_name,
+                namespace=namespace,
+                step=step,
+                dictionary_name=dictionary_name,
+                source_path=path,
+            )
+        )
+    return aliases
+
+
 def _require_string(data: dict[str, Any], key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"`{key}` must be a non-empty string.")
+    return value.strip()
+
+
+def _require_string_optional(data: dict[str, Any], key: str) -> str:
+    value = data.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError(f"`{key}` must be a string.")
     return value.strip()

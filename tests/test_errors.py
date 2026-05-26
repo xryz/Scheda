@@ -306,6 +306,58 @@ def test_module_import_cycle_is_compile_error(tmp_path) -> None:
     assert "Cyclic module import detected:" in error.value.message
 
 
+def test_packages_dictionary_ambiguity_in_same_step_is_compile_error(tmp_path) -> None:
+    (tmp_path / "cleartext.packages.toml").write_text(
+        'schema_version = "1"\n'
+        "\n"
+        "[resolver]\n"
+        'precedence = ["local", "explicit_namespace", "project_dictionary", "third_party", "first_party", "core_stdlib"]\n'
+        'ambiguity_policy = "error"\n'
+        'undefined_policy = "error"\n'
+        "\n"
+        "[[dictionary]]\n"
+        'name = "vendor_terms_a"\n'
+        'namespace = "vendor.a"\n'
+        'kind = "third_party"\n'
+        'path = "dictionaries/vendor_a.toml"\n'
+        "\n"
+        "[[dictionary]]\n"
+        'name = "vendor_terms_b"\n'
+        'namespace = "vendor.b"\n'
+        'kind = "third_party"\n'
+        'path = "dictionaries/vendor_b.toml"\n',
+        encoding="utf-8",
+    )
+    dictionary_dir = tmp_path / "dictionaries"
+    dictionary_dir.mkdir(parents=True, exist_ok=True)
+    (dictionary_dir / "vendor_a.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "gaussian score"\n'
+        'target_name = "normal distribution cdf"\n',
+        encoding="utf-8",
+    )
+    (dictionary_dir / "vendor_b.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "gaussian score"\n'
+        'target_name = "mean of csv column"\n',
+        encoding="utf-8",
+    )
+    source_path = tmp_path / "main.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set value to gaussian score using 0.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ClearTextError) as error:
+        compile_file(source_path)
+
+    assert error.value.code == "CT2002"
+    assert "Dictionary word `gaussian score` is ambiguous" in error.value.message
+
+
 def test_composition_block_steps_require_terminal_period() -> None:
     with pytest.raises(ClearTextError) as error:
         compile_source(

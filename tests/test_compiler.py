@@ -37,6 +37,97 @@ def test_multi_file_project_example_compiles() -> None:
     assert "result = increment(start)" in python
 
 
+def test_packages_dictionary_alias_resolves_and_auto_loads_library(tmp_path: Path) -> None:
+    (tmp_path / "cleartext.packages.toml").write_text(
+        'schema_version = "1"\n'
+        "\n"
+        "[resolver]\n"
+        'precedence = ["local", "explicit_namespace", "project_dictionary", "third_party", "first_party", "core_stdlib"]\n'
+        'ambiguity_policy = "error"\n'
+        'undefined_policy = "error"\n'
+        "\n"
+        "[[dictionary]]\n"
+        'name = "vendor_terms"\n'
+        'namespace = "vendor.quality"\n'
+        'kind = "third_party"\n'
+        'path = "dictionaries/vendor_terms.toml"\n',
+        encoding="utf-8",
+    )
+    dictionary_dir = tmp_path / "dictionaries"
+    dictionary_dir.mkdir(parents=True, exist_ok=True)
+    (dictionary_dir / "vendor_terms.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "gaussian score"\n'
+        'target_name = "normal distribution cdf"\n',
+        encoding="utf-8",
+    )
+    source_path = tmp_path / "main.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set value to gaussian score using 0.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    python = compile_file(source_path)
+
+    assert "import scipy.stats" in python
+    assert "scipy.stats.norm.cdf(0)" in python
+
+
+def test_packages_dictionary_precedence_prefers_third_party_over_first_party(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "cleartext.packages.toml").write_text(
+        'schema_version = "1"\n'
+        "\n"
+        "[resolver]\n"
+        'precedence = ["local", "explicit_namespace", "project_dictionary", "third_party", "first_party", "core_stdlib"]\n'
+        'ambiguity_policy = "error"\n'
+        'undefined_policy = "error"\n'
+        "\n"
+        "[[dictionary]]\n"
+        'name = "vendor_terms"\n'
+        'namespace = "vendor.quality"\n'
+        'kind = "third_party"\n'
+        'path = "dictionaries/vendor_terms.toml"\n'
+        "\n"
+        "[[dictionary]]\n"
+        'name = "org_terms"\n'
+        'namespace = "org.quality"\n'
+        'kind = "first_party"\n'
+        'path = "dictionaries/org_terms.toml"\n',
+        encoding="utf-8",
+    )
+    dictionary_dir = tmp_path / "dictionaries"
+    dictionary_dir.mkdir(parents=True, exist_ok=True)
+    (dictionary_dir / "vendor_terms.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "gaussian score"\n'
+        'target_name = "normal distribution cdf"\n',
+        encoding="utf-8",
+    )
+    (dictionary_dir / "org_terms.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "gaussian score"\n'
+        'target_name = "not a real cleartext function"\n',
+        encoding="utf-8",
+    )
+    source_path = tmp_path / "main.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set value to gaussian score using 0.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    python = compile_file(source_path)
+
+    assert "scipy.stats.norm.cdf(0)" in python
+
+
 def test_compile_file_inlines_exported_module_functions(tmp_path: Path) -> None:
     module_dir = tmp_path / "helpers"
     module_dir.mkdir(parents=True, exist_ok=True)

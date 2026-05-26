@@ -9,7 +9,8 @@ from cleartext import ast_nodes as nodes
 from cleartext import ir
 from cleartext.errors import SourceSpan, type_error
 from cleartext.ir import IRExpression, IRProgram, IRStatement
-from cleartext.libraries import get_library, resolve_library
+from cleartext.libraries import get_library, list_libraries, resolve_library
+from cleartext.packages import load_packages_aliases, load_packages_config
 from cleartext.parser import parse_source
 from cleartext.typesys import TypeCheckResult, check_program
 
@@ -58,6 +59,7 @@ def compile_file(path: str | Path) -> str:
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path)
+    program = _resolve_program_dictionary_aliases(program, source_path)
     type_info = check_program(program)
     return compile_program_to_python(program, type_info)
 
@@ -73,6 +75,7 @@ def validate_file(path: str | Path) -> TypeCheckResult:
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path)
+    program = _resolve_program_dictionary_aliases(program, source_path)
     return check_program(program)
 
 
@@ -124,6 +127,7 @@ def validate_file_with_summary(path: str | Path) -> ValidationSummary:
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path)
+    program = _resolve_program_dictionary_aliases(program, source_path)
     type_info = check_program(program)
     ir_program = ir.lower_program(program, type_info.expression_types)
     resolved_libraries: list[ResolvedLibrarySummary] = []
@@ -169,6 +173,7 @@ def lower_file_to_ir(path: str | Path) -> IRProgram:
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path)
+    program = _resolve_program_dictionary_aliases(program, source_path)
     type_info = check_program(program)
     return ir.lower_program(program, type_info.expression_types)
 
@@ -495,6 +500,322 @@ def _collect_called_names_in_expression(expression: nodes.Expression, called: se
     ):
         return
     raise AssertionError(f"Unhandled AST expression for module resolution: {expression!r}")
+
+
+def _resolve_program_dictionary_aliases(
+    program: nodes.Program,
+    source_path: Path | None,
+) -> nodes.Program:
+    if source_path is None:
+        return program
+    config = load_packages_config(cwd=source_path.parent)
+    if config is None:
+        return program
+
+    try:
+        aliases_by_step = load_packages_aliases(config)
+    except (OSError, ValueError) as error:
+        raise type_error(
+            f"Invalid dictionary/packages configuration: {error}",
+            program.span,
+        ) from error
+    if not any(aliases_by_step.values()):
+        return program
+
+    local_function_names = {
+        statement.name for statement in program.statements if isinstance(statement, nodes.FunctionDef)
+    }
+    library_name_index = _build_library_function_index()
+
+    direct_library_names: set[str] = set()
+    for using in program.usings:
+        library = resolve_library(using.name, using.version)
+        if library is None:
+            continue
+        for function in library.functions:
+            direct_library_names.add(function.source_name)
+            direct_library_names.update(function.aliases)
+
+    unresolved_calls = _collect_program_call_names(program.statements) - local_function_names
+    unresolved_calls -= direct_library_names
+    rewrite_map: dict[str, str] = {}
+    rewritten_targets: set[str] = set()
+    for call_name in sorted(unresolved_calls):
+        resolved = _resolve_alias_for_call(call_name, aliases_by_step, program.span)
+        if resolved is None:
+            continue
+        target_name, target_namespace = resolved
+        rewrite_map[call_name] = target_name
+        rewritten_targets.add(target_name)
+        if target_namespace:
+            rewritten_targets.add(f"{target_namespace}::{target_name}")
+
+    if not rewrite_map:
+        return program
+
+    needed_usings: list[nodes.Using] = []
+    active_using_keys = {_using_key(using) for using in program.usings}
+    for call_name, target_name in rewrite_map.items():
+        if target_name in local_function_names:
+            continue
+        libraries = library_name_index.get(target_name, [])
+        if not libraries:
+            raise type_error(
+                (
+                    f"Dictionary alias `{call_name}` maps to `{target_name}`, but no library "
+                    "contract defines that word."
+                ),
+                program.span,
+            )
+        if len(libraries) > 1:
+            library_list = ", ".join(sorted(set(libraries)))
+            raise type_error(
+                (
+                    f"Dictionary alias `{call_name}` maps to `{target_name}`, which is "
+                    f"ambiguous across libraries: {library_list}."
+                ),
+                program.span,
+            )
+        selector = libraries[0]
+        using = nodes.Using(name=selector, version=None, span=program.span)
+        key = _using_key(using)
+        if key in active_using_keys:
+            continue
+        active_using_keys.add(key)
+        needed_usings.append(using)
+
+    rewritten_statements = [
+        _rewrite_statement_call_names(statement, rewrite_map, local_function_names)
+        for statement in program.statements
+    ]
+    return nodes.Program(
+        span=program.span,
+        usings=_merge_usings(program.usings, needed_usings),
+        module_uses=program.module_uses,
+        exports=program.exports,
+        statements=rewritten_statements,
+    )
+
+
+def _build_library_function_index() -> dict[str, list[str]]:
+    index: dict[str, list[str]] = {}
+    for library in list_libraries():
+        for function in library.functions:
+            index.setdefault(function.source_name, []).append(library.name)
+            for alias in function.aliases:
+                index.setdefault(alias, []).append(library.name)
+    return index
+
+
+def _collect_program_call_names(statements: list[nodes.Statement]) -> set[str]:
+    names: set[str] = set()
+    for statement in statements:
+        _collect_call_names_in_statement(statement, names)
+    return names
+
+
+def _collect_call_names_in_statement(statement: nodes.Statement, names: set[str]) -> None:
+    if isinstance(statement, nodes.SetStatement):
+        _collect_call_names_in_expression(statement.expression, names)
+        return
+    if isinstance(statement, nodes.ShowStatement):
+        _collect_call_names_in_expression(statement.expression, names)
+        return
+    if isinstance(statement, nodes.ReturnStatement):
+        _collect_call_names_in_expression(statement.expression, names)
+        return
+    if isinstance(statement, nodes.FunctionDef):
+        for child in statement.body:
+            _collect_call_names_in_statement(child, names)
+        return
+    if isinstance(statement, nodes.IfStatement):
+        _collect_call_names_in_expression(statement.condition, names)
+        for child in statement.then_body:
+            _collect_call_names_in_statement(child, names)
+        for child in statement.otherwise_body:
+            _collect_call_names_in_statement(child, names)
+        return
+    if isinstance(statement, nodes.RepeatStatement):
+        _collect_call_names_in_expression(statement.collection, names)
+        for child in statement.body:
+            _collect_call_names_in_statement(child, names)
+        return
+    raise AssertionError(f"Unhandled AST statement for dictionary resolution: {statement!r}")
+
+
+def _collect_call_names_in_expression(expression: nodes.Expression, names: set[str]) -> None:
+    if isinstance(expression, nodes.FunctionCall):
+        names.add(expression.name)
+        for argument in expression.arguments:
+            _collect_call_names_in_expression(argument, names)
+        return
+    if isinstance(expression, nodes.BinaryExpression):
+        _collect_call_names_in_expression(expression.left, names)
+        _collect_call_names_in_expression(expression.right, names)
+        return
+    if isinstance(expression, nodes.ListLiteral):
+        for item in expression.items:
+            _collect_call_names_in_expression(item, names)
+        return
+    if isinstance(expression, nodes.MapLiteral):
+        for _, item in expression.entries:
+            _collect_call_names_in_expression(item, names)
+        return
+    if isinstance(
+        expression,
+        (
+            nodes.StringLiteral,
+            nodes.IntegerLiteral,
+            nodes.FloatLiteral,
+            nodes.BooleanLiteral,
+            nodes.Identifier,
+        ),
+    ):
+        return
+    raise AssertionError(f"Unhandled AST expression for dictionary resolution: {expression!r}")
+
+
+def _resolve_alias_for_call(
+    call_name: str,
+    aliases_by_step: dict[str, tuple],
+    span: SourceSpan,
+) -> tuple[str, str] | None:
+    for step in ("project_dictionary", "third_party", "first_party"):
+        candidates = [item for item in aliases_by_step.get(step, ()) if item.source_name == call_name]
+        if not candidates:
+            continue
+        unique_targets = {(item.target_name, item.namespace) for item in candidates}
+        if len(unique_targets) > 1:
+            choice_text = ", ".join(
+                sorted({f"{name} ({namespace or 'no-namespace'})" for name, namespace in unique_targets})
+            )
+            raise type_error(
+                (
+                    f"Dictionary word `{call_name}` is ambiguous in precedence step `{step}`: "
+                    f"{choice_text}. Qualify the word with namespace."
+                ),
+                span,
+            )
+        only = next(iter(unique_targets))
+        return only
+    return None
+
+
+def _rewrite_statement_call_names(
+    statement: nodes.Statement,
+    rewrite_map: dict[str, str],
+    local_function_names: set[str],
+) -> nodes.Statement:
+    if isinstance(statement, nodes.SetStatement):
+        return nodes.SetStatement(
+            name=statement.name,
+            expression=_rewrite_expression_call_names(
+                statement.expression, rewrite_map, local_function_names
+            ),
+            span=statement.span,
+        )
+    if isinstance(statement, nodes.ShowStatement):
+        return nodes.ShowStatement(
+            expression=_rewrite_expression_call_names(
+                statement.expression, rewrite_map, local_function_names
+            ),
+            span=statement.span,
+        )
+    if isinstance(statement, nodes.ReturnStatement):
+        return nodes.ReturnStatement(
+            expression=_rewrite_expression_call_names(
+                statement.expression, rewrite_map, local_function_names
+            ),
+            span=statement.span,
+        )
+    if isinstance(statement, nodes.FunctionDef):
+        return nodes.FunctionDef(
+            name=statement.name,
+            python_name=statement.python_name,
+            expects=statement.expects,
+            body=[
+                _rewrite_statement_call_names(child, rewrite_map, local_function_names)
+                for child in statement.body
+            ],
+            span=statement.span,
+        )
+    if isinstance(statement, nodes.IfStatement):
+        return nodes.IfStatement(
+            condition=_rewrite_expression_call_names(
+                statement.condition, rewrite_map, local_function_names
+            ),
+            then_body=[
+                _rewrite_statement_call_names(child, rewrite_map, local_function_names)
+                for child in statement.then_body
+            ],
+            otherwise_body=[
+                _rewrite_statement_call_names(child, rewrite_map, local_function_names)
+                for child in statement.otherwise_body
+            ],
+            span=statement.span,
+        )
+    if isinstance(statement, nodes.RepeatStatement):
+        return nodes.RepeatStatement(
+            item_name=statement.item_name,
+            collection=_rewrite_expression_call_names(
+                statement.collection, rewrite_map, local_function_names
+            ),
+            body=[
+                _rewrite_statement_call_names(child, rewrite_map, local_function_names)
+                for child in statement.body
+            ],
+            span=statement.span,
+        )
+    raise AssertionError(f"Unhandled AST statement for dictionary rewrite: {statement!r}")
+
+
+def _rewrite_expression_call_names(
+    expression: nodes.Expression,
+    rewrite_map: dict[str, str],
+    local_function_names: set[str],
+) -> nodes.Expression:
+    if isinstance(expression, nodes.FunctionCall):
+        rewritten_arguments = [
+            _rewrite_expression_call_names(argument, rewrite_map, local_function_names)
+            for argument in expression.arguments
+        ]
+        target_name = expression.name
+        if target_name not in local_function_names and target_name in rewrite_map:
+            target_name = rewrite_map[target_name]
+        return nodes.FunctionCall(
+            name=target_name,
+            python_name=target_name.replace(" ", "_"),
+            arguments=rewritten_arguments,
+            argument_names=expression.argument_names,
+            span=expression.span,
+        )
+    if isinstance(expression, nodes.BinaryExpression):
+        return nodes.BinaryExpression(
+            left=_rewrite_expression_call_names(expression.left, rewrite_map, local_function_names),
+            operator=expression.operator,
+            right=_rewrite_expression_call_names(expression.right, rewrite_map, local_function_names),
+            span=expression.span,
+        )
+    if isinstance(expression, nodes.ListLiteral):
+        return nodes.ListLiteral(
+            items=[
+                _rewrite_expression_call_names(item, rewrite_map, local_function_names)
+                for item in expression.items
+            ],
+            span=expression.span,
+        )
+    if isinstance(expression, nodes.MapLiteral):
+        return nodes.MapLiteral(
+            entries=[
+                (
+                    key,
+                    _rewrite_expression_call_names(item, rewrite_map, local_function_names),
+                )
+                for key, item in expression.entries
+            ],
+            span=expression.span,
+        )
+    return expression
 
 
 class PythonBackend:
