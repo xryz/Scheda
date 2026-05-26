@@ -15,6 +15,16 @@ from cleartext.parser import parse_source
 from cleartext.typesys import TypeCheckResult, check_program
 
 
+_DEFAULT_RESOLVER_PRECEDENCE = (
+    "local",
+    "explicit_namespace",
+    "project_dictionary",
+    "third_party",
+    "first_party",
+    "core_stdlib",
+)
+
+
 @dataclass(frozen=True)
 class ResolvedLibrarySummary:
     selector: str
@@ -524,6 +534,7 @@ def _resolve_program_dictionary_aliases(
             f"Invalid dictionary/packages configuration: {error}",
             program.span,
         ) from error
+    precedence = config.resolver.precedence or _DEFAULT_RESOLVER_PRECEDENCE
 
     local_function_names = {
         statement.name for statement in program.statements if isinstance(statement, nodes.FunctionDef)
@@ -544,6 +555,7 @@ def _resolve_program_dictionary_aliases(
             base_name=base_name,
             namespace=namespace,
             aliases_by_step=aliases_by_step,
+            precedence=precedence,
             library_namespace_index=library_namespace_index,
             span=program.span,
         )
@@ -727,6 +739,7 @@ def _resolve_alias_for_call(
     base_name: str,
     namespace: str | None,
     aliases_by_step: dict[str, tuple[DictionaryAlias, ...]],
+    precedence: tuple[str, ...],
     library_namespace_index: dict[str, dict[str, tuple[str, str]]],
     span: SourceSpan,
 ) -> tuple[str, str] | None:
@@ -735,6 +748,7 @@ def _resolve_alias_for_call(
             base_name=base_name,
             namespace=namespace,
             aliases_by_step=aliases_by_step,
+            precedence=precedence,
             span=span,
             call_name=call_name,
         )
@@ -757,6 +771,7 @@ def _resolve_alias_for_call(
         base_name=base_name,
         namespace=None,
         aliases_by_step=aliases_by_step,
+        precedence=precedence,
         span=span,
         call_name=call_name,
     )
@@ -767,10 +782,13 @@ def _resolve_alias_by_precedence(
     base_name: str,
     namespace: str | None,
     aliases_by_step: dict[str, tuple[DictionaryAlias, ...]],
+    precedence: tuple[str, ...],
     span: SourceSpan,
     call_name: str,
 ) -> tuple[str, str] | None:
-    for step in ("project_dictionary", "third_party", "first_party"):
+    for step in precedence:
+        if step not in {"project_dictionary", "third_party", "first_party"}:
+            continue
         candidates = [
             item
             for item in aliases_by_step.get(step, ())

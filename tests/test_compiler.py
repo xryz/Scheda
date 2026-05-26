@@ -150,6 +150,59 @@ def test_packages_dictionary_precedence_prefers_third_party_over_first_party(
     assert "scipy.stats.norm.cdf(0)" in python
 
 
+def test_packages_dictionary_precedence_can_prefer_first_party_over_third_party(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "cleartext.packages.toml").write_text(
+        'schema_version = "1"\n'
+        "\n"
+        "[resolver]\n"
+        'precedence = ["local", "explicit_namespace", "project_dictionary", "first_party", "third_party", "core_stdlib"]\n'
+        'ambiguity_policy = "error"\n'
+        'undefined_policy = "error"\n'
+        "\n"
+        "[[dictionary]]\n"
+        'name = "vendor_terms"\n'
+        'namespace = "vendor.quality"\n'
+        'kind = "third_party"\n'
+        'path = "dictionaries/vendor_terms.toml"\n'
+        "\n"
+        "[[dictionary]]\n"
+        'name = "org_terms"\n'
+        'namespace = "org.quality"\n'
+        'kind = "first_party"\n'
+        'path = "dictionaries/org_terms.toml"\n',
+        encoding="utf-8",
+    )
+    dictionary_dir = tmp_path / "dictionaries"
+    dictionary_dir.mkdir(parents=True, exist_ok=True)
+    (dictionary_dir / "vendor_terms.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "quality score"\n'
+        'target_name = "normal distribution cdf"\n',
+        encoding="utf-8",
+    )
+    (dictionary_dir / "org_terms.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "quality score"\n'
+        'target_name = "square root"\n',
+        encoding="utf-8",
+    )
+    source_path = tmp_path / "main.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set value to quality score using 9.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    python = compile_file(source_path)
+
+    assert "math.sqrt(9)" in python
+    assert "scipy.stats.norm.cdf(9)" not in python
+
+
 def test_packages_dictionary_namespace_qualified_word_resolves_ambiguity(
     tmp_path: Path,
 ) -> None:
