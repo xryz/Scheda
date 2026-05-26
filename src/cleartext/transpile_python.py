@@ -425,10 +425,9 @@ def _render_expression(
                 if rendered is None:
                     return None
                 rendered_args.append(rendered)
-            if function_id == "range" and not expression.keywords:
-                if len(rendered_args) == 1:
-                    rendered_args = ["0", rendered_args[0]]
             if expression.keywords:
+                if function_id == "range":
+                    return None
                 for keyword in expression.keywords:
                     if keyword.arg is None:
                         return None
@@ -436,6 +435,11 @@ def _render_expression(
                     if rendered is None:
                         return None
                     rendered_args.append(f"{keyword.arg} as {rendered}")
+            if function_id == "range":
+                if len(rendered_args) == 1:
+                    rendered_args = ["0", rendered_args[0]]
+                elif len(rendered_args) != 2:
+                    return None
             signature = local_function_signatures.get(function_id)
             if signature is not None and not expression.keywords:
                 rendered_args = _apply_local_function_defaults(

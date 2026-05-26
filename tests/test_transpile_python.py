@@ -140,6 +140,15 @@ def test_transpile_python_source_normalizes_range_calls_to_core_vocab() -> None:
     assert "Set fallback to range numbers using 0, 3." in result.cleartext
 
 
+def test_transpile_python_source_rejects_unsupported_range_step_form() -> None:
+    result = transpile_python_source(
+        "numbers = range(1, 10, 2)\n"
+    )
+
+    assert result.unsupported
+    assert result.unsupported[0].line == 1
+
+
 def test_transpile_python_source_supports_tuple_and_dict_literals() -> None:
     result = transpile_python_source(
         "items = ('a', 'b', 3)\n"
