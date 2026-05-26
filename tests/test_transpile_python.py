@@ -22,8 +22,8 @@ def test_transpile_python_source_supported_subset() -> None:
 
 def test_transpile_python_source_reports_unsupported() -> None:
     result = transpile_python_source(
-        "for item in [1, 2, 3]:\n"
-        "    print(item)\n"
+        "while True:\n"
+        "    print('loop')\n"
     )
 
     assert result.unsupported
@@ -35,8 +35,8 @@ def test_cli_transpile_python_json_reports_unsupported_when_partial_disallowed(
 ) -> None:
     source_path = tmp_path / "input.py"
     source_path.write_text(
-        "for item in [1, 2, 3]:\n"
-        "    print(item)\n",
+        "while True:\n"
+        "    print('loop')\n",
         encoding="utf-8",
     )
 
@@ -47,6 +47,28 @@ def test_cli_transpile_python_json_reports_unsupported_when_partial_disallowed(
     assert payload["ok"] is False
     assert payload["error"]["code"] == "CTP2003"
     assert payload["unsupported"]
+
+
+def test_transpile_python_source_supports_function_if_return_and_for() -> None:
+    result = transpile_python_source(
+        "def score(label, value):\n"
+        "    if value > 10:\n"
+        "        return label\n"
+        "    else:\n"
+        "        return 'low'\n"
+        "\n"
+        "for item in [1, 2, 3]:\n"
+        "    print(item)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "To score:" in result.cleartext
+    assert "expect label as unknown." in result.cleartext
+    assert "expect value as unknown." in result.cleartext
+    assert "If value is greater than 10:" in result.cleartext
+    assert "return label." in result.cleartext
+    assert 'return "low".' in result.cleartext
+    assert "Repeat for each item in [1, 2, 3]:" in result.cleartext
 
 
 def test_cli_transpile_python_writes_output_with_allow_partial(tmp_path: Path) -> None:

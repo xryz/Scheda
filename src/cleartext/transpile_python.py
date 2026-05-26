@@ -23,16 +23,28 @@ def transpile_python_source(source: str) -> TranspileResult:
     unsupported: list[UnsupportedPattern] = []
 
     for statement in tree.body:
-        rendered = _render_statement(statement, unsupported)
+        rendered = _render_statement(
+            statement=statement,
+            unsupported=unsupported,
+            indent=0,
+            in_function=False,
+        )
         if rendered is None:
             continue
-        lines.append(rendered)
+        lines.extend(rendered)
 
     cleartext = "\n".join(lines).rstrip() + "\n"
     return TranspileResult(cleartext=cleartext, unsupported=tuple(unsupported))
 
 
-def _render_statement(statement: ast.stmt, unsupported: list[UnsupportedPattern]) -> str | None:
+def _render_statement(
+    *,
+    statement: ast.stmt,
+    unsupported: list[UnsupportedPattern],
+    indent: int,
+    in_function: bool,
+) -> list[str] | None:
+    prefix = "  " * indent
     if isinstance(statement, ast.Assign):
         if len(statement.targets) != 1 or not isinstance(statement.targets[0], ast.Name):
             _add_unsupported(
@@ -50,7 +62,7 @@ def _render_statement(statement: ast.stmt, unsupported: list[UnsupportedPattern]
                 "Assignment value is not in the supported Python subset.",
             )
             return None
-        return f"Set {name} to {expression}."
+        return [f"{prefix}Set {name} to {expression}."]
 
     if isinstance(statement, ast.Expr):
         if isinstance(statement.value, ast.Call) and _is_print_call(statement.value):
@@ -70,7 +82,7 @@ def _render_statement(statement: ast.stmt, unsupported: list[UnsupportedPattern]
                     "print(...) argument is not in the supported Python subset.",
                 )
                 return None
-            return f"Show {rendered}."
+            return [f"{prefix}Show {rendered}."]
 
         _add_unsupported(
             unsupported,
@@ -78,6 +90,190 @@ def _render_statement(statement: ast.stmt, unsupported: list[UnsupportedPattern]
             "Only print(...) expression statements are supported.",
         )
         return None
+
+    if isinstance(statement, ast.FunctionDef):
+        if statement.decorator_list:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Function decorators are not supported in transpile subset.",
+            )
+            return None
+        if statement.args.vararg is not None or statement.args.kwarg is not None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Variadic function arguments are not supported.",
+            )
+            return None
+        if statement.args.kwonlyargs:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Keyword-only function arguments are not supported.",
+            )
+            return None
+        if statement.args.defaults or statement.args.kw_defaults:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Function default arguments are not supported in transpile subset.",
+            )
+            return None
+
+        function_name = statement.name.replace("_", " ")
+        lines: list[str] = [f"{prefix}To {function_name}:"]
+        for argument in statement.args.args:
+            lines.append(f"{prefix}  expect {argument.arg} as unknown.")
+
+        body_lines: list[str] = []
+        has_return = False
+        for child in statement.body:
+            rendered_child = _render_statement(
+                statement=child,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=True,
+            )
+            if rendered_child is None:
+                continue
+            if _statement_contains_return(child):
+                has_return = True
+            body_lines.extend(rendered_child)
+        if not body_lines:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Function body did not produce supported ClearText statements.",
+            )
+            return None
+        if not has_return:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Function must contain at least one return statement.",
+            )
+            return None
+        lines.extend(body_lines)
+        return lines
+
+    if isinstance(statement, ast.Return):
+        if not in_function:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Top-level return is not supported.",
+            )
+            return None
+        rendered = _render_expression(statement.value)
+        if rendered is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Return expression is not in the supported Python subset.",
+            )
+            return None
+        return [f"{prefix}return {rendered}."]
+
+    if isinstance(statement, ast.If):
+        condition = _render_condition(statement.test)
+        if condition is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "If condition is not in the supported Python subset.",
+            )
+            return None
+
+        lines = [f"{prefix}If {condition}:"]
+        then_lines: list[str] = []
+        for child in statement.body:
+            rendered_child = _render_statement(
+                statement=child,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=in_function,
+            )
+            if rendered_child is None:
+                continue
+            then_lines.extend(rendered_child)
+        if not then_lines:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "If block did not contain supported statements.",
+            )
+            return None
+        lines.extend(then_lines)
+
+        if statement.orelse:
+            lines.append(f"{prefix}Otherwise:")
+            else_lines: list[str] = []
+            for child in statement.orelse:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent + 1,
+                    in_function=in_function,
+                )
+                if rendered_child is None:
+                    continue
+                else_lines.extend(rendered_child)
+            if not else_lines:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Otherwise block did not contain supported statements.",
+                )
+                return None
+            lines.extend(else_lines)
+        return lines
+
+    if isinstance(statement, ast.For):
+        if not isinstance(statement.target, ast.Name):
+            _add_unsupported(
+                unsupported,
+                statement,
+                "For-loop target must be a simple name.",
+            )
+            return None
+        collection = _render_expression(statement.iter)
+        if collection is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "For-loop iterable is not in the supported Python subset.",
+            )
+            return None
+        lines = [
+            f"{prefix}Repeat for each {statement.target.id} in {collection}:",
+        ]
+        body_lines: list[str] = []
+        for child in statement.body:
+            rendered_child = _render_statement(
+                statement=child,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=in_function,
+            )
+            if rendered_child is None:
+                continue
+            body_lines.extend(rendered_child)
+        if not body_lines:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "For-loop body did not contain supported statements.",
+            )
+            return None
+        lines.extend(body_lines)
+        if statement.orelse:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "For-loop else blocks are not supported.",
+            )
+        return lines
 
     _add_unsupported(
         unsupported,
@@ -87,7 +283,9 @@ def _render_statement(statement: ast.stmt, unsupported: list[UnsupportedPattern]
     return None
 
 
-def _render_expression(expression: ast.expr) -> str | None:
+def _render_expression(expression: ast.expr | None) -> str | None:
+    if expression is None:
+        return None
     if isinstance(expression, ast.Constant):
         if isinstance(expression.value, str):
             return json.dumps(expression.value, ensure_ascii=False)
@@ -101,6 +299,15 @@ def _render_expression(expression: ast.expr) -> str | None:
 
     if isinstance(expression, ast.Name):
         return expression.id
+
+    if isinstance(expression, ast.List):
+        rendered_items: list[str] = []
+        for item in expression.elts:
+            rendered = _render_expression(item)
+            if rendered is None:
+                return None
+            rendered_items.append(rendered)
+        return "[" + ", ".join(rendered_items) + "]"
 
     if isinstance(expression, ast.BinOp):
         left = _render_expression(expression.left)
@@ -134,6 +341,9 @@ def _render_expression(expression: ast.expr) -> str | None:
             return function_name + " using " + " and ".join(rendered_args)
         return None
 
+    if isinstance(expression, ast.Compare):
+        return _render_condition(expression)
+
     return None
 
 
@@ -149,8 +359,37 @@ def _binop_word(operator: ast.operator) -> str | None:
     return None
 
 
+def _render_condition(expression: ast.expr) -> str | None:
+    if isinstance(expression, ast.Compare):
+        if len(expression.ops) != 1 or len(expression.comparators) != 1:
+            return None
+        left = _render_expression(expression.left)
+        right = _render_expression(expression.comparators[0])
+        if left is None or right is None:
+            return None
+        comparator = expression.ops[0]
+        if isinstance(comparator, ast.Eq):
+            return f"{left} is equal to {right}"
+        if isinstance(comparator, ast.Gt):
+            return f"{left} is greater than {right}"
+        if isinstance(comparator, ast.Lt):
+            return f"{left} is less than {right}"
+        return None
+    rendered = _render_expression(expression)
+    if rendered is None:
+        return None
+    return rendered
+
+
 def _is_print_call(call: ast.Call) -> bool:
     return isinstance(call.func, ast.Name) and call.func.id == "print"
+
+
+def _statement_contains_return(statement: ast.stmt) -> bool:
+    for node in ast.walk(statement):
+        if isinstance(node, ast.Return):
+            return True
+    return False
 
 
 def _add_unsupported(
