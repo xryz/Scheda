@@ -8,6 +8,18 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "range": "range numbers",
 }
 
+_MODULE_LIBRARY_MAP: dict[str, str] = {
+    "csv": "stdlib",
+    "json": "stdlib",
+    "pathlib": "stdlib",
+    "urllib": "stdlib",
+    "numpy": "scientific",
+    "pandas": "scientific",
+    "scipy": "scientific",
+    "nicegui": "nicegui",
+    "p5": "p5",
+}
+
 
 @dataclass(frozen=True)
 class UnsupportedPattern:
@@ -23,8 +35,10 @@ class TranspileResult:
 
 def transpile_python_source(source: str) -> TranspileResult:
     tree = ast.parse(source)
-    lines: list[str] = ["using core.", "using io.", ""]
     unsupported: list[UnsupportedPattern] = []
+    imported_libraries = _collect_imported_libraries(tree, unsupported)
+    using_lines = _build_using_lines(imported_libraries)
+    lines: list[str] = [*using_lines, ""]
 
     for statement in tree.body:
         rendered = _render_statement(
@@ -49,6 +63,9 @@ def _render_statement(
     in_function: bool,
 ) -> list[str] | None:
     prefix = "  " * indent
+    if isinstance(statement, (ast.Import, ast.ImportFrom)):
+        return []
+
     if isinstance(statement, ast.Assign):
         if len(statement.targets) != 1 or not isinstance(statement.targets[0], ast.Name):
             _add_unsupported(
@@ -454,6 +471,55 @@ def _render_function_name(name: str) -> str:
     if mapped is not None:
         return mapped
     return name.replace("_", " ")
+
+
+def _collect_imported_libraries(
+    tree: ast.Module,
+    unsupported: list[UnsupportedPattern],
+) -> tuple[str, ...]:
+    imported: set[str] = set()
+    for statement in tree.body:
+        if isinstance(statement, ast.Import):
+            for alias in statement.names:
+                root = alias.name.split(".", 1)[0]
+                mapped = _MODULE_LIBRARY_MAP.get(root)
+                if mapped is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        f"Unsupported import module: {alias.name}.",
+                    )
+                    continue
+                imported.add(mapped)
+            continue
+        if isinstance(statement, ast.ImportFrom):
+            if statement.module is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Relative imports are not supported in transpile subset.",
+                )
+                continue
+            root = statement.module.split(".", 1)[0]
+            mapped = _MODULE_LIBRARY_MAP.get(root)
+            if mapped is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    f"Unsupported import module: {statement.module}.",
+                )
+                continue
+            imported.add(mapped)
+    return tuple(sorted(imported))
+
+
+def _build_using_lines(imported_libraries: tuple[str, ...]) -> tuple[str, ...]:
+    base = ("core", "io")
+    ordered = list(base)
+    for library in imported_libraries:
+        if library not in ordered:
+            ordered.append(library)
+    return tuple(f"using {library}." for library in ordered)
 
 
 def _render_map_key(expression: ast.expr) -> str | None:

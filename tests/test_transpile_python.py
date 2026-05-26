@@ -30,6 +30,31 @@ def test_transpile_python_source_reports_unsupported() -> None:
     assert result.unsupported[0].line == 1
 
 
+def test_transpile_python_source_maps_supported_imports_to_usings() -> None:
+    result = transpile_python_source(
+        "import numpy as np\n"
+        "from pathlib import Path\n"
+        "count = 3\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using scientific." in result.cleartext
+    assert "using stdlib." in result.cleartext
+    assert "Set count to 3." in result.cleartext
+
+
+def test_transpile_python_source_reports_unknown_import_module() -> None:
+    result = transpile_python_source(
+        "import not_real_package\n"
+        "count = 3\n"
+    )
+
+    assert result.unsupported
+    assert result.unsupported[0].line == 1
+    assert "Unsupported import module" in result.unsupported[0].message
+    assert "Set count to 3." in result.cleartext
+
+
 def test_cli_transpile_python_json_reports_unsupported_when_partial_disallowed(
     tmp_path: Path, capsys
 ) -> None:
