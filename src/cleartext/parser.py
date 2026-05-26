@@ -79,6 +79,8 @@ class Parser:
             return self._parse_set(self._advance())
         if line.text.startswith("Show "):
             return self._parse_show(self._advance())
+        if line.text.startswith("Print "):
+            return self._parse_print(self._advance())
         if line.text.startswith("Call "):
             return self._parse_call(self._advance())
         if line.text.startswith("To "):
@@ -224,6 +226,24 @@ class Parser:
                 expression_text,
                 self._span_for(line, expression_text),
             ),
+            span=line.span,
+        )
+
+    def _parse_print(self, line: LexedLine) -> nodes.ShowStatement:
+        match = re.fullmatch(r"Print (.+).", line.text)
+        if not match:
+            raise syntax_error("Expected `Print expression.`.", line.span)
+        expression_text = match.group(1)
+        return nodes.ShowStatement(
+            expression=self._parse_expression(
+                expression_text,
+                self._span_for(line, expression_text),
+            ),
+            destination=nodes.StringLiteral(
+                value="console",
+                span=self._span_for(line, "Print"),
+            ),
+            destination_mode="in",
             span=line.span,
         )
 

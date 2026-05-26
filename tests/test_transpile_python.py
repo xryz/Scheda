@@ -17,7 +17,7 @@ def test_transpile_python_source_supported_subset() -> None:
     assert "using io." in result.cleartext
     assert 'Set name to "Kris".' in result.cleartext
     assert "Set count to 2 plus 3." in result.cleartext
-    assert "Show name in console." in result.cleartext
+    assert "Print name." in result.cleartext
 
 
 def test_transpile_python_source_reports_unsupported() -> None:

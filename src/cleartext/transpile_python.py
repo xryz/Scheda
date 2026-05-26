@@ -140,7 +140,7 @@ def _render_statement(
                     "print(...) argument is not in the supported Python subset.",
                 )
                 return None
-            return [f"{prefix}Show {rendered} in console."]
+            return [f"{prefix}Print {rendered}."]
         if isinstance(statement.value, ast.Call):
             rendered = _render_expression(statement.value, local_function_signatures)
             if rendered is None:

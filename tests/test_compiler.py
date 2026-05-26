@@ -36,12 +36,14 @@ def test_compiles_show_destination_and_call_statement() -> None:
         "using core.\n"
         "using io.\n\n"
         'Show "hello" in console.\n'
+        'Print "world".\n'
         'Set out_stream to "sink".\n'
         'Show "saved" in out_stream.\n'
         "Call range numbers using 1 and 3.\n"
     )
 
     assert "print('hello')" in python
+    assert "print('world')" in python
     assert "print('saved', file=out_stream)" in python
     assert "range_numbers(1, 3)" in python
 

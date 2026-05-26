@@ -23,14 +23,19 @@ def test_parses_show_with_destination_and_call_statement() -> None:
         "using core.\n"
         "using io.\n\n"
         "Show \"hello\" in console.\n"
+        "Print \"world\".\n"
         "Call run web app using 8080.\n"
     )
 
     show_statement = program.statements[0]
-    call_statement = program.statements[1]
+    print_statement = program.statements[1]
+    call_statement = program.statements[2]
     assert isinstance(show_statement, nodes.ShowStatement)
     assert show_statement.destination_mode == "in"
     assert show_statement.destination is not None
+    assert isinstance(print_statement, nodes.ShowStatement)
+    assert print_statement.destination_mode == "in"
+    assert print_statement.destination is not None
     assert isinstance(call_statement, nodes.CallStatement)
 
 
