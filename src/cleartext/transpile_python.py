@@ -141,11 +141,21 @@ def _render_statement(
                 )
                 return None
             return [f"{prefix}Show {rendered}."]
+        if isinstance(statement.value, ast.Call):
+            rendered = _render_expression(statement.value, local_function_signatures)
+            if rendered is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Call expression statement is not in the supported Python subset.",
+                )
+                return None
+            return [f"{prefix}Set _ to {rendered}."]
 
         _add_unsupported(
             unsupported,
             statement,
-            "Only print(...) expression statements are supported.",
+            "Only call expression statements are supported.",
         )
         return None
 

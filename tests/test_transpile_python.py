@@ -120,6 +120,15 @@ def test_transpile_python_source_uses_comma_call_arguments() -> None:
     assert "Set total to add numbers using 1, 2, and right as 3." in result.cleartext
 
 
+def test_transpile_python_source_lowers_bare_call_statement_to_assignment() -> None:
+    result = transpile_python_source(
+        "run_web_app(8080)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set _ to run web app using 8080." in result.cleartext
+
+
 def test_transpile_python_source_renders_nested_unary_calls_as_composition() -> None:
     result = transpile_python_source(
         "value = square(increment(3))\n"
