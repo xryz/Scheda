@@ -33,9 +33,17 @@ class TranspileResult:
     unsupported: tuple[UnsupportedPattern, ...]
 
 
+@dataclass(frozen=True)
+class LocalFunctionSignature:
+    parameter_names: tuple[str, ...]
+    required_parameter_count: int
+    default_values: tuple[ast.expr, ...]
+
+
 def transpile_python_source(source: str) -> TranspileResult:
     tree = ast.parse(source)
     unsupported: list[UnsupportedPattern] = []
+    local_function_signatures = _collect_local_function_signatures(tree)
     imported_libraries = _collect_imported_libraries(tree, unsupported)
     using_lines = _build_using_lines(imported_libraries)
     lines: list[str] = [*using_lines, ""]
@@ -46,6 +54,7 @@ def transpile_python_source(source: str) -> TranspileResult:
             unsupported=unsupported,
             indent=0,
             in_function=False,
+            local_function_signatures=local_function_signatures,
         )
         if rendered is None:
             continue
@@ -61,6 +70,7 @@ def _render_statement(
     unsupported: list[UnsupportedPattern],
     indent: int,
     in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> list[str] | None:
     prefix = "  " * indent
     if isinstance(statement, (ast.Import, ast.ImportFrom)):
@@ -75,7 +85,7 @@ def _render_statement(
             )
             return None
         name = statement.targets[0].id
-        expression = _render_expression(statement.value)
+        expression = _render_expression(statement.value, local_function_signatures)
         if expression is None:
             _add_unsupported(
                 unsupported,
@@ -93,7 +103,7 @@ def _render_statement(
                 "Augmented assignment target must be a simple name.",
             )
             return None
-        right = _render_expression(statement.value)
+        right = _render_expression(statement.value, local_function_signatures)
         if right is None:
             _add_unsupported(
                 unsupported,
@@ -122,7 +132,7 @@ def _render_statement(
                     "print(...) supports exactly one argument in this transpiler subset.",
                 )
                 return None
-            rendered = _render_expression(args[0])
+            rendered = _render_expression(args[0], local_function_signatures)
             if rendered is None:
                 _add_unsupported(
                     unsupported,
@@ -161,13 +171,6 @@ def _render_statement(
                 "Keyword-only function arguments are not supported.",
             )
             return None
-        if statement.args.defaults or statement.args.kw_defaults:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Function default arguments are not supported in transpile subset.",
-            )
-            return None
 
         function_name = statement.name.replace("_", " ")
         lines: list[str] = [f"{prefix}To {function_name}:"]
@@ -182,6 +185,7 @@ def _render_statement(
                 unsupported=unsupported,
                 indent=indent + 1,
                 in_function=True,
+                local_function_signatures=local_function_signatures,
             )
             if rendered_child is None:
                 continue
@@ -213,7 +217,7 @@ def _render_statement(
                 "Top-level return is not supported.",
             )
             return None
-        rendered = _render_expression(statement.value)
+        rendered = _render_expression(statement.value, local_function_signatures)
         if rendered is None:
             _add_unsupported(
                 unsupported,
@@ -224,7 +228,7 @@ def _render_statement(
         return [f"{prefix}return {rendered}."]
 
     if isinstance(statement, ast.If):
-        condition = _render_condition(statement.test)
+        condition = _render_condition(statement.test, local_function_signatures)
         if condition is None:
             _add_unsupported(
                 unsupported,
@@ -241,6 +245,7 @@ def _render_statement(
                 unsupported=unsupported,
                 indent=indent + 1,
                 in_function=in_function,
+                local_function_signatures=local_function_signatures,
             )
             if rendered_child is None:
                 continue
@@ -263,6 +268,7 @@ def _render_statement(
                     unsupported=unsupported,
                     indent=indent + 1,
                     in_function=in_function,
+                    local_function_signatures=local_function_signatures,
                 )
                 if rendered_child is None:
                     continue
@@ -285,7 +291,7 @@ def _render_statement(
                 "For-loop target must be a simple name.",
             )
             return None
-        collection = _render_expression(statement.iter)
+        collection = _render_expression(statement.iter, local_function_signatures)
         if collection is None:
             _add_unsupported(
                 unsupported,
@@ -303,6 +309,7 @@ def _render_statement(
                 unsupported=unsupported,
                 indent=indent + 1,
                 in_function=in_function,
+                local_function_signatures=local_function_signatures,
             )
             if rendered_child is None:
                 continue
@@ -331,7 +338,10 @@ def _render_statement(
     return None
 
 
-def _render_expression(expression: ast.expr | None) -> str | None:
+def _render_expression(
+    expression: ast.expr | None,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
     if expression is None:
         return None
     if isinstance(expression, ast.Constant):
@@ -351,7 +361,7 @@ def _render_expression(expression: ast.expr | None) -> str | None:
     if isinstance(expression, ast.List):
         rendered_items: list[str] = []
         for item in expression.elts:
-            rendered = _render_expression(item)
+            rendered = _render_expression(item, local_function_signatures)
             if rendered is None:
                 return None
             rendered_items.append(rendered)
@@ -360,7 +370,7 @@ def _render_expression(expression: ast.expr | None) -> str | None:
     if isinstance(expression, ast.Tuple):
         rendered_items: list[str] = []
         for item in expression.elts:
-            rendered = _render_expression(item)
+            rendered = _render_expression(item, local_function_signatures)
             if rendered is None:
                 return None
             rendered_items.append(rendered)
@@ -374,15 +384,15 @@ def _render_expression(expression: ast.expr | None) -> str | None:
             rendered_key = _render_map_key(key)
             if rendered_key is None:
                 return None
-            rendered_value = _render_expression(value)
+            rendered_value = _render_expression(value, local_function_signatures)
             if rendered_value is None:
                 return None
             rendered_entries.append(f"{rendered_key}: {rendered_value}")
         return "{" + ", ".join(rendered_entries) + "}"
 
     if isinstance(expression, ast.BinOp):
-        left = _render_expression(expression.left)
-        right = _render_expression(expression.right)
+        left = _render_expression(expression.left, local_function_signatures)
+        right = _render_expression(expression.right, local_function_signatures)
         if left is None or right is None:
             return None
         operator = _binop_word(expression.op)
@@ -391,7 +401,7 @@ def _render_expression(expression: ast.expr | None) -> str | None:
         return f"{left} {operator} {right}"
 
     if isinstance(expression, ast.UnaryOp):
-        rendered_operand = _render_expression(expression.operand)
+        rendered_operand = _render_expression(expression.operand, local_function_signatures)
         if rendered_operand is None:
             return None
         if isinstance(expression.op, ast.UAdd):
@@ -403,35 +413,45 @@ def _render_expression(expression: ast.expr | None) -> str | None:
         return None
 
     if isinstance(expression, ast.Call):
-        composition = _render_call_composition(expression)
+        composition = _render_call_composition(expression, local_function_signatures)
         if composition is not None:
             return composition
         if isinstance(expression.func, ast.Name):
-            function_name = _render_function_name(expression.func.id)
+            function_id = expression.func.id
+            function_name = _render_function_name(function_id)
             rendered_args: list[str] = []
             for arg in expression.args:
-                rendered = _render_expression(arg)
+                rendered = _render_expression(arg, local_function_signatures)
                 if rendered is None:
                     return None
                 rendered_args.append(rendered)
-            if expression.func.id == "range" and not expression.keywords:
+            if function_id == "range" and not expression.keywords:
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
             if expression.keywords:
                 for keyword in expression.keywords:
                     if keyword.arg is None:
                         return None
-                    rendered = _render_expression(keyword.value)
+                    rendered = _render_expression(keyword.value, local_function_signatures)
                     if rendered is None:
                         return None
                     rendered_args.append(f"{keyword.arg} as {rendered}")
+            signature = local_function_signatures.get(function_id)
+            if signature is not None and not expression.keywords:
+                rendered_args = _apply_local_function_defaults(
+                    signature=signature,
+                    rendered_args=rendered_args,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_args is None:
+                    return None
             if not rendered_args:
                 return function_name
             return function_name + " using " + _join_call_arguments(rendered_args)
         return None
 
     if isinstance(expression, ast.Compare):
-        return _render_condition(expression)
+        return _render_condition(expression, local_function_signatures)
 
     return None
 
@@ -448,12 +468,15 @@ def _binop_word(operator: ast.operator) -> str | None:
     return None
 
 
-def _render_condition(expression: ast.expr) -> str | None:
+def _render_condition(
+    expression: ast.expr,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
     if isinstance(expression, ast.Compare):
         if len(expression.ops) != 1 or len(expression.comparators) != 1:
             return None
-        left = _render_expression(expression.left)
-        right = _render_expression(expression.comparators[0])
+        left = _render_expression(expression.left, local_function_signatures)
+        right = _render_expression(expression.comparators[0], local_function_signatures)
         if left is None or right is None:
             return None
         comparator = expression.ops[0]
@@ -464,7 +487,7 @@ def _render_condition(expression: ast.expr) -> str | None:
         if isinstance(comparator, ast.Lt):
             return f"{left} is less than {right}"
         return None
-    rendered = _render_expression(expression)
+    rendered = _render_expression(expression, local_function_signatures)
     if rendered is None:
         return None
     return rendered
@@ -474,14 +497,17 @@ def _is_print_call(call: ast.Call) -> bool:
     return isinstance(call.func, ast.Name) and call.func.id == "print"
 
 
-def _render_call_composition(call: ast.Call) -> str | None:
+def _render_call_composition(
+    call: ast.Call,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
     chain = _flatten_call_chain(call)
     if chain is None:
         return None
     seed_expression, step_names = chain
     if len(step_names) < 2:
         return None
-    rendered_seed = _render_expression(seed_expression)
+    rendered_seed = _render_expression(seed_expression, local_function_signatures)
     if rendered_seed is None:
         return None
     return rendered_seed + ", " + ", ".join(step_names)
@@ -559,6 +585,52 @@ def _build_using_lines(imported_libraries: tuple[str, ...]) -> tuple[str, ...]:
         if library not in ordered:
             ordered.append(library)
     return tuple(f"using {library}." for library in ordered)
+
+
+def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunctionSignature]:
+    signatures: dict[str, LocalFunctionSignature] = {}
+    for statement in tree.body:
+        if not isinstance(statement, ast.FunctionDef):
+            continue
+        if statement.args.vararg is not None or statement.args.kwarg is not None:
+            continue
+        if statement.args.kwonlyargs:
+            continue
+        parameter_names = tuple(argument.arg for argument in statement.args.args)
+        default_values = tuple(statement.args.defaults)
+        required_count = len(parameter_names) - len(default_values)
+        signatures[statement.name] = LocalFunctionSignature(
+            parameter_names=parameter_names,
+            required_parameter_count=required_count,
+            default_values=default_values,
+        )
+    return signatures
+
+
+def _apply_local_function_defaults(
+    *,
+    signature: LocalFunctionSignature,
+    rendered_args: list[str],
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    if len(rendered_args) >= len(signature.parameter_names):
+        return rendered_args
+    if len(rendered_args) < signature.required_parameter_count:
+        return rendered_args
+    default_start = signature.required_parameter_count
+    expanded = list(rendered_args)
+    for index in range(len(rendered_args), len(signature.parameter_names)):
+        default_index = index - default_start
+        if default_index < 0 or default_index >= len(signature.default_values):
+            return None
+        rendered_default = _render_expression(
+            signature.default_values[default_index],
+            local_function_signatures,
+        )
+        if rendered_default is None:
+            return None
+        expanded.append(rendered_default)
+    return expanded
 
 
 def _render_map_key(expression: ast.expr) -> str | None:

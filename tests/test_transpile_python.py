@@ -96,6 +96,21 @@ def test_transpile_python_source_supports_function_if_return_and_for() -> None:
     assert "Repeat for each item in [1, 2, 3]:" in result.cleartext
 
 
+def test_transpile_python_source_supports_local_function_default_arguments() -> None:
+    result = transpile_python_source(
+        "def format_metric(value, unit='ms', precision=2):\n"
+        "    return value\n"
+        "\n"
+        "row = format_metric(5)\n"
+        "explicit = format_metric(5, 's')\n"
+    )
+
+    assert result.unsupported == ()
+    assert "To format metric:" in result.cleartext
+    assert "Set row to format metric using 5, \"ms\", and 2." in result.cleartext
+    assert "Set explicit to format metric using 5, \"s\", and 2." in result.cleartext
+
+
 def test_transpile_python_source_uses_comma_call_arguments() -> None:
     result = transpile_python_source(
         "total = add_numbers(1, 2, right=3)\n"
