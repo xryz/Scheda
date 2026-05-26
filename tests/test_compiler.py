@@ -721,6 +721,25 @@ def test_compiles_indented_composition_block_with_bullets() -> None:
     assert "result = square(increment(3))" in python
 
 
+def test_compiles_indented_composition_block_with_delimiters() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "To square:\n"
+        "  expect value as number.\n"
+        "  return value times value.\n\n"
+        "Set result to 3:\n"
+        "  -> increment.\n"
+        "  |> and square.\n"
+        "Show result.\n"
+    )
+
+    assert "result = square(increment(3))" in python
+
+
 def test_compiles_composition_with_final_and_joiner() -> None:
     python = compile_source(
         "using core.\n"

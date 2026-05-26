@@ -616,6 +616,10 @@ def _parse_composition_step_name(line: LexedLine) -> str:
         text = text[2:].strip()
     elif text.startswith("* "):
         text = text[2:].strip()
+    elif text.startswith("-> "):
+        text = text[3:].strip()
+    elif text.startswith("|> "):
+        text = text[3:].strip()
     if not text.endswith("."):
         raise syntax_error("Composition block steps must end with `.`.", line.span)
     text = text[:-1].strip()

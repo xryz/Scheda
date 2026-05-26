@@ -212,6 +212,9 @@ Supported expressions:
   - `Set result to 3:`
   - `  increment.`
   - `  and square.`
+- composition blocks may also use step delimiters:
+  - `  -> increment.`
+  - `  |> and square.`
 - `examples/composition/composition_symbol_variants.ct` demonstrates these composition styles together
 - each composition step passes the previous value as a single argument
 
