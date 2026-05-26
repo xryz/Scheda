@@ -9,6 +9,7 @@ from cleartext import ir
 from cleartext.cli import main
 from cleartext.compiler import compile_file, compile_source, lower_source_to_ir
 from cleartext.errors import ClearTextError
+from cleartext.formatter import format_source
 from cleartext.libraries import get_library as get_library_contract
 from cleartext.libraries import resolve_library as resolve_library_contract
 from cleartext.libraries.contracts import FunctionContract, LibraryContract
@@ -1287,6 +1288,66 @@ def test_cli_writes_file(tmp_path: Path) -> None:
 
     assert exit_code == 0
     assert (tmp_path / "hello.py").read_text(encoding="utf-8").endswith("print(name)\n")
+
+
+def test_format_source_normalizes_multiline_chain_delimiters() -> None:
+    source = (
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  |> increment.\n"
+        "  * and square.\n"
+        "Show result.\n"
+    )
+
+    formatted = format_source(source)
+
+    assert "  -> increment.\n" in formatted
+    assert "  -> and square.\n" in formatted
+    assert "|> increment" not in formatted
+    assert "* and square" not in formatted
+
+
+def test_cli_format_writes_file_with_canonical_chain_delimiter(tmp_path: Path) -> None:
+    source_path = tmp_path / "format.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  |> increment.\n"
+        "  - square.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["format", str(source_path)])
+
+    assert exit_code == 0
+    formatted = source_path.read_text(encoding="utf-8")
+    assert "  -> increment.\n" in formatted
+    assert "  -> square.\n" in formatted
+
+
+def test_cli_format_stdout_supports_pipe_chain_delimiter(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "format_pipe.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  - increment.\n"
+        "  * and square.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        ["format", str(source_path), "--stdout", "--chain-delimiter", "|>"]
+    )
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "  |> increment.\n" in output
+    assert "  |> and square.\n" in output
 
 
 def test_cli_libraries_lists_loaded_contracts(capsys) -> None:

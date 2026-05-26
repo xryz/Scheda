@@ -15,6 +15,7 @@ from cleartext.compiler import (
     validate_source_with_summary,
 )
 from cleartext.errors import ClearTextError
+from cleartext.formatter import format_source
 from cleartext.libraries import (
     inspect_library_dependencies,
     list_libraries,
@@ -159,6 +160,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--path",
         type=Path,
         help="Optional explicit path to a packages manifest file.",
+    )
+
+    format_parser = subcommands.add_parser(
+        "format",
+        help="Format a .ct file for stable readability.",
+    )
+    format_parser.add_argument("path", type=Path)
+    format_parser.add_argument(
+        "--stdout",
+        action="store_true",
+        help="Print formatted source instead of writing the file.",
+    )
+    format_parser.add_argument(
+        "--chain-delimiter",
+        choices=["->", "|>"],
+        default="->",
+        help="Preferred delimiter for multiline composition step lines.",
     )
 
     search_parser = subcommands.add_parser(
@@ -375,6 +393,12 @@ def main(argv: list[str] | None = None) -> int:
         return _packages_command(path=args.path, as_json=args.json)
     if args.command == "resolve-word":
         return _resolve_word_command(word=args.word, path=args.path, as_json=args.json)
+    if args.command == "format":
+        return _format_command(
+            path=args.path,
+            stdout=args.stdout,
+            chain_delimiter=args.chain_delimiter,
+        )
     if args.command == "search-functions":
         return _search_functions_command(
             query=args.query,
@@ -938,6 +962,27 @@ def _split_namespace_qualified_word(word: str) -> tuple[str | None, str]:
         return None, word.strip()
     namespace, base_name = word.split("::", 1)
     return namespace.strip(), base_name.strip()
+
+
+def _format_command(path: Path, stdout: bool, chain_delimiter: str) -> int:
+    try:
+        source = path.read_text(encoding="utf-8")
+    except OSError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+
+    formatted = format_source(source, chain_delimiter=chain_delimiter)
+    if stdout:
+        print(formatted, end="")
+        return 0
+
+    if formatted == source:
+        print(f"No formatting changes for {path}")
+        return 0
+
+    path.write_text(formatted, encoding="utf-8")
+    print(f"Formatted {path}")
+    return 0
 
 
 def _transpile_python_command(
