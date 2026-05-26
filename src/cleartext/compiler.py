@@ -1072,7 +1072,6 @@ class PythonBackend:
         if isinstance(statement, ir.IRShow):
             if (
                 statement.destination is not None
-                and statement.destination_mode == "in"
                 and not _is_console_destination_expression(statement.destination)
             ):
                 return [
