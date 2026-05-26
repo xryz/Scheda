@@ -313,6 +313,29 @@ def _render_expression(expression: ast.expr | None) -> str | None:
             rendered_items.append(rendered)
         return "[" + ", ".join(rendered_items) + "]"
 
+    if isinstance(expression, ast.Tuple):
+        rendered_items: list[str] = []
+        for item in expression.elts:
+            rendered = _render_expression(item)
+            if rendered is None:
+                return None
+            rendered_items.append(rendered)
+        return "[" + ", ".join(rendered_items) + "]"
+
+    if isinstance(expression, ast.Dict):
+        rendered_entries: list[str] = []
+        for key, value in zip(expression.keys, expression.values):
+            if key is None:
+                return None
+            rendered_key = _render_map_key(key)
+            if rendered_key is None:
+                return None
+            rendered_value = _render_expression(value)
+            if rendered_value is None:
+                return None
+            rendered_entries.append(f"{rendered_key}: {rendered_value}")
+        return "{" + ", ".join(rendered_entries) + "}"
+
     if isinstance(expression, ast.BinOp):
         left = _render_expression(expression.left)
         right = _render_expression(expression.right)
@@ -431,6 +454,14 @@ def _render_function_name(name: str) -> str:
     if mapped is not None:
         return mapped
     return name.replace("_", " ")
+
+
+def _render_map_key(expression: ast.expr) -> str | None:
+    if not isinstance(expression, ast.Constant):
+        return None
+    if not isinstance(expression.value, str):
+        return None
+    return json.dumps(expression.value, ensure_ascii=False)
 
 
 def _join_call_arguments(arguments: list[str]) -> str:

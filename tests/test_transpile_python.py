@@ -100,6 +100,26 @@ def test_transpile_python_source_normalizes_range_calls_to_core_vocab() -> None:
     assert "Set fallback to range numbers using 0, 3." in result.cleartext
 
 
+def test_transpile_python_source_supports_tuple_and_dict_literals() -> None:
+    result = transpile_python_source(
+        "items = ('a', 'b', 3)\n"
+        "record = {'name': 'Kris', 'count': 3, 'items': items}\n"
+    )
+
+    assert result.unsupported == ()
+    assert 'Set items to ["a", "b", 3].' in result.cleartext
+    assert 'Set record to {"name": "Kris", "count": 3, "items": items}.' in result.cleartext
+
+
+def test_transpile_python_source_rejects_non_string_dict_keys() -> None:
+    result = transpile_python_source(
+        "record = {1: 'value'}\n"
+    )
+
+    assert result.unsupported
+    assert result.unsupported[0].line == 1
+
+
 def test_cli_transpile_python_writes_output_with_allow_partial(tmp_path: Path) -> None:
     source_path = tmp_path / "input.py"
     source_path.write_text(
