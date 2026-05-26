@@ -22,6 +22,7 @@ from cleartext.libraries import (
 )
 from cleartext.packages import load_packages_config, serialize_packages_config
 from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub_toml
+from cleartext.transpile_python import transpile_python_source
 
 JSON_SCHEMA_VERSION = "1"
 COMPAT_COMPILE = "compile_json_v1"
@@ -32,6 +33,7 @@ COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
 COMPAT_VOCABULARY = "vocabulary_json_v1"
 COMPAT_RUN_EXAMPLES = "run_examples_json_v1"
 COMPAT_READABILITY = "readability_json_v1"
+COMPAT_TRANSPILE_PYTHON = "transpile_python_json_v1"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -284,6 +286,33 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Output TOML path. Defaults to src/cleartext/libraries/schemas/<name>.toml",
     )
+
+    transpile_python_parser = subcommands.add_parser(
+        "transpile-python",
+        help="Transpile a supported Python subset into ClearText source.",
+    )
+    transpile_python_parser.add_argument("path", type=Path)
+    transpile_python_parser.add_argument(
+        "--to",
+        choices=["cleartext"],
+        default="cleartext",
+        help="Output language target.",
+    )
+    transpile_python_parser.add_argument(
+        "--stdout",
+        action="store_true",
+        help="Print transpiled ClearText to stdout instead of writing a file.",
+    )
+    transpile_python_parser.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="Emit output even when unsupported Python patterns are found.",
+    )
+    transpile_python_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable transpile output and diagnostics.",
+    )
     return parser
 
 
@@ -351,6 +380,14 @@ def main(argv: list[str] | None = None) -> int:
             unknown_params_as=args.unknown_params_as,
             stdout=args.stdout,
             output=args.output,
+        )
+    if args.command == "transpile-python":
+        return _transpile_python_command(
+            path=args.path,
+            target=args.to,
+            stdout=args.stdout,
+            allow_partial=args.allow_partial,
+            as_json=args.json,
         )
     raise AssertionError(f"Unhandled command: {args.command}")
 
@@ -584,6 +621,134 @@ def _packages_command(path: Path | None, as_json: bool) -> int:
             )
     else:
         print("- dictionaries: none")
+    return 0
+
+
+def _transpile_python_command(
+    *,
+    path: Path,
+    target: str,
+    stdout: bool,
+    allow_partial: bool,
+    as_json: bool,
+) -> int:
+    if target != "cleartext":
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "transpile-python",
+                "compat": COMPAT_TRANSPILE_PYTHON,
+                "ok": False,
+                "path": str(path),
+                "warnings": [],
+                "error": {
+                    "code": "CTP2001",
+                    "title": "Unsupported transpile target",
+                    "message": f"Unsupported target `{target}`.",
+                },
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
+        print(f"Unsupported target: {target}", file=sys.stderr)
+        return 1
+
+    try:
+        source = path.read_text(encoding="utf-8")
+    except OSError as error:
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "transpile-python",
+                "compat": COMPAT_TRANSPILE_PYTHON,
+                "ok": False,
+                "path": str(path),
+                "warnings": [],
+                "error": {
+                    "code": "CTP2002",
+                    "title": "Python source read failure",
+                    "message": str(error),
+                },
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
+        print(str(error), file=sys.stderr)
+        return 1
+
+    result = transpile_python_source(source)
+    unsupported_payload = [
+        {"line": item.line, "message": item.message} for item in result.unsupported
+    ]
+    has_unsupported = bool(result.unsupported)
+    if has_unsupported and not allow_partial:
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "transpile-python",
+                "compat": COMPAT_TRANSPILE_PYTHON,
+                "ok": False,
+                "path": str(path),
+                "warnings": [],
+                "unsupported": unsupported_payload,
+                "error": {
+                    "code": "CTP2003",
+                    "title": "Unsupported Python patterns",
+                    "message": (
+                        "Transpilation encountered unsupported Python patterns. "
+                        "Use --allow-partial to emit partial ClearText output."
+                    ),
+                },
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
+        print(
+            "Transpilation encountered unsupported Python patterns. "
+            "Use --allow-partial to emit output.",
+            file=sys.stderr,
+        )
+        for item in unsupported_payload:
+            print(f"  line {item['line']}: {item['message']}", file=sys.stderr)
+        return 1
+
+    output_text = result.cleartext
+    output_path = path.with_suffix(".ct")
+    if stdout:
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "transpile-python",
+                "compat": COMPAT_TRANSPILE_PYTHON,
+                "ok": True,
+                "path": str(path),
+                "warnings": [],
+                "unsupported": unsupported_payload,
+                "stdout": True,
+                "output": output_text,
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 0
+        print(output_text, end="")
+        return 0
+
+    output_path.write_text(output_text, encoding="utf-8")
+    if as_json:
+        payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "transpile-python",
+            "compat": COMPAT_TRANSPILE_PYTHON,
+            "ok": True,
+            "path": str(path),
+            "warnings": [],
+            "unsupported": unsupported_payload,
+            "stdout": False,
+            "output_path": str(output_path),
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    print(f"Wrote {output_path}")
+    if unsupported_payload:
+        print("Unsupported patterns were skipped:")
+        for item in unsupported_payload:
+            print(f"- line {item['line']}: {item['message']}")
     return 0
 
 
