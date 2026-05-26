@@ -338,7 +338,7 @@ def _render_expression(expression: ast.expr | None) -> str | None:
                     rendered_args.append(f"{keyword.arg} as {rendered}")
             if not rendered_args:
                 return function_name
-            return function_name + " using " + " and ".join(rendered_args)
+            return function_name + " using " + _join_call_arguments(rendered_args)
         return None
 
     if isinstance(expression, ast.Compare):
@@ -383,6 +383,16 @@ def _render_condition(expression: ast.expr) -> str | None:
 
 def _is_print_call(call: ast.Call) -> bool:
     return isinstance(call.func, ast.Name) and call.func.id == "print"
+
+
+def _join_call_arguments(arguments: list[str]) -> str:
+    if not arguments:
+        return ""
+    if len(arguments) == 1:
+        return arguments[0]
+    if len(arguments) == 2:
+        return f"{arguments[0]}, {arguments[1]}"
+    return ", ".join(arguments[:-1]) + f", and {arguments[-1]}"
 
 
 def _statement_contains_return(statement: ast.stmt) -> bool:

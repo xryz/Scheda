@@ -71,6 +71,15 @@ def test_transpile_python_source_supports_function_if_return_and_for() -> None:
     assert "Repeat for each item in [1, 2, 3]:" in result.cleartext
 
 
+def test_transpile_python_source_uses_comma_call_arguments() -> None:
+    result = transpile_python_source(
+        "total = add_numbers(1, 2, right=3)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set total to add numbers using 1, 2, and right as 3." in result.cleartext
+
+
 def test_cli_transpile_python_writes_output_with_allow_partial(tmp_path: Path) -> None:
     source_path = tmp_path / "input.py"
     source_path.write_text(
