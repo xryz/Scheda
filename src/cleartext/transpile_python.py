@@ -4,6 +4,10 @@ import ast
 import json
 from dataclasses import dataclass
 
+_FUNCTION_NAME_MAP: dict[str, str] = {
+    "range": "range numbers",
+}
+
 
 @dataclass(frozen=True)
 class UnsupportedPattern:
@@ -324,13 +328,16 @@ def _render_expression(expression: ast.expr | None) -> str | None:
         if composition is not None:
             return composition
         if isinstance(expression.func, ast.Name):
-            function_name = expression.func.id.replace("_", " ")
+            function_name = _render_function_name(expression.func.id)
             rendered_args: list[str] = []
             for arg in expression.args:
                 rendered = _render_expression(arg)
                 if rendered is None:
                     return None
                 rendered_args.append(rendered)
+            if expression.func.id == "range" and not expression.keywords:
+                if len(rendered_args) == 1:
+                    rendered_args = ["0", rendered_args[0]]
             if expression.keywords:
                 for keyword in expression.keywords:
                     if keyword.arg is None:
@@ -407,16 +414,23 @@ def _flatten_call_chain(call: ast.Call) -> tuple[ast.expr, list[str]] | None:
     if call.keywords or len(call.args) != 1:
         return None
     current_seed = call.args[0]
-    step_names = [call.func.id.replace("_", " ")]
+    step_names = [_render_function_name(call.func.id)]
     while isinstance(current_seed, ast.Call):
         if not isinstance(current_seed.func, ast.Name):
             return None
         if current_seed.keywords or len(current_seed.args) != 1:
             return None
-        step_names.append(current_seed.func.id.replace("_", " "))
+        step_names.append(_render_function_name(current_seed.func.id))
         current_seed = current_seed.args[0]
     step_names.reverse()
     return current_seed, step_names
+
+
+def _render_function_name(name: str) -> str:
+    mapped = _FUNCTION_NAME_MAP.get(name)
+    if mapped is not None:
+        return mapped
+    return name.replace("_", " ")
 
 
 def _join_call_arguments(arguments: list[str]) -> str:

@@ -89,6 +89,17 @@ def test_transpile_python_source_renders_nested_unary_calls_as_composition() -> 
     assert "Set value to 3, increment, square." in result.cleartext
 
 
+def test_transpile_python_source_normalizes_range_calls_to_core_vocab() -> None:
+    result = transpile_python_source(
+        "numbers = range(1, 3)\n"
+        "fallback = range(3)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set numbers to range numbers using 1, 3." in result.cleartext
+    assert "Set fallback to range numbers using 0, 3." in result.cleartext
+
+
 def test_cli_transpile_python_writes_output_with_allow_partial(tmp_path: Path) -> None:
     source_path = tmp_path / "input.py"
     source_path.write_text(
