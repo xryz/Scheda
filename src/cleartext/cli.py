@@ -20,12 +20,14 @@ from cleartext.libraries import (
     list_libraries,
     list_library_load_errors,
 )
+from cleartext.packages import load_packages_config, serialize_packages_config
 from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub_toml
 
 JSON_SCHEMA_VERSION = "1"
 COMPAT_COMPILE = "compile_json_v1"
 COMPAT_VALIDATE = "validate_json_v1"
 COMPAT_LIBRARIES = "libraries_json_v1"
+COMPAT_PACKAGES = "packages_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
 COMPAT_VOCABULARY = "vocabulary_json_v1"
 COMPAT_RUN_EXAMPLES = "run_examples_json_v1"
@@ -110,6 +112,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--check-deps",
         action="store_true",
         help="Check optional Python package dependencies declared by schemas.",
+    )
+
+    packages_parser = subcommands.add_parser(
+        "packages",
+        help="Load and validate cleartext.packages.toml project manifest.",
+    )
+    packages_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output package manifest status as JSON.",
+    )
+    packages_parser.add_argument(
+        "--path",
+        type=Path,
+        help="Optional explicit path to a packages manifest file.",
     )
 
     search_parser = subcommands.add_parser(
@@ -295,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
             check_deps=args.check_deps,
         )
+    if args.command == "packages":
+        return _packages_command(path=args.path, as_json=args.json)
     if args.command == "search-functions":
         return _search_functions_command(
             query=args.query,
@@ -478,6 +497,93 @@ def _compile_command(
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     print(f"Wrote {output_path}")
+    return 0
+
+
+def _packages_command(path: Path | None, as_json: bool) -> int:
+    source_path = path
+    try:
+        config = load_packages_config(path=path)
+    except (OSError, ValueError) as error:
+        resolved_path = str(path.resolve(strict=False)) if path is not None else None
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "packages",
+                "compat": COMPAT_PACKAGES,
+                "ok": False,
+                "path": resolved_path,
+                "warnings": [],
+                "error": {
+                    "code": "CTP1001",
+                    "title": "Invalid packages manifest",
+                    "message": str(error),
+                },
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
+        location = resolved_path or "cleartext.packages.toml"
+        print(f"Invalid packages manifest at {location}: {error}", file=sys.stderr)
+        return 1
+
+    if config is None:
+        resolved_path = str(path.resolve(strict=False)) if path is not None else None
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "packages",
+                "compat": COMPAT_PACKAGES,
+                "ok": True,
+                "found": False,
+                "path": resolved_path,
+                "warnings": [],
+                "summary": {
+                    "dictionary_count": 0,
+                    "found": False,
+                },
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 0
+        print("No cleartext.packages.toml found.")
+        return 0
+
+    manifest = serialize_packages_config(config)
+    if as_json:
+        payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "packages",
+            "compat": COMPAT_PACKAGES,
+            "ok": True,
+            "found": True,
+            "path": manifest["source_path"],
+            "warnings": [],
+            "summary": {
+                "dictionary_count": len(manifest["dictionaries"]),
+                "found": True,
+                "resolver_step_count": len(manifest["resolver"]["precedence"]),
+            },
+            "manifest": manifest,
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+
+    print(f"Packages manifest: {manifest['source_path']}")
+    print(f"- schema version: {manifest['schema_version']}")
+    print("- resolver precedence: " + ", ".join(manifest["resolver"]["precedence"]))
+    print(f"- ambiguity policy: {manifest['resolver']['ambiguity_policy']}")
+    print(f"- undefined policy: {manifest['resolver']['undefined_policy']}")
+    if manifest["project_dictionary_path"]:
+        print(f"- project dictionary: {manifest['project_dictionary_path']}")
+    else:
+        print("- project dictionary: none")
+    if manifest["dictionaries"]:
+        print("- dictionaries:")
+        for entry in manifest["dictionaries"]:
+            print(
+                f"  - {entry['name']} ({entry['namespace']}, {entry['kind']}): {entry['path']}"
+            )
+    else:
+        print("- dictionaries: none")
     return 0
 
 

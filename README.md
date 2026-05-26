@@ -107,6 +107,9 @@ cleartext run-examples examples --strict-skips
 cleartext run-examples examples --json
 cleartext readability examples/foundations/hello.ct
 cleartext readability examples/foundations/hello.ct --json
+cleartext packages
+cleartext packages --json
+cleartext packages --path cleartext.packages.toml --json
 ```
 
 Library schemas can also define `python_expression` templates for semantic vocabulary
