@@ -124,23 +124,18 @@ def _render_statement(
 
     if isinstance(statement, ast.Expr):
         if isinstance(statement.value, ast.Call) and _is_print_call(statement.value):
-            args = statement.value.args
-            if len(args) != 1:
+            print_line = _render_print_statement(
+                call=statement.value,
+                local_function_signatures=local_function_signatures,
+            )
+            if print_line is None:
                 _add_unsupported(
                     unsupported,
                     statement,
-                    "print(...) supports exactly one argument in this transpiler subset.",
+                    "print(...) supports one value argument and optional file destination.",
                 )
                 return None
-            rendered = _render_expression(args[0], local_function_signatures)
-            if rendered is None:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "print(...) argument is not in the supported Python subset.",
-                )
-                return None
-            return [f"{prefix}Print {rendered}."]
+            return [f"{prefix}{print_line}"]
         if isinstance(statement.value, ast.Call):
             rendered = _render_expression(statement.value, local_function_signatures)
             if rendered is None:
@@ -509,6 +504,31 @@ def _render_condition(
 
 def _is_print_call(call: ast.Call) -> bool:
     return isinstance(call.func, ast.Name) and call.func.id == "print"
+
+
+def _render_print_statement(
+    *,
+    call: ast.Call,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
+    if len(call.args) != 1:
+        return None
+    rendered_value = _render_expression(call.args[0], local_function_signatures)
+    if rendered_value is None:
+        return None
+    if not call.keywords:
+        return f"Print {rendered_value}."
+    if len(call.keywords) != 1:
+        return None
+    keyword = call.keywords[0]
+    if keyword.arg != "file":
+        return None
+    rendered_destination = _render_expression(keyword.value, local_function_signatures)
+    if rendered_destination is None:
+        return None
+    if rendered_destination in {"console", "terminal", '"console"', '"terminal"'}:
+        return f"Print {rendered_value}."
+    return f"Show {rendered_value} in {rendered_destination}."
 
 
 def _render_call_composition(

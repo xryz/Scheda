@@ -129,6 +129,24 @@ def test_transpile_python_source_lowers_bare_call_statement_to_assignment() -> N
     assert "Call run web app using 8080." in result.cleartext
 
 
+def test_transpile_python_source_supports_print_file_destination() -> None:
+    result = transpile_python_source(
+        "print(name, file=out_stream)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Show name in out_stream." in result.cleartext
+
+
+def test_transpile_python_source_print_file_console_maps_to_print_alias() -> None:
+    result = transpile_python_source(
+        "print(name, file='console')\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Print name." in result.cleartext
+
+
 def test_transpile_python_source_renders_nested_unary_calls_as_composition() -> None:
     result = transpile_python_source(
         "value = square(increment(3))\n"
