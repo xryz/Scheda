@@ -129,6 +129,51 @@ Decision:
 Picked:
 - Capability model (not open runtime by default).
 
+## 9) Python -> ClearText Transpilation Goal
+
+Decision:
+- Add reverse transpilation as a first-class design goal.
+- ClearText should support taking Python source and emitting equivalent ClearText files when semantics are representable.
+
+Scope intent:
+- Best-effort semantic lifting, not opaque AI rewriting.
+- Deterministic transforms for supported Python subsets and known library mappings.
+
+Options reviewed:
+- No reverse path:
+  - Advantages: smaller compiler scope.
+  - Disadvantages: blocks migration/adoption from existing Python code.
+- Reverse transpiler:
+  - Advantages: improves adoption, documentation generation, and refactoring into ClearText modules.
+  - Disadvantages: requires strict subset boundaries and fallback diagnostics.
+
+Picked:
+- Reverse transpiler, with explicit unsupported-pattern diagnostics.
+
+## 10) Chaining: Multiline Delimited Form
+
+Decision:
+- Keep existing chaining forms and add a multiline delimited chain form.
+- Shape: `[indent][delimiter] step words.`
+
+Canonical multiline form:
+
+```cleartext
+Set result to input:
+  -> normalize text.
+  -> extract keywords.
+  -> score relevance.
+```
+
+Allowed delimiters (target):
+- `->` (preferred canonical form for multiline chain steps)
+- `|>` (optional alias)
+
+Notes:
+- The existing bullet block style remains valid.
+- Step lines still require terminal `.`.
+- Formatter should normalize to canonical delimiter (`->`) unless configured otherwise.
+
 ## Proposed Manifest: `cleartext.packages.toml`
 
 Candidate location:
@@ -189,3 +234,8 @@ Ambiguity rule:
 5. Add CLI inspection:
    - `cleartext resolve-word "<phrase>" --json`
    - `cleartext packages --json`
+6. Add reverse transpiler scaffold:
+   - `cleartext transpile-python <path> --to cleartext`
+   - deterministic subset support with unsupported-pattern reports.
+7. Extend parser for multiline delimited chain steps (`->` canonical, `|>` optional).
+8. Add formatter rules for chain normalization and readability stability.
