@@ -135,9 +135,11 @@ domain_knowledge = ["scientific Python", "quality analysis"]
 ```cleartext
 using core.
 using io.
+use helpers.math.
 
-Set name to "Kris".
-Show name.
+Set start to 3.
+Set result to increment using start.
+Show result.
 ```
 
 ```cleartext
@@ -166,6 +168,8 @@ Supported v1 statements:
 
 - `using library.`
 - `using library@version.` or `using namespace@version.`
+- `use module.path.`
+- `Export function name.`
 - `Set name to expression.`
 - `Show expression.`
 - `To function name:` with indented `expect` and `return` statements

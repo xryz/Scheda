@@ -23,6 +23,8 @@ class Parser:
 
     def parse(self) -> nodes.Program:
         usings: list[nodes.Using] = []
+        module_uses: list[nodes.ModuleUse] = []
+        exports: list[nodes.Export] = []
         statements: list[nodes.Statement] = []
         while not self._at_end():
             line = self._peek()
@@ -35,10 +37,25 @@ class Parser:
                         line.span,
                     )
                 usings.append(self._parse_using(self._advance()))
+            elif line.text.startswith("use "):
+                if statements:
+                    raise syntax_error(
+                        "Module imports must appear before statements.",
+                        line.span,
+                    )
+                module_uses.append(self._parse_module_use(self._advance()))
+            elif line.text.startswith("Export "):
+                exports.append(self._parse_export(self._advance()))
             else:
                 statements.append(self._parse_statement(indent=0))
         span = usings[0].span if usings else SourceSpan(1, 1)
-        return nodes.Program(span=span, usings=usings, statements=statements)
+        return nodes.Program(
+            span=span,
+            usings=usings,
+            module_uses=module_uses,
+            exports=exports,
+            statements=statements,
+        )
 
     def _parse_block(self, indent: int) -> list[nodes.Statement]:
         body: list[nodes.Statement] = []
@@ -132,6 +149,26 @@ class Parser:
             )
 
         raise syntax_error("Expected `Set name to expression.`.", line.span)
+
+    def _parse_module_use(self, line: LexedLine) -> nodes.ModuleUse:
+        match = re.fullmatch(
+            r"use ([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\.",
+            line.text,
+        )
+        if not match:
+            raise syntax_error("Expected `use module.path.`.", line.span)
+        name = match.group(1)
+        return nodes.ModuleUse(name=name, span=self._span_for(line, name))
+
+    def _parse_export(self, line: LexedLine) -> nodes.Export:
+        match = re.fullmatch(
+            r"Export ([A-Za-z_][A-Za-z0-9_]*(?: [A-Za-z_][A-Za-z0-9_]*)*)\.",
+            line.text,
+        )
+        if not match:
+            raise syntax_error("Expected `Export function name.`.", line.span)
+        function_name = match.group(1)
+        return nodes.Export(function_name=function_name, span=self._span_for(line, function_name))
 
     def _parse_show(self, line: LexedLine) -> nodes.ShowStatement:
         match = re.fullmatch(r"Show (.+).", line.text)

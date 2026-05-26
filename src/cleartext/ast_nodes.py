@@ -14,6 +14,8 @@ class Node:
 @dataclass(frozen=True)
 class Program(Node):
     usings: list[Using]
+    module_uses: list[ModuleUse]
+    exports: list[Export]
     statements: list[Statement]
 
 
@@ -21,6 +23,16 @@ class Program(Node):
 class Using(Node):
     name: str
     version: str | None = None
+
+
+@dataclass(frozen=True)
+class ModuleUse(Node):
+    name: str
+
+
+@dataclass(frozen=True)
+class Export(Node):
+    function_name: str
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 import pytest
 
 import cleartext.typesys as typesys
-from cleartext.compiler import compile_source
+from cleartext.compiler import compile_file, compile_source
 from cleartext.errors import ClearTextError
 
 
@@ -228,6 +228,82 @@ def test_then_composition_requires_function_name_segment() -> None:
 
     assert error.value.code == "CT1001"
     assert "Expected a function name in composition chain." in error.value.message
+
+
+def test_use_requires_file_path_context() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n"
+            "use helpers.math.\n\n"
+            "Set result to increment using 1.\n"
+        )
+
+    assert error.value.code == "CT2002"
+    assert "Module imports require compiling from a file path." in error.value.message
+
+
+def test_module_requires_exported_functions(tmp_path) -> None:
+    module_dir = tmp_path / "helpers"
+    module_dir.mkdir(parents=True, exist_ok=True)
+    (module_dir / "math.ct").write_text(
+        "using core.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n",
+        encoding="utf-8",
+    )
+    main_path = tmp_path / "main.ct"
+    main_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "use helpers.math.\n\n"
+        "Set result to increment using 1.\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ClearTextError) as error:
+        compile_file(main_path)
+
+    assert error.value.code == "CT2002"
+    assert "must declare at least one `Export ...` function." in error.value.message
+
+
+def test_module_import_cycle_is_compile_error(tmp_path) -> None:
+    module_dir = tmp_path / "helpers"
+    module_dir.mkdir(parents=True, exist_ok=True)
+    (module_dir / "a.ct").write_text(
+        "using core.\n"
+        "use helpers.b.\n\n"
+        "To alpha:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "Export alpha.\n",
+        encoding="utf-8",
+    )
+    (module_dir / "b.ct").write_text(
+        "using core.\n"
+        "use helpers.a.\n\n"
+        "To beta:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "Export beta.\n",
+        encoding="utf-8",
+    )
+    main_path = tmp_path / "main.ct"
+    main_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "use helpers.a.\n\n"
+        "Set result to alpha using 1.\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ClearTextError) as error:
+        compile_file(main_path)
+
+    assert error.value.code == "CT2002"
+    assert "Cyclic module import detected:" in error.value.message
 
 
 def test_composition_block_steps_require_terminal_period() -> None:

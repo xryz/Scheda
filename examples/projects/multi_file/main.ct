@@ -1,0 +1,7 @@
+using core.
+using io.
+use helpers.math.
+
+Set start to 3.
+Set result to increment using start.
+Show result.

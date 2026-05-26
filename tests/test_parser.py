@@ -18,6 +18,36 @@ def test_parses_set_and_show() -> None:
     assert isinstance(program.statements[1], nodes.ShowStatement)
 
 
+def test_parses_use_and_export_declarations() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n"
+        "use helpers.math.\n\n"
+        "To add one:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "Export add one.\n"
+        "Set result to add one using 2.\n"
+    )
+
+    assert [using.name for using in program.usings] == ["core", "io"]
+    assert [item.name for item in program.module_uses] == ["helpers.math"]
+    assert [item.function_name for item in program.exports] == ["add one"]
+
+
+def test_rejects_use_after_statement() -> None:
+    with pytest.raises(ClearTextError) as error:
+        parse_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set value to 1.\n"
+            "use helpers.math.\n"
+        )
+
+    assert error.value.code == "CT1001"
+    assert "Module imports must appear before statements." in error.value.message
+
+
 def test_parses_function_definition_and_call() -> None:
     program = parse_source(
         "using core.\n"

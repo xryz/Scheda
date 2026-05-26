@@ -49,6 +49,7 @@ class TypeChecker:
 
     def check(self) -> TypeCheckResult:
         self._expression_types: dict[int, str] = {}
+        self._check_exports()
         library_contracts = self._check_libraries()
         env: dict[str, str] = {}
         functions = self._initial_function_signatures(library_contracts)
@@ -65,6 +66,25 @@ class TypeChecker:
         for statement in self.program.statements:
             self._check_statement(statement, env, functions, set(library_contracts.keys()))
         return TypeCheckResult(expression_types=dict(self._expression_types))
+
+    def _check_exports(self) -> None:
+        if not self.program.exports:
+            return
+        local_functions = {
+            statement.name: statement
+            for statement in self.program.statements
+            if isinstance(statement, nodes.FunctionDef)
+        }
+        seen: set[str] = set()
+        for export in self.program.exports:
+            if export.function_name in seen:
+                raise type_error(
+                    f"Duplicate export for `{export.function_name}`.",
+                    export.span,
+                )
+            seen.add(export.function_name)
+            if export.function_name not in local_functions:
+                raise unknown_function(export.function_name, export.span)
 
     def _check_libraries(self) -> dict[str, LibraryContract]:
         loaded: dict[str, LibraryContract] = {}

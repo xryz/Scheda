@@ -7,7 +7,7 @@ import pytest
 
 from cleartext import ir
 from cleartext.cli import main
-from cleartext.compiler import compile_source, lower_source_to_ir
+from cleartext.compiler import compile_file, compile_source, lower_source_to_ir
 from cleartext.errors import ClearTextError
 from cleartext.libraries import get_library as get_library_contract
 from cleartext.libraries import resolve_library as resolve_library_contract
@@ -29,6 +29,73 @@ def test_compiles_set_show_and_arithmetic() -> None:
     assert "tax = (price * tax_rate)" in python
     assert "total = (price + tax)" in python
     assert "print(total)" in python
+
+
+def test_multi_file_project_example_compiles() -> None:
+    python = compile_file(Path("examples/projects/multi_file/main.ct"))
+    assert "def increment(value):" in python
+    assert "result = increment(start)" in python
+
+
+def test_compile_file_inlines_exported_module_functions(tmp_path: Path) -> None:
+    module_dir = tmp_path / "helpers"
+    module_dir.mkdir(parents=True, exist_ok=True)
+    module_path = module_dir / "math.ct"
+    module_path.write_text(
+        "using core.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "Export increment.\n",
+        encoding="utf-8",
+    )
+    main_path = tmp_path / "main.ct"
+    main_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "use helpers.math.\n\n"
+        "Set result to increment using 2.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    python = compile_file(main_path)
+
+    assert "def increment(value):" in python
+    assert "result = increment(2)" in python
+    assert "print(result)" in python
+
+
+def test_compile_file_includes_export_function_dependencies(tmp_path: Path) -> None:
+    module_dir = tmp_path / "helpers"
+    module_dir.mkdir(parents=True, exist_ok=True)
+    module_path = module_dir / "math.ct"
+    module_path.write_text(
+        "using core.\n\n"
+        "To add one:\n"
+        "  expect value as number.\n"
+        "  return value plus 1.\n\n"
+        "To increment:\n"
+        "  expect value as number.\n"
+        "  return add one using value.\n\n"
+        "Export increment.\n",
+        encoding="utf-8",
+    )
+    main_path = tmp_path / "main.ct"
+    main_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "use helpers.math.\n\n"
+        "Set result to increment using 2.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    python = compile_file(main_path)
+
+    assert "def add_one(value):" in python
+    assert "def increment(value):" in python
+    assert "return add_one(value)" in python
 
 
 def test_compiles_function_definition_and_call() -> None:

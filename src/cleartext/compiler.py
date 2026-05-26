@@ -7,7 +7,7 @@ from pathlib import Path
 
 from cleartext import ast_nodes as nodes
 from cleartext import ir
-from cleartext.errors import SourceSpan
+from cleartext.errors import SourceSpan, type_error
 from cleartext.ir import IRExpression, IRProgram, IRStatement
 from cleartext.libraries import get_library, resolve_library
 from cleartext.parser import parse_source
@@ -48,27 +48,37 @@ class ValidationSummary:
 
 def compile_source(source: str) -> str:
     program = parse_source(source)
+    program = _resolve_program_modules(program, None)
     type_info = check_program(program)
     return compile_program_to_python(program, type_info)
 
 
 def compile_file(path: str | Path) -> str:
     source_path = Path(path)
-    return compile_source(source_path.read_text(encoding="utf-8"))
+    source = source_path.read_text(encoding="utf-8")
+    program = parse_source(source)
+    program = _resolve_program_modules(program, source_path)
+    type_info = check_program(program)
+    return compile_program_to_python(program, type_info)
 
 
 def validate_source(source: str) -> TypeCheckResult:
     program = parse_source(source)
+    program = _resolve_program_modules(program, None)
     return check_program(program)
 
 
 def validate_file(path: str | Path) -> TypeCheckResult:
     source_path = Path(path)
-    return validate_source(source_path.read_text(encoding="utf-8"))
+    source = source_path.read_text(encoding="utf-8")
+    program = parse_source(source)
+    program = _resolve_program_modules(program, source_path)
+    return check_program(program)
 
 
 def validate_source_with_summary(source: str) -> ValidationSummary:
     program = parse_source(source)
+    program = _resolve_program_modules(program, None)
     type_info = check_program(program)
     ir_program = ir.lower_program(program, type_info.expression_types)
     resolved_libraries: list[ResolvedLibrarySummary] = []
@@ -111,16 +121,61 @@ def validate_source_with_summary(source: str) -> ValidationSummary:
 
 def validate_file_with_summary(path: str | Path) -> ValidationSummary:
     source_path = Path(path)
-    return validate_source_with_summary(source_path.read_text(encoding="utf-8"))
+    source = source_path.read_text(encoding="utf-8")
+    program = parse_source(source)
+    program = _resolve_program_modules(program, source_path)
+    type_info = check_program(program)
+    ir_program = ir.lower_program(program, type_info.expression_types)
+    resolved_libraries: list[ResolvedLibrarySummary] = []
+    for using in program.usings:
+        selector = using.name if using.version is None else f"{using.name}@{using.version}"
+        resolved = resolve_library(using.name, using.version)
+        if resolved is None:
+            continue
+        resolved_libraries.append(
+            ResolvedLibrarySummary(
+                selector=selector,
+                resolved_name=resolved.name,
+                namespace=resolved.namespace,
+                version=resolved.version,
+            )
+        )
+    statement_count, function_count, expression_count = _count_ir_nodes(ir_program)
+    ast_fingerprint = _fingerprint_jsonable(asdict(program))
+    ir_fingerprint = _fingerprint_jsonable(ir.serialize_program(ir_program))
+    warnings = _collect_warnings(program, ir_program)
+    source_sha256 = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    source_byte_count = len(source.encode("utf-8"))
+    source_line_count = (
+        0 if not source else source.count("\n") + (0 if source.endswith("\n") else 1)
+    )
+    return ValidationSummary(
+        libraries=list(ir_program.libraries),
+        resolved_libraries=resolved_libraries,
+        source_sha256=source_sha256,
+        source_byte_count=source_byte_count,
+        source_line_count=source_line_count,
+        statement_count=statement_count,
+        function_count=function_count,
+        expression_count=expression_count,
+        ast_fingerprint=ast_fingerprint,
+        ir_fingerprint=ir_fingerprint,
+        warnings=warnings,
+    )
 
 
 def lower_file_to_ir(path: str | Path) -> IRProgram:
     source_path = Path(path)
-    return lower_source_to_ir(source_path.read_text(encoding="utf-8"))
+    source = source_path.read_text(encoding="utf-8")
+    program = parse_source(source)
+    program = _resolve_program_modules(program, source_path)
+    type_info = check_program(program)
+    return ir.lower_program(program, type_info.expression_types)
 
 
 def lower_source_to_ir(source: str) -> IRProgram:
     program = parse_source(source)
+    program = _resolve_program_modules(program, None)
     type_info = check_program(program)
     return ir.lower_program(program, type_info.expression_types)
 
@@ -133,6 +188,313 @@ def compile_program_to_python(
         type_info = check_program(program)
     ir_program = ir.lower_program(program, type_info.expression_types)
     return PythonBackend().compile(ir_program)
+
+
+@dataclass(frozen=True)
+class _ResolvedModule:
+    module_name: str
+    path: Path
+    usings: list[nodes.Using]
+    exported_function_names: list[str]
+    functions: list[nodes.FunctionDef]
+
+
+def _resolve_program_modules(
+    program: nodes.Program,
+    source_path: Path | None,
+) -> nodes.Program:
+    if not program.module_uses:
+        return program
+    if source_path is None:
+        raise type_error(
+            "Module imports require compiling from a file path.",
+            program.module_uses[0].span,
+        )
+
+    module_cache: dict[Path, _ResolvedModule] = {}
+    module_root = source_path.parent
+    imported_usings: list[nodes.Using] = []
+    imported_functions: list[nodes.FunctionDef] = []
+    known_functions: dict[str, nodes.FunctionDef] = {
+        statement.name: statement
+        for statement in program.statements
+        if isinstance(statement, nodes.FunctionDef)
+    }
+    for module_use in program.module_uses:
+        resolved_module = _resolve_single_module(
+            module_use=module_use,
+            module_root=module_root,
+            module_cache=module_cache,
+            stack=[],
+        )
+        imported_usings.extend(resolved_module.usings)
+        for function in resolved_module.functions:
+            existing = known_functions.get(function.name)
+            if existing is not None:
+                if existing == function:
+                    continue
+                raise type_error(
+                    (
+                        f"Function `{function.name}` imported from `{resolved_module.module_name}` "
+                        "conflicts with an existing function."
+                    ),
+                    module_use.span,
+                )
+            known_functions[function.name] = function
+            imported_functions.append(function)
+
+    return nodes.Program(
+        span=program.span,
+        usings=_merge_usings(program.usings, imported_usings),
+        module_uses=[],
+        exports=program.exports,
+        statements=[*imported_functions, *program.statements],
+    )
+
+
+def _resolve_single_module(
+    *,
+    module_use: nodes.ModuleUse,
+    module_root: Path,
+    module_cache: dict[Path, _ResolvedModule],
+    stack: list[Path],
+) -> _ResolvedModule:
+    module_path = _module_path_from_use(module_use.name, module_root)
+    return _resolve_module_path(
+        module_name=module_use.name,
+        module_path=module_path,
+        module_use_span=module_use.span,
+        module_root=module_root,
+        module_cache=module_cache,
+        stack=stack,
+    )
+
+
+def _resolve_module_path(
+    *,
+    module_name: str,
+    module_path: Path,
+    module_use_span: SourceSpan,
+    module_root: Path,
+    module_cache: dict[Path, _ResolvedModule],
+    stack: list[Path],
+) -> _ResolvedModule:
+    normalized_path = module_path.resolve(strict=False)
+    if normalized_path in module_cache:
+        return module_cache[normalized_path]
+
+    if normalized_path in stack:
+        cycle = " -> ".join(path.stem for path in [*stack, normalized_path])
+        raise type_error(
+            f"Cyclic module import detected: {cycle}",
+            module_use_span,
+        )
+
+    if not normalized_path.exists():
+        raise type_error(
+            f"Module `{module_name}` not found at `{normalized_path}`.",
+            module_use_span,
+        )
+
+    module_source = normalized_path.read_text(encoding="utf-8")
+    module_program = parse_source(module_source)
+    next_stack = [*stack, normalized_path]
+    imported_usings: list[nodes.Using] = []
+    imported_functions: list[nodes.FunctionDef] = []
+    known_functions: dict[str, nodes.FunctionDef] = {
+        statement.name: statement
+        for statement in module_program.statements
+        if isinstance(statement, nodes.FunctionDef)
+    }
+    for nested_use in module_program.module_uses:
+        nested_path = _module_path_from_use(nested_use.name, module_root)
+        nested_module = _resolve_module_path(
+            module_name=nested_use.name,
+            module_path=nested_path,
+            module_use_span=nested_use.span,
+            module_root=module_root,
+            module_cache=module_cache,
+            stack=next_stack,
+        )
+        imported_usings.extend(nested_module.usings)
+        for function in nested_module.functions:
+            existing = known_functions.get(function.name)
+            if existing is not None:
+                if existing == function:
+                    continue
+                raise type_error(
+                    (
+                        f"Function `{function.name}` imported from `{nested_module.module_name}` "
+                        f"conflicts inside module `{module_name}`."
+                    ),
+                    nested_use.span,
+                )
+            known_functions[function.name] = function
+            imported_functions.append(function)
+
+    merged_module = nodes.Program(
+        span=module_program.span,
+        usings=_merge_usings(module_program.usings, imported_usings),
+        module_uses=[],
+        exports=module_program.exports,
+        statements=[*imported_functions, *module_program.statements],
+    )
+    local_functions = {
+        statement.name: statement
+        for statement in merged_module.statements
+        if isinstance(statement, nodes.FunctionDef)
+    }
+    if not merged_module.exports:
+        raise type_error(
+            f"Module `{module_name}` must declare at least one `Export ...` function.",
+            module_use_span,
+        )
+    exported_names: list[str] = []
+    seen_exports: set[str] = set()
+    for export in merged_module.exports:
+        if export.function_name in seen_exports:
+            raise type_error(f"Duplicate export `{export.function_name}`.", export.span)
+        seen_exports.add(export.function_name)
+        if export.function_name not in local_functions:
+            raise type_error(
+                (
+                    f"Module `{module_name}` exports unknown function "
+                    f"`{export.function_name}`."
+                ),
+                export.span,
+            )
+        exported_names.append(export.function_name)
+
+    reachable = _collect_reachable_module_functions(local_functions, exported_names)
+    selected_functions = [
+        statement
+        for statement in merged_module.statements
+        if isinstance(statement, nodes.FunctionDef) and statement.name in reachable
+    ]
+
+    resolved = _ResolvedModule(
+        module_name=module_name,
+        path=normalized_path,
+        usings=merged_module.usings,
+        exported_function_names=exported_names,
+        functions=selected_functions,
+    )
+    module_cache[normalized_path] = resolved
+    return resolved
+
+
+def _module_path_from_use(module_name: str, module_root: Path) -> Path:
+    return module_root / f"{module_name.replace('.', '/')}.ct"
+
+
+def _merge_usings(base: list[nodes.Using], extra: list[nodes.Using]) -> list[nodes.Using]:
+    merged: list[nodes.Using] = list(base)
+    seen: set[str] = set()
+    for using in base:
+        seen.add(_using_key(using))
+    for using in extra:
+        key = _using_key(using)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(using)
+    return merged
+
+
+def _using_key(using: nodes.Using) -> str:
+    resolved = resolve_library(using.name, using.version)
+    if resolved is None:
+        return f"{using.name}@{using.version or ''}"
+    return f"{resolved.namespace}@{resolved.version}"
+
+
+def _collect_reachable_module_functions(
+    functions: dict[str, nodes.FunctionDef],
+    exported_names: list[str],
+) -> set[str]:
+    reachable: set[str] = set()
+    queue: list[str] = list(exported_names)
+    while queue:
+        current = queue.pop(0)
+        if current in reachable:
+            continue
+        reachable.add(current)
+        function = functions.get(current)
+        if function is None:
+            continue
+        referenced = _collect_called_function_names(function.body)
+        for called_name in referenced:
+            if called_name in functions and called_name not in reachable:
+                queue.append(called_name)
+    return reachable
+
+
+def _collect_called_function_names(statements: list[nodes.Statement]) -> set[str]:
+    called: set[str] = set()
+    for statement in statements:
+        _collect_called_names_in_statement(statement, called)
+    return called
+
+
+def _collect_called_names_in_statement(statement: nodes.Statement, called: set[str]) -> None:
+    if isinstance(statement, nodes.SetStatement):
+        _collect_called_names_in_expression(statement.expression, called)
+        return
+    if isinstance(statement, nodes.ShowStatement):
+        _collect_called_names_in_expression(statement.expression, called)
+        return
+    if isinstance(statement, nodes.ReturnStatement):
+        _collect_called_names_in_expression(statement.expression, called)
+        return
+    if isinstance(statement, nodes.FunctionDef):
+        for child in statement.body:
+            _collect_called_names_in_statement(child, called)
+        return
+    if isinstance(statement, nodes.IfStatement):
+        _collect_called_names_in_expression(statement.condition, called)
+        for child in statement.then_body:
+            _collect_called_names_in_statement(child, called)
+        for child in statement.otherwise_body:
+            _collect_called_names_in_statement(child, called)
+        return
+    if isinstance(statement, nodes.RepeatStatement):
+        _collect_called_names_in_expression(statement.collection, called)
+        for child in statement.body:
+            _collect_called_names_in_statement(child, called)
+        return
+    raise AssertionError(f"Unhandled AST statement for module resolution: {statement!r}")
+
+
+def _collect_called_names_in_expression(expression: nodes.Expression, called: set[str]) -> None:
+    if isinstance(expression, nodes.FunctionCall):
+        called.add(expression.name)
+        for argument in expression.arguments:
+            _collect_called_names_in_expression(argument, called)
+        return
+    if isinstance(expression, nodes.BinaryExpression):
+        _collect_called_names_in_expression(expression.left, called)
+        _collect_called_names_in_expression(expression.right, called)
+        return
+    if isinstance(expression, nodes.ListLiteral):
+        for item in expression.items:
+            _collect_called_names_in_expression(item, called)
+        return
+    if isinstance(expression, nodes.MapLiteral):
+        for _, item in expression.entries:
+            _collect_called_names_in_expression(item, called)
+        return
+    if isinstance(
+        expression,
+        (
+            nodes.StringLiteral,
+            nodes.IntegerLiteral,
+            nodes.FloatLiteral,
+            nodes.BooleanLiteral,
+            nodes.Identifier,
+        ),
+    ):
+        return
+    raise AssertionError(f"Unhandled AST expression for module resolution: {expression!r}")
 
 
 class PythonBackend:

@@ -1,0 +1,7 @@
+using core.
+
+To increment:
+  expect value as number.
+  return value plus 1.
+
+Export increment.
