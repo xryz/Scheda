@@ -1384,6 +1384,121 @@ def test_cli_libraries_json_output(capsys) -> None:
     assert payload["schema_load_errors"] == []
 
 
+def test_cli_resolve_word_json_resolves_core_stdlib_without_manifest(capsys) -> None:
+    exit_code = main(["resolve-word", "range numbers", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["schema_version"] == "1"
+    assert payload["command"] == "resolve-word"
+    assert payload["compat"] == "resolve_word_json_v1"
+    assert payload["ok"] is True
+    assert payload["resolution"]["step"] == "core_stdlib"
+    assert payload["resolution"]["source_kind"] == "library"
+    assert payload["resolution"]["target_name"] == "range numbers"
+    assert payload["resolution"]["library_id"] == "cleartext.core@1.0.0"
+
+
+def test_cli_resolve_word_json_resolves_dictionary_precedence(tmp_path: Path, capsys) -> None:
+    (tmp_path / "cleartext.packages.toml").write_text(
+        'schema_version = "1"\n'
+        "\n"
+        "[resolver]\n"
+        'precedence = ["local", "explicit_namespace", "project_dictionary", "third_party", "first_party", "core_stdlib"]\n'
+        'ambiguity_policy = "error"\n'
+        'undefined_policy = "error"\n'
+        "\n"
+        "[[dictionary]]\n"
+        'name = "vendor_terms"\n'
+        'namespace = "vendor.quality"\n'
+        'kind = "third_party"\n'
+        'path = "dictionaries/vendor_terms.toml"\n',
+        encoding="utf-8",
+    )
+    dictionary_dir = tmp_path / "dictionaries"
+    dictionary_dir.mkdir(parents=True, exist_ok=True)
+    (dictionary_dir / "vendor_terms.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "gaussian score"\n'
+        'target_name = "normal distribution cdf"\n'
+        'namespace = "vendor.quality"\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "resolve-word",
+            "gaussian score",
+            "--json",
+            "--path",
+            str(tmp_path / "cleartext.packages.toml"),
+        ]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["resolution"]["step"] == "third_party"
+    assert payload["resolution"]["source_kind"] == "dictionary"
+    assert payload["resolution"]["target_name"] == "normal distribution cdf"
+    assert payload["resolution"]["target_namespace"] == "vendor.quality"
+
+
+def test_cli_resolve_word_json_errors_on_ambiguous_dictionary_entry(
+    tmp_path: Path, capsys
+) -> None:
+    (tmp_path / "cleartext.packages.toml").write_text(
+        'schema_version = "1"\n'
+        "\n"
+        "[resolver]\n"
+        'precedence = ["local", "explicit_namespace", "project_dictionary", "third_party", "first_party", "core_stdlib"]\n'
+        'ambiguity_policy = "error"\n'
+        'undefined_policy = "error"\n'
+        "\n"
+        "[project_dictionary]\n"
+        'path = "dictionaries/project.toml"\n',
+        encoding="utf-8",
+    )
+    dictionary_dir = tmp_path / "dictionaries"
+    dictionary_dir.mkdir(parents=True, exist_ok=True)
+    (dictionary_dir / "project.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "quality score"\n'
+        'target_name = "normal distribution cdf"\n'
+        'namespace = "vendor.a"\n'
+        "\n"
+        "[[entry]]\n"
+        'source_name = "quality score"\n'
+        'target_name = "mean of csv column"\n'
+        'namespace = "vendor.b"\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "resolve-word",
+            "quality score",
+            "--json",
+            "--path",
+            str(tmp_path / "cleartext.packages.toml"),
+        ]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "CTP1102"
+
+
+def test_cli_resolve_word_json_errors_on_undefined_word(capsys) -> None:
+    exit_code = main(["resolve-word", "definitely missing phrase", "--json"])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "CTP1103"
+
+
 def test_cli_readability_plain_output(capsys) -> None:
     exit_code = main(["readability", "examples/foundations/hello.ct"])
 

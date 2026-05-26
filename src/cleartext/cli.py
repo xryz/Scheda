@@ -20,7 +20,12 @@ from cleartext.libraries import (
     list_libraries,
     list_library_load_errors,
 )
-from cleartext.packages import load_packages_config, serialize_packages_config
+from cleartext.packages import (
+    DictionaryAlias,
+    load_packages_aliases,
+    load_packages_config,
+    serialize_packages_config,
+)
 from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub_toml
 from cleartext.transpile_python import transpile_python_source
 
@@ -29,11 +34,20 @@ COMPAT_COMPILE = "compile_json_v1"
 COMPAT_VALIDATE = "validate_json_v1"
 COMPAT_LIBRARIES = "libraries_json_v1"
 COMPAT_PACKAGES = "packages_json_v1"
+COMPAT_RESOLVE_WORD = "resolve_word_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
 COMPAT_VOCABULARY = "vocabulary_json_v1"
 COMPAT_RUN_EXAMPLES = "run_examples_json_v1"
 COMPAT_READABILITY = "readability_json_v1"
 COMPAT_TRANSPILE_PYTHON = "transpile_python_json_v1"
+DEFAULT_RESOLVER_PRECEDENCE = (
+    "local",
+    "explicit_namespace",
+    "project_dictionary",
+    "third_party",
+    "first_party",
+    "core_stdlib",
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -126,6 +140,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output package manifest status as JSON.",
     )
     packages_parser.add_argument(
+        "--path",
+        type=Path,
+        help="Optional explicit path to a packages manifest file.",
+    )
+
+    resolve_word_parser = subcommands.add_parser(
+        "resolve-word",
+        help="Resolve a vocabulary word using dictionary/library precedence rules.",
+    )
+    resolve_word_parser.add_argument("word", help="Word or phrase to resolve.")
+    resolve_word_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output word resolution status as JSON.",
+    )
+    resolve_word_parser.add_argument(
         "--path",
         type=Path,
         help="Optional explicit path to a packages manifest file.",
@@ -343,6 +373,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "packages":
         return _packages_command(path=args.path, as_json=args.json)
+    if args.command == "resolve-word":
+        return _resolve_word_command(word=args.word, path=args.path, as_json=args.json)
     if args.command == "search-functions":
         return _search_functions_command(
             query=args.query,
@@ -622,6 +654,290 @@ def _packages_command(path: Path | None, as_json: bool) -> int:
     else:
         print("- dictionaries: none")
     return 0
+
+
+def _resolve_word_command(word: str, path: Path | None, as_json: bool) -> int:
+    query = word.strip()
+    if not query:
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "resolve-word",
+                "compat": COMPAT_RESOLVE_WORD,
+                "ok": False,
+                "word": word,
+                "warnings": [],
+                "error": {
+                    "code": "CTP1103",
+                    "title": "Undefined word",
+                    "message": "Word must be a non-empty string.",
+                },
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
+        print("Word must be a non-empty string.", file=sys.stderr)
+        return 1
+
+    config = None
+    resolved_manifest_path = str(path.resolve(strict=False)) if path is not None else None
+    aliases_by_step: dict[str, tuple[DictionaryAlias, ...]] = {
+        "project_dictionary": (),
+        "third_party": (),
+        "first_party": (),
+    }
+    precedence = DEFAULT_RESOLVER_PRECEDENCE
+    try:
+        config = load_packages_config(path=path)
+        if config is not None:
+            resolved_manifest_path = str(config.source_path)
+            precedence = config.resolver.precedence
+            aliases_by_step = load_packages_aliases(config)
+    except (OSError, ValueError) as error:
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "resolve-word",
+                "compat": COMPAT_RESOLVE_WORD,
+                "ok": False,
+                "word": query,
+                "path": resolved_manifest_path,
+                "warnings": [],
+                "error": {
+                    "code": "CTP1101",
+                    "title": "Invalid packages manifest",
+                    "message": str(error),
+                },
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
+        location = resolved_manifest_path or "cleartext.packages.toml"
+        print(f"Invalid packages manifest at {location}: {error}", file=sys.stderr)
+        return 1
+
+    namespace, base_name = _split_namespace_qualified_word(query)
+    resolution, error_payload = _resolve_word_from_precedence(
+        query=query,
+        base_name=base_name,
+        namespace=namespace,
+        precedence=precedence,
+        aliases_by_step=aliases_by_step,
+    )
+    if error_payload is not None:
+        if as_json:
+            payload = {
+                "schema_version": JSON_SCHEMA_VERSION,
+                "command": "resolve-word",
+                "compat": COMPAT_RESOLVE_WORD,
+                "ok": False,
+                "word": query,
+                "path": resolved_manifest_path,
+                "warnings": [],
+                "error": error_payload,
+            }
+            print(json.dumps(payload, indent=2, sort_keys=True))
+            return 1
+        print(error_payload["message"], file=sys.stderr)
+        return 1
+
+    assert resolution is not None
+    if as_json:
+        payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "resolve-word",
+            "compat": COMPAT_RESOLVE_WORD,
+            "ok": True,
+            "word": query,
+            "path": resolved_manifest_path,
+            "warnings": [],
+            "summary": {
+                "resolved": True,
+                "step": resolution["step"],
+            },
+            "resolution": resolution,
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+
+    print(f"Resolved word: {query}")
+    print(f"- step: {resolution['step']}")
+    print(f"- target: {resolution['target_name']}")
+    if resolution["target_namespace"]:
+        print(f"- namespace: {resolution['target_namespace']}")
+    if resolution["source_kind"] == "dictionary":
+        print(f"- source: dictionary `{resolution['dictionary_name']}`")
+    else:
+        print(f"- source: library `{resolution['library_id']}`")
+        print(f"- symbol: {resolution['symbol_name']}")
+    return 0
+
+
+def _resolve_word_from_precedence(
+    *,
+    query: str,
+    base_name: str,
+    namespace: str | None,
+    precedence: tuple[str, ...],
+    aliases_by_step: dict[str, tuple[DictionaryAlias, ...]],
+) -> tuple[dict[str, str] | None, dict[str, object] | None]:
+    for step in precedence:
+        if step == "local":
+            continue
+        if step == "explicit_namespace":
+            continue
+        if step in {"project_dictionary", "third_party", "first_party"}:
+            dictionary_resolution, dictionary_error = _resolve_word_from_dictionary_step(
+                query=query,
+                base_name=base_name,
+                namespace=namespace,
+                step=step,
+                aliases=aliases_by_step.get(step, ()),
+            )
+            if dictionary_error is not None:
+                return None, dictionary_error
+            if dictionary_resolution is not None:
+                return dictionary_resolution, None
+            continue
+        if step == "core_stdlib":
+            library_resolution, library_error = _resolve_word_from_library_step(
+                query=query,
+                base_name=base_name,
+                namespace=namespace,
+            )
+            if library_error is not None:
+                return None, library_error
+            if library_resolution is not None:
+                return library_resolution, None
+            continue
+
+    if namespace is not None:
+        return None, {
+            "code": "CTP1104",
+            "title": "Unknown namespace-qualified word",
+            "message": (
+                f"Unknown namespace-qualified word `{query}`. "
+                "Define it in a dictionary or loaded library."
+            ),
+        }
+    return None, {
+        "code": "CTP1103",
+        "title": "Undefined word",
+        "message": (
+            f"Undefined word `{query}`. "
+            "Define it in local scope, libraries, or declared dictionaries."
+        ),
+    }
+
+
+def _resolve_word_from_dictionary_step(
+    *,
+    query: str,
+    base_name: str,
+    namespace: str | None,
+    step: str,
+    aliases: tuple[DictionaryAlias, ...],
+) -> tuple[dict[str, str] | None, dict[str, object] | None]:
+    matches = [
+        entry
+        for entry in aliases
+        if entry.source_name == base_name and (namespace is None or entry.namespace == namespace)
+    ]
+    if not matches:
+        return None, None
+
+    unique_targets = {(entry.target_name, entry.namespace or "") for entry in matches}
+    if len(unique_targets) > 1:
+        choices = ", ".join(
+            sorted(
+                {
+                    f"{name} ({target_namespace or 'no-namespace'})"
+                    for name, target_namespace in unique_targets
+                }
+            )
+        )
+        return None, {
+            "code": "CTP1102",
+            "title": "Ambiguous word",
+            "message": (
+                f"Dictionary word `{query}` is ambiguous in precedence step `{step}`: "
+                f"{choices}. Qualify the word with namespace."
+            ),
+        }
+
+    target_name, target_namespace = next(iter(unique_targets))
+    selected = matches[0]
+    return {
+        "step": step,
+        "source_kind": "dictionary",
+        "target_name": target_name,
+        "target_namespace": target_namespace,
+        "dictionary_name": selected.dictionary_name,
+        "dictionary_path": str(selected.source_path),
+    }, None
+
+
+def _resolve_word_from_library_step(
+    *,
+    query: str,
+    base_name: str,
+    namespace: str | None,
+) -> tuple[dict[str, str] | None, dict[str, object] | None]:
+    matches: list[dict[str, str]] = []
+    for library in list_libraries():
+        if namespace is not None and library.namespace != namespace:
+            continue
+        library_id = f"{library.namespace}@{library.version}"
+        for function in library.functions:
+            names = (function.source_name, *function.aliases)
+            if base_name not in names:
+                continue
+            matches.append(
+                {
+                    "step": "core_stdlib",
+                    "source_kind": "library",
+                    "target_name": function.source_name,
+                    "target_namespace": library.namespace,
+                    "library_name": library.name,
+                    "library_id": library_id,
+                    "symbol_name": function.symbol_name,
+                }
+            )
+
+    unique_matches = {
+        (
+            match["target_name"],
+            match["target_namespace"],
+            match["library_id"],
+            match["symbol_name"],
+        ): match
+        for match in matches
+    }
+    if not unique_matches:
+        return None, None
+    if len(unique_matches) > 1:
+        choices = ", ".join(
+            sorted(
+                {
+                    f"{item['target_name']} ({item['library_id']})"
+                    for item in unique_matches.values()
+                }
+            )
+        )
+        return None, {
+            "code": "CTP1102",
+            "title": "Ambiguous word",
+            "message": (
+                f"Word `{query}` is ambiguous across loaded libraries: "
+                f"{choices}. Qualify the word with namespace."
+            ),
+        }
+    return next(iter(unique_matches.values())), None
+
+
+def _split_namespace_qualified_word(word: str) -> tuple[str | None, str]:
+    if "::" not in word:
+        return None, word.strip()
+    namespace, base_name = word.split("::", 1)
+    return namespace.strip(), base_name.strip()
 
 
 def _transpile_python_command(
