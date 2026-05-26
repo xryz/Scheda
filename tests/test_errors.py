@@ -358,6 +358,32 @@ def test_packages_dictionary_ambiguity_in_same_step_is_compile_error(tmp_path) -
     assert "Dictionary word `gaussian score` is ambiguous" in error.value.message
 
 
+def test_unknown_namespace_qualified_word_is_compile_error(tmp_path) -> None:
+    (tmp_path / "cleartext.packages.toml").write_text(
+        'schema_version = "1"\n'
+        "\n"
+        "[resolver]\n"
+        'precedence = ["local", "explicit_namespace", "project_dictionary", "third_party", "first_party", "core_stdlib"]\n'
+        'ambiguity_policy = "error"\n'
+        'undefined_policy = "error"\n',
+        encoding="utf-8",
+    )
+    source_path = tmp_path / "main.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set value to vendor.missing::gaussian score using 0.\n"
+        "Show value.\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ClearTextError) as error:
+        compile_file(source_path)
+
+    assert error.value.code == "CT2002"
+    assert "Unknown namespace-qualified word `vendor.missing::gaussian score`." in error.value.message
+
+
 def test_composition_block_steps_require_terminal_period() -> None:
     with pytest.raises(ClearTextError) as error:
         compile_source(

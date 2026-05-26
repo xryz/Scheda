@@ -11,6 +11,10 @@ from cleartext.lexer import LexedLine, lex_lines
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _FUNCTION_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?: [A-Za-z_][A-Za-z0-9_]*)*\Z")
+_FUNCTION_REF_RE = re.compile(
+    r"(?:[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*::)?"
+    r"[A-Za-z_][A-Za-z0-9_]*(?: [A-Za-z_][A-Za-z0-9_]*)*\Z"
+)
 
 
 @dataclass
@@ -382,7 +386,7 @@ class Parser:
         call = _split_last_outside_string(text, " using ")
         if call:
             name, argument_text = call
-            if not _FUNCTION_NAME_RE.fullmatch(name):
+            if not _FUNCTION_REF_RE.fullmatch(name):
                 raise syntax_error("Function call names must contain only words.", span)
             arguments: list[nodes.Expression] = []
             argument_names: list[str | None] = []
@@ -823,6 +827,11 @@ def _split_colon_composition_chain(text: str) -> list[str]:
             index += 1
             continue
         if depth == 0 and char == ":":
+            if (index > 0 and text[index - 1] == ":") or (
+                index + 1 < len(text) and text[index + 1] == ":"
+            ):
+                index += 1
+                continue
             head = text[:index].strip()
             tail = text[index + 1 :].strip()
             return [head, *_split_composition_chain_without_then(tail)]

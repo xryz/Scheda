@@ -80,6 +80,19 @@ def test_parses_comma_separated_function_arguments() -> None:
     assert len(set_statement.expression.arguments) == 2
 
 
+def test_parses_namespace_qualified_function_call() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set score to vendor.quality::gaussian score using 0.\n"
+    )
+
+    set_statement = program.statements[0]
+    assert isinstance(set_statement, nodes.SetStatement)
+    assert isinstance(set_statement.expression, nodes.FunctionCall)
+    assert set_statement.expression.name == "vendor.quality::gaussian score"
+
+
 def test_parses_comma_function_arguments_with_word_identifier() -> None:
     program = parse_source(
         "using core.\n"

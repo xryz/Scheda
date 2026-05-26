@@ -10,7 +10,7 @@ from cleartext import ir
 from cleartext.errors import SourceSpan, type_error
 from cleartext.ir import IRExpression, IRProgram, IRStatement
 from cleartext.libraries import get_library, list_libraries, resolve_library
-from cleartext.packages import load_packages_aliases, load_packages_config
+from cleartext.packages import DictionaryAlias, load_packages_aliases, load_packages_config
 from cleartext.parser import parse_source
 from cleartext.typesys import TypeCheckResult, check_program
 
@@ -519,46 +519,52 @@ def _resolve_program_dictionary_aliases(
             f"Invalid dictionary/packages configuration: {error}",
             program.span,
         ) from error
-    if not any(aliases_by_step.values()):
-        return program
 
     local_function_names = {
         statement.name for statement in program.statements if isinstance(statement, nodes.FunctionDef)
     }
     library_name_index = _build_library_function_index()
-
-    direct_library_names: set[str] = set()
-    for using in program.usings:
-        library = resolve_library(using.name, using.version)
-        if library is None:
-            continue
-        for function in library.functions:
-            direct_library_names.add(function.source_name)
-            direct_library_names.update(function.aliases)
+    library_namespace_index = _build_library_namespace_function_index()
+    direct_library_names = _collect_direct_library_function_names(program.usings)
+    direct_library_name_set = {name for name in direct_library_names}
 
     unresolved_calls = _collect_program_call_names(program.statements) - local_function_names
-    unresolved_calls -= direct_library_names
+    unresolved_calls -= direct_library_name_set
     rewrite_map: dict[str, str] = {}
-    rewritten_targets: set[str] = set()
+    call_library_hint: dict[str, str] = {}
     for call_name in sorted(unresolved_calls):
-        resolved = _resolve_alias_for_call(call_name, aliases_by_step, program.span)
+        namespace, base_name = _split_namespace_qualified_call_name(call_name)
+        resolved = _resolve_alias_for_call(
+            call_name=call_name,
+            base_name=base_name,
+            namespace=namespace,
+            aliases_by_step=aliases_by_step,
+            library_namespace_index=library_namespace_index,
+            span=program.span,
+        )
         if resolved is None:
             continue
         target_name, target_namespace = resolved
         rewrite_map[call_name] = target_name
-        rewritten_targets.add(target_name)
         if target_namespace:
-            rewritten_targets.add(f"{target_namespace}::{target_name}")
+            library_key = f"{target_namespace}::{target_name}"
+            call_library_hint[call_name] = library_key
 
     if not rewrite_map:
         return program
 
     needed_usings: list[nodes.Using] = []
     active_using_keys = {_using_key(using) for using in program.usings}
-    for call_name, target_name in rewrite_map.items():
+    for call_name, target_name in sorted(rewrite_map.items()):
         if target_name in local_function_names:
             continue
-        libraries = library_name_index.get(target_name, [])
+        hinted = call_library_hint.get(call_name)
+        libraries = _resolve_target_libraries(
+            target_name=target_name,
+            hinted=hinted,
+            library_name_index=library_name_index,
+            library_namespace_index=library_namespace_index,
+        )
         if not libraries:
             raise type_error(
                 (
@@ -568,7 +574,9 @@ def _resolve_program_dictionary_aliases(
                 program.span,
             )
         if len(libraries) > 1:
-            library_list = ", ".join(sorted(set(libraries)))
+            library_list = ", ".join(
+                sorted({f"{name} ({namespace})" for name, namespace, _ in libraries})
+            )
             raise type_error(
                 (
                     f"Dictionary alias `{call_name}` maps to `{target_name}`, which is "
@@ -576,7 +584,7 @@ def _resolve_program_dictionary_aliases(
                 ),
                 program.span,
             )
-        selector = libraries[0]
+        selector = libraries[0][0]
         using = nodes.Using(name=selector, version=None, span=program.span)
         key = _using_key(using)
         if key in active_using_keys:
@@ -597,14 +605,42 @@ def _resolve_program_dictionary_aliases(
     )
 
 
-def _build_library_function_index() -> dict[str, list[str]]:
-    index: dict[str, list[str]] = {}
+def _build_library_function_index() -> dict[str, list[tuple[str, str, str]]]:
+    index: dict[str, list[tuple[str, str, str]]] = {}
     for library in list_libraries():
         for function in library.functions:
-            index.setdefault(function.source_name, []).append(library.name)
+            index.setdefault(function.source_name, []).append(
+                (library.name, library.namespace, function.source_name)
+            )
             for alias in function.aliases:
-                index.setdefault(alias, []).append(library.name)
+                index.setdefault(alias, []).append(
+                    (library.name, library.namespace, function.source_name)
+                )
     return index
+
+
+def _build_library_namespace_function_index() -> dict[str, dict[str, tuple[str, str]]]:
+    index: dict[str, dict[str, tuple[str, str]]] = {}
+    for library in list_libraries():
+        by_name = index.setdefault(library.namespace, {})
+        for function in library.functions:
+            by_name[function.source_name] = (library.name, function.source_name)
+            for alias in function.aliases:
+                by_name[alias] = (library.name, function.source_name)
+    return index
+
+
+def _collect_direct_library_function_names(usings: list[nodes.Using]) -> dict[str, set[str]]:
+    names: dict[str, set[str]] = {}
+    for using in usings:
+        library = resolve_library(using.name, using.version)
+        if library is None:
+            continue
+        for function in library.functions:
+            names.setdefault(function.source_name, set()).add(library.namespace)
+            for alias in function.aliases:
+                names.setdefault(alias, set()).add(library.namespace)
+    return names
 
 
 def _collect_program_call_names(statements: list[nodes.Statement]) -> set[str]:
@@ -676,12 +712,61 @@ def _collect_call_names_in_expression(expression: nodes.Expression, names: set[s
 
 
 def _resolve_alias_for_call(
+    *,
     call_name: str,
-    aliases_by_step: dict[str, tuple],
+    base_name: str,
+    namespace: str | None,
+    aliases_by_step: dict[str, tuple[DictionaryAlias, ...]],
+    library_namespace_index: dict[str, dict[str, tuple[str, str]]],
     span: SourceSpan,
 ) -> tuple[str, str] | None:
+    if namespace is not None:
+        resolved = _resolve_alias_by_precedence(
+            base_name=base_name,
+            namespace=namespace,
+            aliases_by_step=aliases_by_step,
+            span=span,
+            call_name=call_name,
+        )
+        if resolved is not None:
+            return resolved
+        library_matches = library_namespace_index.get(namespace, {})
+        direct = library_matches.get(base_name)
+        if direct is not None:
+            _library_name, canonical_source_name = direct
+            return canonical_source_name, namespace
+        raise type_error(
+            (
+                f"Unknown namespace-qualified word `{call_name}`. "
+                "Define it in a dictionary or loaded library."
+            ),
+            span,
+        )
+
+    return _resolve_alias_by_precedence(
+        base_name=base_name,
+        namespace=None,
+        aliases_by_step=aliases_by_step,
+        span=span,
+        call_name=call_name,
+    )
+
+
+def _resolve_alias_by_precedence(
+    *,
+    base_name: str,
+    namespace: str | None,
+    aliases_by_step: dict[str, tuple[DictionaryAlias, ...]],
+    span: SourceSpan,
+    call_name: str,
+) -> tuple[str, str] | None:
     for step in ("project_dictionary", "third_party", "first_party"):
-        candidates = [item for item in aliases_by_step.get(step, ()) if item.source_name == call_name]
+        candidates = [
+            item
+            for item in aliases_by_step.get(step, ())
+            if item.source_name == base_name
+            and (namespace is None or item.namespace == namespace)
+        ]
         if not candidates:
             continue
         unique_targets = {(item.target_name, item.namespace) for item in candidates}
@@ -697,8 +782,33 @@ def _resolve_alias_for_call(
                 span,
             )
         only = next(iter(unique_targets))
-        return only
+        return only[0], ""
     return None
+
+
+def _split_namespace_qualified_call_name(call_name: str) -> tuple[str | None, str]:
+    if "::" not in call_name:
+        return None, call_name
+    namespace, base_name = call_name.split("::", 1)
+    return namespace.strip(), base_name.strip()
+
+
+def _resolve_target_libraries(
+    *,
+    target_name: str,
+    hinted: str | None,
+    library_name_index: dict[str, list[tuple[str, str, str]]],
+    library_namespace_index: dict[str, dict[str, tuple[str, str]]],
+) -> list[tuple[str, str, str]]:
+    if hinted:
+        namespace, name = hinted.split("::", 1)
+        by_namespace = library_namespace_index.get(namespace, {})
+        match = by_namespace.get(name)
+        if match is None:
+            return []
+        library_name, canonical_source_name = match
+        return [(library_name, namespace, canonical_source_name)]
+    return library_name_index.get(target_name, [])
 
 
 def _rewrite_statement_call_names(
