@@ -149,9 +149,29 @@ def test_transpile_python_source_supports_augmented_assignment() -> None:
     assert "Set count to count times 2." in result.cleartext
 
 
+def test_transpile_python_source_supports_unary_plus_and_minus_when_safe() -> None:
+    result = transpile_python_source(
+        "value = -count\n"
+        "same = +count\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set value to 0 minus count." in result.cleartext
+    assert "Set same to count." in result.cleartext
+
+
 def test_transpile_python_source_rejects_non_string_dict_keys() -> None:
     result = transpile_python_source(
         "record = {1: 'value'}\n"
+    )
+
+    assert result.unsupported
+    assert result.unsupported[0].line == 1
+
+
+def test_transpile_python_source_rejects_ambiguous_unary_minus_operand() -> None:
+    result = transpile_python_source(
+        "value = -(a + b)\n"
     )
 
     assert result.unsupported

@@ -390,6 +390,18 @@ def _render_expression(expression: ast.expr | None) -> str | None:
             return None
         return f"{left} {operator} {right}"
 
+    if isinstance(expression, ast.UnaryOp):
+        rendered_operand = _render_expression(expression.operand)
+        if rendered_operand is None:
+            return None
+        if isinstance(expression.op, ast.UAdd):
+            return rendered_operand
+        if isinstance(expression.op, ast.USub):
+            if _has_binary_word_operator(rendered_operand):
+                return None
+            return f"0 minus {rendered_operand}"
+        return None
+
     if isinstance(expression, ast.Call):
         composition = _render_call_composition(expression)
         if composition is not None:
@@ -565,6 +577,19 @@ def _join_call_arguments(arguments: list[str]) -> str:
     if len(arguments) == 2:
         return f"{arguments[0]}, {arguments[1]}"
     return ", ".join(arguments[:-1]) + f", and {arguments[-1]}"
+
+
+def _has_binary_word_operator(rendered_expression: str) -> bool:
+    phrases = (
+        " plus ",
+        " minus ",
+        " times ",
+        " divided by ",
+        " is equal to ",
+        " is greater than ",
+        " is less than ",
+    )
+    return any(phrase in rendered_expression for phrase in phrases)
 
 
 def _statement_contains_return(statement: ast.stmt) -> bool:
