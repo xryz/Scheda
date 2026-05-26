@@ -80,6 +80,15 @@ def test_transpile_python_source_uses_comma_call_arguments() -> None:
     assert "Set total to add numbers using 1, 2, and right as 3." in result.cleartext
 
 
+def test_transpile_python_source_renders_nested_unary_calls_as_composition() -> None:
+    result = transpile_python_source(
+        "value = square(increment(3))\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set value to 3, increment, square." in result.cleartext
+
+
 def test_cli_transpile_python_writes_output_with_allow_partial(tmp_path: Path) -> None:
     source_path = tmp_path / "input.py"
     source_path.write_text(

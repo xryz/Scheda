@@ -320,6 +320,9 @@ def _render_expression(expression: ast.expr | None) -> str | None:
         return f"{left} {operator} {right}"
 
     if isinstance(expression, ast.Call):
+        composition = _render_call_composition(expression)
+        if composition is not None:
+            return composition
         if isinstance(expression.func, ast.Name):
             function_name = expression.func.id.replace("_", " ")
             rendered_args: list[str] = []
@@ -383,6 +386,37 @@ def _render_condition(expression: ast.expr) -> str | None:
 
 def _is_print_call(call: ast.Call) -> bool:
     return isinstance(call.func, ast.Name) and call.func.id == "print"
+
+
+def _render_call_composition(call: ast.Call) -> str | None:
+    chain = _flatten_call_chain(call)
+    if chain is None:
+        return None
+    seed_expression, step_names = chain
+    if len(step_names) < 2:
+        return None
+    rendered_seed = _render_expression(seed_expression)
+    if rendered_seed is None:
+        return None
+    return rendered_seed + ", " + ", ".join(step_names)
+
+
+def _flatten_call_chain(call: ast.Call) -> tuple[ast.expr, list[str]] | None:
+    if not isinstance(call.func, ast.Name):
+        return None
+    if call.keywords or len(call.args) != 1:
+        return None
+    current_seed = call.args[0]
+    step_names = [call.func.id.replace("_", " ")]
+    while isinstance(current_seed, ast.Call):
+        if not isinstance(current_seed.func, ast.Name):
+            return None
+        if current_seed.keywords or len(current_seed.args) != 1:
+            return None
+        step_names.append(current_seed.func.id.replace("_", " "))
+        current_seed = current_seed.args[0]
+    step_names.reverse()
+    return current_seed, step_names
 
 
 def _join_call_arguments(arguments: list[str]) -> str:
