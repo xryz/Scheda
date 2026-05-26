@@ -136,6 +136,19 @@ def test_transpile_python_source_supports_tuple_and_dict_literals() -> None:
     assert 'Set record to {"name": "Kris", "count": 3, "items": items}.' in result.cleartext
 
 
+def test_transpile_python_source_supports_augmented_assignment() -> None:
+    result = transpile_python_source(
+        "count = 2\n"
+        "count += 3\n"
+        "count *= 2\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set count to 2." in result.cleartext
+    assert "Set count to count plus 3." in result.cleartext
+    assert "Set count to count times 2." in result.cleartext
+
+
 def test_transpile_python_source_rejects_non_string_dict_keys() -> None:
     result = transpile_python_source(
         "record = {1: 'value'}\n"
@@ -143,6 +156,16 @@ def test_transpile_python_source_rejects_non_string_dict_keys() -> None:
 
     assert result.unsupported
     assert result.unsupported[0].line == 1
+
+
+def test_transpile_python_source_rejects_augmented_assignment_non_name_target() -> None:
+    result = transpile_python_source(
+        "items = [1, 2]\n"
+        "items[0] += 1\n"
+    )
+
+    assert result.unsupported
+    assert result.unsupported[0].line == 2
 
 
 def test_cli_transpile_python_writes_output_with_allow_partial(tmp_path: Path) -> None:

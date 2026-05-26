@@ -85,6 +85,33 @@ def _render_statement(
             return None
         return [f"{prefix}Set {name} to {expression}."]
 
+    if isinstance(statement, ast.AugAssign):
+        if not isinstance(statement.target, ast.Name):
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Augmented assignment target must be a simple name.",
+            )
+            return None
+        right = _render_expression(statement.value)
+        if right is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Augmented assignment value is not in the supported Python subset.",
+            )
+            return None
+        operator = _binop_word(statement.op)
+        if operator is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Unsupported augmented assignment operator.",
+            )
+            return None
+        target_name = statement.target.id
+        return [f"{prefix}Set {target_name} to {target_name} {operator} {right}."]
+
     if isinstance(statement, ast.Expr):
         if isinstance(statement.value, ast.Call) and _is_print_call(statement.value):
             args = statement.value.args
