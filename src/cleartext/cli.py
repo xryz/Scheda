@@ -1022,6 +1022,48 @@ def _format_command(
     if stdout and check_only:
         print("`--stdout` cannot be combined with `--check`.", file=sys.stderr)
         return 1
+    if path.is_dir():
+        if stdout:
+            print("`--stdout` supports files only, not directories.", file=sys.stderr)
+            return 1
+        candidates = sorted(
+            (entry for entry in path.rglob("*.ct") if entry.is_file()),
+            key=lambda item: str(item).lower(),
+        )
+        changed_paths: list[Path] = []
+        for candidate in candidates:
+            try:
+                source = candidate.read_text(encoding="utf-8")
+            except OSError as error:
+                print(str(error), file=sys.stderr)
+                return 1
+            formatted = format_source(source, chain_delimiter=chain_delimiter)
+            if formatted == source:
+                continue
+            changed_paths.append(candidate)
+            if not check_only:
+                candidate.write_text(formatted, encoding="utf-8")
+
+        if check_only:
+            if not changed_paths:
+                print(f"Formatting is clean for {path} (0 files need changes)")
+                return 0
+            print(
+                f"Formatting changes required for {path} "
+                f"({len(changed_paths)} files need changes)"
+            )
+            for changed in changed_paths:
+                print(f"  - {changed}")
+            return 2
+
+        if not changed_paths:
+            print(f"No formatting changes for {path} (0 files changed)")
+            return 0
+        print(f"Formatted {len(changed_paths)} files under {path}")
+        for changed in changed_paths:
+            print(f"  - {changed}")
+        return 0
+
     try:
         source = path.read_text(encoding="utf-8")
     except OSError as error:

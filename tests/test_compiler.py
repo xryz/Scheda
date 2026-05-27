@@ -1462,6 +1462,85 @@ def test_cli_format_rejects_stdout_check_combo(tmp_path: Path, capsys) -> None:
     assert "--check" in captured.err
 
 
+def test_cli_format_check_directory_reports_required_changes(
+    tmp_path: Path, capsys
+) -> None:
+    nested = tmp_path / "examples"
+    nested.mkdir(parents=True, exist_ok=True)
+    changed_path = nested / "needs_changes.ct"
+    clean_path = nested / "clean.ct"
+    changed_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  - increment.\n"
+        "  * square.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+    clean_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  -> increment.\n"
+        "  -> square.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["format", str(nested), "--check"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "files need changes" in captured.out
+    assert str(changed_path) in captured.out
+    assert "  - increment.\n" in changed_path.read_text(encoding="utf-8")
+
+
+def test_cli_format_directory_writes_all_changed_files(tmp_path: Path, capsys) -> None:
+    nested = tmp_path / "examples"
+    nested.mkdir(parents=True, exist_ok=True)
+    changed_path = nested / "needs_changes.ct"
+    changed_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  |> increment.\n"
+        "  - square.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["format", str(nested)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "Formatted 1 files under" in captured.out
+    formatted_text = changed_path.read_text(encoding="utf-8")
+    assert "  -> increment.\n" in formatted_text
+    assert "  -> square.\n" in formatted_text
+
+
+def test_cli_format_rejects_stdout_for_directory(tmp_path: Path, capsys) -> None:
+    nested = tmp_path / "examples"
+    nested.mkdir(parents=True, exist_ok=True)
+    (nested / "clean.ct").write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  -> increment.\n"
+        "  -> square.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["format", str(nested), "--stdout"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "files only" in captured.err
+
+
 def test_cli_libraries_lists_loaded_contracts(capsys) -> None:
     exit_code = main(["libraries"])
 
