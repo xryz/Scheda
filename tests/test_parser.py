@@ -536,3 +536,179 @@ def test_parses_composition_with_final_and_joiner() -> None:
     assert isinstance(statement, nodes.SetStatement)
     assert isinstance(statement.expression, nodes.FunctionCall)
     assert statement.expression.name == "square"
+
+
+def test_parses_map_field_access_expression() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set payload to {\"name\": \"ClearText\"}.\n"
+        "Set name to payload[\"name\"].\n"
+    )
+
+    statement = program.statements[1]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.MapAccess)
+    assert statement.expression.key == "name"
+    assert isinstance(statement.expression.collection, nodes.Identifier)
+    assert statement.expression.collection.name == "payload"
+
+
+def test_rejects_non_string_map_access_key() -> None:
+    with pytest.raises(ClearTextError) as error:
+        parse_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set payload to {\"name\": \"ClearText\"}.\n"
+            "Set name to payload[0].\n"
+        )
+
+    assert error.value.code == "CT1001"
+    assert "Map field access keys must be string literals." in error.value.message
+
+
+def test_parses_record_literal_with_identifier_keys() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set payload to {line: \"A1\", status: {ok: true}}.\n"
+    )
+
+    statement = program.statements[0]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.MapLiteral)
+    assert statement.expression.entries[0][0] == "line"
+    assert statement.expression.entries[1][0] == "status"
+    nested = statement.expression.entries[1][1]
+    assert isinstance(nested, nodes.MapLiteral)
+    assert nested.entries[0][0] == "ok"
+
+
+def test_parses_record_literals_inside_list_literal() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set rows to [{line: \"A1\", status: \"stable\"}, {line: \"B1\", status: \"watch\"}].\n"
+    )
+
+    statement = program.statements[0]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.ListLiteral)
+    assert len(statement.expression.items) == 2
+    first = statement.expression.items[0]
+    assert isinstance(first, nodes.MapLiteral)
+    assert first.entries[0][0] == "line"
+    assert first.entries[1][0] == "status"
+
+
+def test_parses_try_otherwise_statement() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Try:\n"
+        "  Show \"attempt\".\n"
+        "Otherwise:\n"
+        "  Show \"fallback\".\n"
+    )
+
+    statement = program.statements[0]
+    assert isinstance(statement, nodes.TryStatement)
+    assert len(statement.try_body) == 1
+    assert len(statement.otherwise_body) == 1
+
+
+def test_rejects_try_without_otherwise_block() -> None:
+    with pytest.raises(ClearTextError) as error:
+        parse_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Try:\n"
+            "  Show \"attempt\".\n"
+        )
+
+    assert error.value.code == "CT1001"
+    assert "`Try` requires an `Otherwise:` block." in error.value.message
+
+
+def test_parses_with_statement() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set payload to {line: \"A1\"}.\n"
+        "With payload as active_payload:\n"
+        "  Set line to method get on active_payload with \"line\".\n"
+        "  Show line.\n"
+    )
+
+    statement = program.statements[1]
+    assert isinstance(statement, nodes.WithStatement)
+    assert statement.binding_name == "active_payload"
+    assert isinstance(statement.manager, nodes.Identifier)
+    assert statement.manager.name == "payload"
+    assert len(statement.body) == 2
+
+
+def test_rejects_with_statement_without_binding_name() -> None:
+    with pytest.raises(ClearTextError) as error:
+        parse_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set payload to {line: \"A1\"}.\n"
+            "With payload:\n"
+            "  Show \"x\".\n"
+        )
+
+    assert error.value.code == "CT1001"
+    assert "Expected `With expression as name:`." in error.value.message
+
+
+def test_parses_callback_function_reference_expression() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n"
+        "using webapps.\n\n"
+        "To render status:\n"
+        "  return \"ok\".\n\n"
+        "Set app to make flask app using \"Demo\".\n"
+        "Set app to add flask callback page using app, \"/status\", callback render status.\n"
+    )
+
+    statement = program.statements[2]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.FunctionCall)
+    callback_arg = statement.expression.arguments[2]
+    assert isinstance(callback_arg, nodes.FunctionReference)
+    assert callback_arg.source_name == "render status"
+    assert callback_arg.python_name == "render_status"
+
+
+def test_parses_property_access_expression() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set payload to {line: \"A1\"}.\n"
+        "Set line to property keys on payload.\n"
+    )
+
+    statement = program.statements[1]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.PropertyAccess)
+    assert statement.expression.property_name == "keys"
+    assert isinstance(statement.expression.collection, nodes.Identifier)
+    assert statement.expression.collection.name == "payload"
+
+
+def test_parses_method_call_expression_with_arguments() -> None:
+    program = parse_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set payload to {line: \"A1\"}.\n"
+        "Set line to method get on payload with \"line\".\n"
+    )
+
+    statement = program.statements[1]
+    assert isinstance(statement, nodes.SetStatement)
+    assert isinstance(statement.expression, nodes.MethodCall)
+    assert statement.expression.method_name == "get"
+    assert len(statement.expression.arguments) == 1
+    assert isinstance(statement.expression.arguments[0], nodes.StringLiteral)

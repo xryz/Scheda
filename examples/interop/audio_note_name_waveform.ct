@@ -1,0 +1,8 @@
+using io.
+using media.
+
+Set frequencies to convert midi notes to frequency samples using [60, 64, 67].
+Show frequencies.
+Set melody to generate waveform from note names using ["C4", "E4", "G4"] and 0.15.
+Set wave_path to save wave file using melody, "artifacts/audio_note_name_waveform.wav", 44100.
+Show wave_path.

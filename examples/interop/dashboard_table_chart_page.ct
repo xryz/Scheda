@@ -1,0 +1,10 @@
+using io.
+using data_apps.
+
+Set stations to ["line-a", "line-b", "line-c"].
+Set throughput to [91.5, 87.3, 94.8].
+Set chart to create bar chart using stations, throughput, "Throughput by production line".
+Set rows to [{"line": "line-a", "throughput": 91.5, "status": "stable"}, {"line": "line-b", "throughput": 87.3, "status": "watch"}, {"line": "line-c", "throughput": 94.8, "status": "stable"}].
+Set dashboard to make dashboard page from table and chart using rows, chart, "Factory quality dashboard".
+Set output_file to save dashboard page as html using dashboard, "examples/output/factory_dashboard.html".
+Show output_file.

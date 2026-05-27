@@ -1,0 +1,8 @@
+using io.
+using hardware.
+
+With open serial device using "loop://", 115200, 0.1 as device:
+  Set response to send command and expect response using device, "PING\n".
+  Show response.
+  Set line to read serial line from device using device.
+  Show line.

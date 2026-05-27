@@ -1,0 +1,7 @@
+using core.
+using webapps.
+
+Set app to make flask app using "Serve Modes".
+Set app to add flask text page using app, "/", "Mode demo", "Flask mode controls".
+Call serve flask app in development on port using app, 5000.
+Call serve flask app in production on port using app, 5000.

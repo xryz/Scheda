@@ -1,0 +1,7 @@
+using io.
+using hardware.
+
+Set selected_port to select serial port matching text using "usb".
+Set diagnostics to diagnose serial port permissions using selected_port.
+Show selected_port.
+Show diagnostics.

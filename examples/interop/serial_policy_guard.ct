@@ -1,0 +1,7 @@
+using io.
+using hardware.
+
+Set command to make serial command using "loop://", 115200, "PING\n".
+Set policy to declare serial command policy using true, true, ["PING"], 16.
+Set response to send serial command with policy using command, policy, 0.1.
+Show response.

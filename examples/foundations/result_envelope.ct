@@ -1,0 +1,13 @@
+using core.
+using io.
+using result.
+
+Set payload to ok result using "cached value".
+If result is ok using payload:
+  Show result value using payload.
+Otherwise:
+  Show result error using payload.
+
+Set failed_payload to error result using "request timed out".
+Show result is ok using failed_payload.
+Show result error using failed_payload.

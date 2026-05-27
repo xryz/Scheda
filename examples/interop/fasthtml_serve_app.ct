@@ -1,0 +1,6 @@
+using core.
+using webapps.
+
+Set app to make fasthtml app using "Quality Monitor".
+Set app to add fasthtml text page using app, "/", "Quality dashboard", "Status service online".
+Call serve fasthtml app on port using app, 5001.

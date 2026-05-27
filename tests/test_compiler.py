@@ -318,6 +318,607 @@ def test_compile_file_includes_export_function_dependencies(tmp_path: Path) -> N
     assert "return add_one(value)" in python
 
 
+def test_compile_file_appends_entrypoint_main_guard(tmp_path: Path) -> None:
+    source_path = tmp_path / "main.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "To run:\n"
+        "  Show \"hello\".\n"
+        "  return 0.\n\n"
+        "Show \"loaded\".\n",
+        encoding="utf-8",
+    )
+
+    python = compile_file(source_path, entrypoint="run")
+
+    assert "def run():" in python
+    assert 'if __name__ == "__main__":' in python
+    assert "    run()" in python
+
+
+def test_compile_file_entrypoint_export_uses_first_export(tmp_path: Path) -> None:
+    source_path = tmp_path / "main.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "To start app:\n"
+        "  Show \"hello\".\n"
+        "  return 0.\n\n"
+        "Export start app.\n",
+        encoding="utf-8",
+    )
+
+    python = compile_file(source_path, entrypoint_from_export=True)
+
+    assert "def start_app():" in python
+    assert 'if __name__ == "__main__":' in python
+    assert "    start_app()" in python
+
+
+def test_compile_file_entrypoint_export_requires_export(tmp_path: Path) -> None:
+    source_path = tmp_path / "main.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "To run:\n"
+        "  Show \"hello\".\n"
+        "  return 0.\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ClearTextError, match="no `Export ...` function is declared"):
+        compile_file(source_path, entrypoint_from_export=True)
+
+
+def test_compiles_flask_callback_route_with_explicit_callback_reference() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using webapps.\n\n"
+        "To render status:\n"
+        "  return \"ok\".\n\n"
+        "Set app to make flask app using \"Callback Demo\".\n"
+        "Set app to add flask callback page using app, \"/status\", callback render status.\n"
+        "Set routes to describe flask routes using app.\n"
+        "Show routes.\n"
+    )
+
+    assert "def render_status():" in python
+    assert "return 'ok'" in python
+    assert "add_url_rule" in python
+    assert "render_status" in python
+
+
+def test_rejects_unknown_callback_reference() -> None:
+    with pytest.raises(ClearTextError, match="Unknown function"):
+        compile_source(
+            "using core.\n"
+            "using io.\n"
+            "using webapps.\n\n"
+            "Set app to make flask app using \"Callback Demo\".\n"
+            "Set app to add flask callback page using app, \"/status\", callback missing callback.\n"
+        )
+
+
+def test_compiles_flask_serve_app_on_port_call() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using webapps.\n\n"
+        "Set app to make flask app using \"Serve Demo\".\n"
+        "Call serve flask app on port using app, 5000.\n"
+    )
+
+    assert ".run(host=\"127.0.0.1\", port=int(5000), debug=False)" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_fasthtml_serve_app_on_port_call() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using webapps.\n\n"
+        "Set app to make fasthtml app using \"Serve Demo\".\n"
+        "Call serve fasthtml app on port using app, 5001.\n"
+    )
+
+    assert ".serve(host=\"127.0.0.1\", port=int(5001))" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_flask_serve_modes_on_port_calls() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using webapps.\n\n"
+        "Set app to make flask app using \"Serve Demo\".\n"
+        "Call serve flask app in development on port using app, 5000.\n"
+        "Call serve flask app in production on port using app, 5000.\n"
+    )
+
+    assert ".run(host=\"127.0.0.1\", port=int(5000), debug=True, use_reloader=True)" in python
+    assert ".run(host=\"127.0.0.1\", port=int(5000), debug=False, use_reloader=False)" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_fasthtml_serve_modes_on_port_calls() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using webapps.\n\n"
+        "Set app to make fasthtml app using \"Serve Demo\".\n"
+        "Call serve fasthtml app in development on port using app, 5001.\n"
+        "Call serve fasthtml app in production on port using app, 5001.\n"
+    )
+
+    assert ".serve(host=\"127.0.0.1\", port=int(5001), reload=True)" in python
+    assert ".serve(host=\"127.0.0.1\", port=int(5001), reload=False)" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_serial_open_send_expect_response_flow() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "With open serial device using \"loop://\", 115200, 0.1 as device:\n"
+        "  Set response to send command and expect response using device, \"PING\\n\".\n"
+        "  Show response.\n"
+    )
+
+    assert "with _cleartext_interop_guard(" in python
+    assert "serial.serial_for_url(" in python
+    assert "loop://" in python
+    assert "baudrate=int(115200)" in python
+    assert "timeout=float(0.1)" in python
+    assert ".write(str('PING\\n').encode(" in python
+    assert "utf-8" in python
+    assert ".readline().decode(\"utf-8\", errors=\"replace\").strip()" in python
+
+
+def test_compiles_read_serial_line_from_device_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "With open serial device using \"loop://\", 115200, 0.1 as device:\n"
+        "  Set response to read serial line from device using device.\n"
+        "  Show response.\n"
+    )
+
+    assert "serial.serial_for_url(" in python
+    assert "loop://" in python
+    assert "baudrate=int(115200)" in python
+    assert "timeout=float(0.1)" in python
+    assert ".readline().decode(\"utf-8\", errors=\"replace\").strip()" in python
+
+
+def test_compiles_dry_run_serial_command_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set command to make serial command using \"COM3\", 115200, \"LED ON\\n\".\n"
+        "Set preview to dry run serial command using command.\n"
+        "Show preview.\n"
+    )
+
+    assert "dry-run serial command port=" in python
+    assert ".get(\"port\", \"\")" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_serial_capability_guarded_send_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set command to make serial command using \"loop://\", 115200, \"PING\\n\".\n"
+        "Set capabilities to declare serial command capabilities using true, true.\n"
+        "Set response to send serial command with capabilities using command, capabilities, 0.1.\n"
+        "Show response.\n"
+    )
+
+    assert "\"allow_write\"" in python
+    assert "\"allow_read_response\"" in python
+    assert "serial capability blocked: write disabled" in python
+    assert "serial capability blocked: read response disabled" in python
+    assert "serial.serial_for_url(" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_serial_policy_guarded_send_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set command to make serial command using \"loop://\", 115200, \"PING\\n\".\n"
+        "Set policy to declare serial command policy using true, true, [\"PING\"], 16.\n"
+        "Set response to send serial command with policy using command, policy, 0.1.\n"
+        "Show response.\n"
+    )
+
+    assert "\"allowed_commands\"" in python
+    assert "\"max_command_length\"" in python
+    assert "serial policy blocked: command not in allowlist" in python
+    assert "serial policy blocked: command too long" in python
+    assert "serial.serial_for_url(" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_serial_trust_profile_guarded_send_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set command to make serial command using \"loop://\", 115200, \"PING\\n\".\n"
+        "Set trust to declare serial trust profile using [\"loop://\"], true, true, [\"PING\"], 16.\n"
+        "Set response to send serial command with trust profile using command, trust, 0.1.\n"
+        "Show response.\n"
+    )
+
+    assert "\"allowed_ports\"" in python
+    assert "serial trust blocked: port not allowed" in python
+    assert "serial trust blocked: command not in allowlist" in python
+    assert "serial trust blocked: command too long" in python
+    assert "serial.serial_for_url(" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_serial_rate_limit_and_audit_flow() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set command to make serial command using \"loop://\", 115200, \"PING\\n\".\n"
+        "Set trust to declare serial trust profile using [\"loop://\"], true, true, [\"PING\"], 16, 0.5.\n"
+        "Set response to send serial command with trust profile and rate limit using command, trust, 0.75, 0.1.\n"
+        "Set audit_line to format serial audit record using \"loop://\", \"PING\", response, 0.75.\n"
+        "Set audit_path to append serial audit record to file using audit_line, \"examples/output/serial_audit.log\".\n"
+        "Show response.\n"
+        "Show audit_path.\n"
+    )
+
+    assert "\"min_interval_seconds\"" in python
+    assert "serial trust blocked: rate limit active" in python
+    assert "serial_audit port=" in python
+    assert "open(\"a\", encoding=\"utf-8\")" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_serial_policy_bundle_roundtrip_flow() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set command to make serial command using \"loop://\", 115200, \"PING\\n\".\n"
+        "Set trust to declare serial trust profile using [\"loop://\"], true, true, [\"PING\"], 16, 0.5.\n"
+        "Set bundle to declare serial policy bundle using \"loopback-default\", trust, \"baseline\".\n"
+        "Set bundle_path to save serial policy bundle to file using bundle, \"examples/output/serial_policy_bundle.json\".\n"
+        "Set loaded_bundle to load serial policy bundle from file using bundle_path.\n"
+        "Set selected_trust to select trust profile from serial policy bundle using loaded_bundle.\n"
+        "Set response to send serial command with policy bundle and rate limit using command, loaded_bundle, 0.75, 0.1.\n"
+        "Show selected_trust[\"max_command_length\"].\n"
+        "Show response.\n"
+        "Show bundle_path.\n"
+    )
+
+    assert "\"schema_version\": \"1\"" in python
+    assert "json.dumps(payload, ensure_ascii=False, sort_keys=True)" in python
+    assert "serial policy bundle blocked: file read failed" in python
+    assert "serial policy bundle blocked: invalid bundle format" in python
+    assert "serial policy bundle blocked: missing trust profile" in python
+    assert "serial policy bundle blocked: invalid trust profile" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_serial_attestation_policy_guarded_send_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set command to make serial command using \"loop://\", 115200, \"PING\\n\".\n"
+        "Set trust to declare serial trust profile using [\"loop://\"], true, true, [\"PING\"], 16.\n"
+        "Set attestation to {port: \"loop://\", vendor_id: \"ABCD\", product_id: \"0001\", serial_number: \"SAFE-001\", transport: \"serial\"}.\n"
+        "Set policy to declare serial attestation policy using [\"ABCD\"], [\"0001\"], [\"SAFE-\"].\n"
+        "Set allowed to serial attestation satisfies policy using attestation, policy.\n"
+        "Set response to send serial command with trust profile and attestation using command, trust, attestation, policy, 0.1.\n"
+        "Show allowed.\n"
+        "Show response.\n"
+    )
+
+    assert "\"allowed_vendor_ids\"" in python
+    assert "\"allowed_product_ids\"" in python
+    assert "\"required_serial_prefixes\"" in python
+    assert "serial trust blocked: attestation unavailable" in python
+    assert "serial trust blocked: vendor id not allowed" in python
+    assert "serial trust blocked: product id not allowed" in python
+    assert "serial trust blocked: serial prefix not allowed" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_serial_attestation_policy_denied_flow() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set command to make serial command using \"loop://\", 115200, \"PING\\n\".\n"
+        "Set trust to declare serial trust profile using [\"loop://\"], true, true, [\"PING\"], 16.\n"
+        "Set attestation to {port: \"loop://\", vendor_id: \"1234\", product_id: \"0001\", serial_number: \"DEV-001\", transport: \"serial\"}.\n"
+        "Set policy to declare serial attestation policy using [\"ABCD\"], [\"0002\"], [\"SAFE-\"].\n"
+        "Set allowed to serial attestation satisfies policy using attestation, policy.\n"
+        "Set response to send serial command with trust profile and attestation using command, trust, attestation, policy, 0.1.\n"
+        "Show allowed.\n"
+        "Show response.\n"
+    )
+
+    assert "False if not isinstance(att, dict) or \"_error\" in att" in python
+    assert "vendor_id not in allowed_vendors" in python
+    assert "product_id not in allowed_products" in python
+    assert "not any(serial_number.startswith(prefix) for prefix in required_prefixes)" in python
+    assert "serial trust blocked: vendor id not allowed" in python
+    assert "serial trust blocked: product id not allowed" in python
+    assert "serial trust blocked: serial prefix not allowed" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_capture_serial_device_attestation_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set attestation to capture serial device attestation using \"loop://\".\n"
+        "Show attestation[\"vendor_id\"].\n"
+    )
+
+    assert "serial.tools.list_ports.comports()" in python
+    assert "\"serial trust blocked: attestation unavailable\"" in python
+    assert "\"captured_at_epoch_seconds\"" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_select_serial_port_matching_text_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set selected_port to select serial port matching text using \"usb\".\n"
+        "Show selected_port.\n"
+    )
+
+    assert "serial.tools.list_ports.comports()" in python
+    assert ".lower()" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_diagnose_serial_port_permissions_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using hardware.\n\n"
+        "Set diagnostics to diagnose serial port permissions using \"COM3\".\n"
+        "Show diagnostics.\n"
+    )
+
+    assert "sys.platform" in python
+    assert "serial diagnostics:" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_convert_midi_notes_to_frequency_samples_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using media.\n\n"
+        "Set frequencies to convert midi notes to frequency samples using [60, 64, 67].\n"
+        "Show frequencies.\n"
+    )
+
+    assert "2.0 ** ((float(note) - 69.0) / 12.0)" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_generate_waveform_from_note_names_call() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using media.\n\n"
+        "Set melody to generate waveform from note names using [\"C4\", \"E4\", \"G4\"] and 0.2.\n"
+        "Show melody.\n"
+    )
+
+    assert "pitch_map" in python
+    assert "to_midi" in python
+    assert "np.concatenate" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_dashboard_page_from_table_and_chart_flow() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using data_apps.\n\n"
+        "Set stations to [\"line-a\", \"line-b\", \"line-c\"].\n"
+        "Set throughput to [91.5, 87.3, 94.8].\n"
+        "Set chart to create bar chart using stations, throughput, \"Throughput by production line\".\n"
+        "Set rows to [{\"line\": \"line-a\", \"throughput\": 91.5, \"status\": \"stable\"}].\n"
+        "Set dashboard to make dashboard page from table and chart using rows, chart, \"Factory quality dashboard\".\n"
+        "Set output_file to save dashboard page as html using dashboard, \"examples/output/factory_dashboard.html\".\n"
+        "Show output_file.\n"
+    )
+
+    assert ".to_html(full_html=False, include_plotlyjs=\"cdn\")" in python
+    assert "<table><thead><tr>" in python
+    assert "write_text(str(dashboard), encoding=\"utf-8\")" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_artifact_metadata_probe_flow() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using media.\n"
+        "using data_apps.\n\n"
+        "Set samples to create sine wave using 440, 0.1, 22050.\n"
+        "Set wave_path to save wave file using samples, \"examples/output/metadata_probe.wav\", 22050.\n"
+        "Set wave_meta_raw to describe wave file metadata using wave_path.\n"
+        "Set wave_meta to normalize artifact metadata using wave_meta_raw.\n"
+        "Set wave_mime to wave_meta[\"mime_type\"].\n"
+        "Show wave_mime.\n"
+        "Set html to \"<h1>Metadata Probe</h1>\".\n"
+        "Set dashboard_path to save dashboard page as html using html, \"examples/output/metadata_probe.html\".\n"
+        "Set html_meta_raw to describe html artifact metadata using dashboard_path.\n"
+        "Set html_overlay to declare artifact metadata contract using \"html\", dashboard_path, \"text/html\", html_meta_raw[\"bytes\"], true, \"data_apps\", \"describe_html_artifact_metadata\".\n"
+        "Set html_meta to merge artifact metadata using html_meta_raw, html_overlay.\n"
+        "Set producer to html_meta[\"producer_library\"].\n"
+        "Show producer.\n"
+    )
+
+    assert "\"kind\": \"wave\"" in python
+    assert "\"mime_type\": \"audio/wav\"" in python
+    assert "\"producer_library\": \"media\"" in python
+    assert "\"kind\": \"html\"" in python
+    assert "\"bytes\"" in python
+    assert "\"producer_library\": \"data_apps\"" in python
+    assert "\"extra\"" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_artifact_metadata_normalization_flow() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using data_apps.\n\n"
+        "Set metadata to {kind: \"html\", path: \"examples/output/demo.html\", bytes: \"42\", exists: 1, producer_library: \"\", producer_symbol: \"\"}.\n"
+        "Set normalized to normalize artifact metadata using metadata.\n"
+        "Show normalized[\"mime_type\"].\n"
+        "Show normalized[\"bytes\"].\n"
+    )
+
+    assert "source.get(\"mime_type\", \"application/octet-stream\")" in python
+    assert "int(float(raw))" in python
+    assert "\"producer_library\"" in python
+    assert "\"producer_symbol\"" in python
+    assert "\"extra\"" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_compiles_artifact_metadata_merge_flow() -> None:
+    python = compile_source(
+        "using io.\n"
+        "using data_apps.\n\n"
+        "Set base to declare artifact metadata contract using \"wave\", \"examples/output/demo.wav\", \"audio/wav\", 128, true, \"media\", \"describe_wave_file_metadata\".\n"
+        "Set overlay to {bytes: 256, producer_symbol: \"normalize_artifact_metadata\", sha256: \"abc123\"}.\n"
+        "Set merged to merge artifact metadata using base, overlay.\n"
+        "Show merged[\"bytes\"].\n"
+        "Show merged[\"producer_symbol\"].\n"
+    )
+
+    assert "**dict(" in python
+    assert "\"producer_symbol\"" in python
+    assert "\"sha256\"" in python
+    assert "\"mime_type\"" in python
+    assert "\"exists\"" in python
+    assert "_cleartext_interop_guard" in python
+
+
+def test_callback_reference_marks_function_as_used(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "callback.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n"
+        "using webapps.\n\n"
+        "To render status:\n"
+        "  return \"ok\".\n\n"
+        "Set app to make flask app using \"Callback Demo\".\n"
+        "Set app to add flask callback page using app, \"/status\", callback render status.\n"
+        "Show app.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["validate", str(source_path), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert all(
+        not (
+            warning["code"] == "CTW1003"
+            and warning.get("selector") == "render status"
+        )
+        for warning in payload["warnings"]
+    )
+
+
+def test_compiles_property_and_method_access_expressions() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set payload to {line: \"A1\"}.\n"
+        "Set keys_ref to property keys on payload.\n"
+        "Set line to method get on payload with \"line\".\n"
+        "Show line.\n"
+    )
+
+    assert "keys_ref = payload.keys" in python
+    assert "line = payload.get('line')" in python
+
+
+def test_rejects_method_call_on_non_object_value() -> None:
+    with pytest.raises(ClearTextError, match="Method calls require an object value"):
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set value to 7.\n"
+            "Set output to method bit_length on value.\n"
+        )
+
+
+def test_compiles_with_statement_to_python_with_block() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set payload to {line: \"A1\"}.\n"
+        "With payload as active_payload:\n"
+        "  Set line to method get on active_payload with \"line\".\n"
+        "  Show line.\n"
+        "Show payload.\n"
+    )
+
+    assert "with payload as active_payload:" in python
+    assert "line = active_payload.get('line')" in python
+
+
+def test_rejects_with_statement_for_non_object_manager() -> None:
+    with pytest.raises(ClearTextError, match="`With` requires an object context manager value"):
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "With 7 as value:\n"
+            "  Show value.\n"
+        )
+
+
+def test_with_binding_name_does_not_escape_scope() -> None:
+    with pytest.raises(ClearTextError, match="Unknown variable"):
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set payload to {line: \"A1\"}.\n"
+            "With payload as active_payload:\n"
+            "  Show active_payload.\n"
+            "Show active_payload.\n"
+        )
+
+
+def test_cli_compile_with_entrypoint_export_stdout(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "main.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "To run:\n"
+        "  Show \"hello\".\n"
+        "  return 0.\n\n"
+        "Export run.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "compile",
+            str(source_path),
+            "--stdout",
+            "--entrypoint-export",
+        ]
+    )
+    output = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert 'if __name__ == "__main__":' in output
+    assert "    run()" in output
+
+
 def test_compiles_function_definition_and_call() -> None:
     python = compile_source(
         "using core.\n"
@@ -471,6 +1072,124 @@ def test_compiles_map_literal() -> None:
 
     assert "payload = {'name': 'ClearText', 'value': 5}" in python
     assert "print(payload)" in python
+
+
+def test_compiles_record_literal_with_identifier_keys() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set summary to {line: \"A1\", target_throughput: 96.5, stable: true}.\n"
+        "Show summary.\n"
+    )
+
+    assert "summary = {'line': 'A1', 'target_throughput': 96.5, 'stable': True}" in python
+    assert "print(summary)" in python
+
+
+def test_compiles_record_literals_inside_list_literal() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set rows to [{line: \"A1\", status: \"stable\"}, {line: \"B1\", status: \"watch\"}].\n"
+        "Show rows.\n"
+    )
+
+    assert "rows = [{'line': 'A1', 'status': 'stable'}, {'line': 'B1', 'status': 'watch'}]" in python
+    assert "print(rows)" in python
+
+
+def test_compiles_standard_result_envelope_flow() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using result.\n\n"
+        "Set payload to ok result using \"cached value\".\n"
+        "If result is ok using payload:\n"
+        "  Show result value using payload.\n"
+        "Otherwise:\n"
+        "  Show result error using payload.\n\n"
+        "Set failed_payload to error result using \"request timed out\".\n"
+        "Show result is ok using failed_payload.\n"
+        "Show result error using failed_payload.\n"
+    )
+
+    assert "payload = _cleartext_interop_guard(" in python
+    assert '{"ok": True, "value": \'cached value\', "error": ""}' in python
+    assert "if _cleartext_interop_guard(" in python
+    assert "print(_cleartext_interop_guard(" in python
+    assert "failed_payload = _cleartext_interop_guard(" in python
+    assert '{"ok": False, "value": None, "error": str(\'request timed out\')}' in python
+
+
+def test_compiles_try_otherwise_statement() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Try:\n"
+        "  Set ratio to 10 divided by 0.\n"
+        "  Show ratio.\n"
+        "Otherwise:\n"
+        "  Show \"fallback\".\n"
+    )
+
+    assert "try:" in python
+    assert "    ratio = (10 / 0)" in python
+    assert "except Exception:" in python
+    assert "    print('fallback')" in python
+
+
+def test_compiles_function_returning_from_try_otherwise() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "To safe reciprocal:\n"
+        "  expect value as number.\n"
+        "  Set output to 0.\n"
+        "  Try:\n"
+        "    Set output to 1 divided by value.\n"
+        "  Otherwise:\n"
+        "    Set output to 0.\n"
+        "  return output.\n\n"
+        "Set result to safe reciprocal using 0.\n"
+        "Show result.\n"
+    )
+
+    assert "def safe_reciprocal(value):" in python
+    assert "    try:" in python
+    assert "        output = (1 / value)" in python
+    assert "    except Exception:" in python
+    assert "        output = 0" in python
+    assert "    return output" in python
+
+
+def test_compiles_map_field_access_syntax() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n\n"
+        "Set payload to {\"name\": \"ClearText\", \"status\": {\"ok\": true}}.\n"
+        "Set name to payload[\"name\"].\n"
+        "Set ok to payload[\"status\"][\"ok\"].\n"
+        "Show name.\n"
+        "Show ok.\n"
+    )
+
+    assert "name = payload['name']" in python
+    assert "ok = payload['status']['ok']" in python
+    assert "print(name)" in python
+    assert "print(ok)" in python
+
+
+def test_rejects_map_field_access_on_non_object_values() -> None:
+    with pytest.raises(
+        ClearTextError,
+        match="Map field access requires an object value.",
+    ):
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set bad to 3[\"name\"].\n"
+            "Show bad.\n"
+        )
 
 
 def test_compiles_comma_call_with_collection_literal_arguments() -> None:
@@ -872,9 +1591,16 @@ def test_compiler_emits_python_imports_for_used_library(monkeypatch) -> None:
         "composition/library_composition_chain.ct",
         "composition/punctuated_calls_and_composition.ct",
         "foundations/control_flow.ct",
+        "foundations/result_envelope.ct",
+        "foundations/try_otherwise.ct",
+        "foundations/with_object_scope.ct",
         "foundations/repeat_numbers.ct",
         "literals/list_literal_repeat.ct",
         "literals/map_literal_payload.ct",
+        "literals/record_literal_payload.ct",
+        "literals/record_list_payload.ct",
+        "literals/map_field_access.ct",
+        "literals/object_property_method_access.ct",
         "literals/nested_json_literals.ct",
         "literals/json_alias_lookup.ct",
         "versioning/versioned_namespace_alias.ct",
@@ -883,6 +1609,23 @@ def test_compiler_emits_python_imports_for_used_library(monkeypatch) -> None:
         "literals/named_arguments_reordered.ct",
         "interop/form_email.ct",
         "interop/interop_math.ct",
+        "interop/flask_callback_route.ct",
+        "interop/flask_serve_app.ct",
+        "interop/flask_serve_modes.ct",
+        "interop/fasthtml_serve_app.ct",
+        "interop/fasthtml_serve_modes.ct",
+        "interop/serial_loopback_roundtrip.ct",
+        "interop/serial_command_dry_run.ct",
+        "interop/serial_capability_guard.ct",
+        "interop/serial_policy_guard.ct",
+        "interop/serial_trust_profile_guard.ct",
+        "interop/serial_rate_limit_audit.ct",
+        "interop/serial_policy_bundle_roundtrip.ct",
+        "interop/serial_attestation_guard_allowed.ct",
+        "interop/serial_attestation_guard_denied.ct",
+        "interop/serial_permission_diagnostics.ct",
+        "interop/dashboard_table_chart_page.ct",
+        "interop/artifact_metadata_probe.ct",
     ],
 )
 def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> None:
@@ -914,9 +1657,16 @@ def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> 
         "composition/library_composition_chain.ct",
         "composition/punctuated_calls_and_composition.ct",
         "foundations/control_flow.ct",
+        "foundations/result_envelope.ct",
+        "foundations/try_otherwise.ct",
+        "foundations/with_object_scope.ct",
         "foundations/repeat_numbers.ct",
         "literals/list_literal_repeat.ct",
         "literals/map_literal_payload.ct",
+        "literals/record_literal_payload.ct",
+        "literals/record_list_payload.ct",
+        "literals/map_field_access.ct",
+        "literals/object_property_method_access.ct",
         "literals/nested_json_literals.ct",
         "literals/json_alias_lookup.ct",
         "versioning/versioned_namespace_alias.ct",
@@ -925,6 +1675,23 @@ def test_examples_compile_and_validate_clean_json(example_name: str, capsys) -> 
         "literals/named_arguments_reordered.ct",
         "interop/form_email.ct",
         "interop/interop_math.ct",
+        "interop/flask_callback_route.ct",
+        "interop/flask_serve_app.ct",
+        "interop/flask_serve_modes.ct",
+        "interop/fasthtml_serve_app.ct",
+        "interop/fasthtml_serve_modes.ct",
+        "interop/serial_loopback_roundtrip.ct",
+        "interop/serial_command_dry_run.ct",
+        "interop/serial_capability_guard.ct",
+        "interop/serial_policy_guard.ct",
+        "interop/serial_trust_profile_guard.ct",
+        "interop/serial_rate_limit_audit.ct",
+        "interop/serial_policy_bundle_roundtrip.ct",
+        "interop/serial_attestation_guard_allowed.ct",
+        "interop/serial_attestation_guard_denied.ct",
+        "interop/serial_permission_diagnostics.ct",
+        "interop/dashboard_table_chart_page.ct",
+        "interop/artifact_metadata_probe.ct",
     ],
 )
 def test_examples_emit_ir_json_stdout_clean(example_name: str, capsys) -> None:
@@ -1025,6 +1792,7 @@ def test_compiler_emits_schema_python_expression_template() -> None:
     )
 
     assert "from cleartext.stdlib_helpers" not in python
+    assert "def _cleartext_interop_guard(label, thunk):" in python
     assert "import csv" in python
     assert "csv.DictReader" in python
     assert "pathlib.Path('examples/data/quality.csv')" in python
@@ -1044,6 +1812,7 @@ def test_compiler_resolves_library_function_alias() -> None:
     assert "str(functools.reduce(" in python
     assert "json.loads(response)" in python
     assert "project_name =" in python
+    assert "_cleartext_interop_guard(" in python
 
 
 def test_compiles_optional_library_parameters_with_default_arguments(monkeypatch) -> None:
@@ -1081,7 +1850,8 @@ def test_compiles_optional_library_parameters_with_default_arguments(monkeypatch
         "Show row.\n"
     )
 
-    assert "row = \"value=%s unit=%s\" % (5, 'ms')" in python
+    assert "row = _cleartext_interop_guard(" in python
+    assert "\"value=%s unit=%s\" % (5, 'ms')" in python
 
 
 def test_compiles_library_function_named_arguments(monkeypatch) -> None:
@@ -1120,7 +1890,51 @@ def test_compiles_library_function_named_arguments(monkeypatch) -> None:
         "Show row.\n"
     )
 
-    assert "row = \"value=%s unit=%s\" % (5, 's')" in python
+    assert "row = _cleartext_interop_guard(" in python
+    assert "\"value=%s unit=%s\" % (5, 's')" in python
+
+
+def test_unknown_parameter_type_accepts_any_argument_type(monkeypatch) -> None:
+    unknown_library = LibraryContract(
+        name="unknownlib",
+        description="Unknown parameter type test library",
+        namespace="cleartext.unknownlib",
+        version="0.1.0",
+        functions=(
+            FunctionContract(
+                source_name="box value",
+                symbol_name="unknownlib.box_value",
+                parameter_names=("value",),
+                parameter_types=("unknown",),
+                required_parameter_count=1,
+                return_type="object",
+                python_expression='{"value": {arg0}}',
+            ),
+        ),
+    )
+
+    def _patched_resolve_library(name: str, version: str | None = None):
+        if name == "unknownlib":
+            return unknown_library
+        return resolve_library_contract(name, version)
+
+    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using unknownlib.\n\n"
+        "Set one to box value using 1.\n"
+        "Set two to box value using \"text\".\n"
+        "Show one.\n"
+        "Show two.\n"
+    )
+
+    assert "one = _cleartext_interop_guard(" in python
+    assert '{"value": 1}' in python
+    assert "two = _cleartext_interop_guard(" in python
+    assert '{"value": \'text\'}' in python
 
 
 def test_compiles_object_typed_library_flow(monkeypatch) -> None:
@@ -1168,8 +1982,10 @@ def test_compiles_object_typed_library_flow(monkeypatch) -> None:
         "Show value.\n"
     )
 
-    assert 'item = {"value": 5}' in python
-    assert "value = float(item['value'])" in python
+    assert "item = _cleartext_interop_guard(" in python
+    assert '{"value": 5}' in python
+    assert "value = _cleartext_interop_guard(" in python
+    assert "float(item['value'])" in python
 
 
 def test_object_typed_library_argument_rejects_non_object(monkeypatch) -> None:
@@ -1806,7 +2622,7 @@ def test_cli_readability_plain_output(capsys) -> None:
 
     output = capsys.readouterr().out
     assert exit_code == 0
-    assert "Readability profile for examples\\foundations\\hello.ct:" in output
+    assert "Readability profile for examples/foundations/hello.ct:" in output
     assert "- level:" in output
     assert "- score:" in output
     assert "cleartext.core@1.0.0" in output
@@ -3843,16 +4659,34 @@ def test_cli_validate_json_warning_payload_fields_are_precise(
         "showcases/feature_showcase.ct",
         "interop/sqlite_quality_store.ct",
         "interop/plotly_quality_chart.ct",
+        "interop/dashboard_table_chart_page.ct",
+        "interop/artifact_metadata_probe.ct",
         "interop/pil_badge_image.ct",
         "interop/desktop_window_tk.ct",
         "interop/pyautogui_desktop_snapshot.ct",
         "interop/cadquery_bracket_model.ct",
         "interop/office_excel_com_report.ct",
         "interop/flask_quality_status_app.ct",
+        "interop/flask_callback_route.ct",
+        "interop/flask_serve_app.ct",
+        "interop/flask_serve_modes.ct",
         "interop/fasthtml_status_app.ct",
+        "interop/fasthtml_serve_app.ct",
+        "interop/fasthtml_serve_modes.ct",
         "interop/audio_tone_and_midi.ct",
+        "interop/audio_note_name_waveform.ct",
         "composition/punctuation_media_pipeline.ct",
         "interop/serial_microcontroller_probe.ct",
+        "interop/serial_loopback_roundtrip.ct",
+        "interop/serial_command_dry_run.ct",
+        "interop/serial_capability_guard.ct",
+        "interop/serial_policy_guard.ct",
+        "interop/serial_trust_profile_guard.ct",
+        "interop/serial_rate_limit_audit.ct",
+        "interop/serial_policy_bundle_roundtrip.ct",
+        "interop/serial_attestation_guard_allowed.ct",
+        "interop/serial_attestation_guard_denied.ct",
+        "interop/serial_permission_diagnostics.ct",
         "interop/qr_and_markdown_artifacts.ct",
     ],
 )
@@ -3902,6 +4736,17 @@ def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:
             for child in statement.body:
                 visit_statement(child)
             return
+        if isinstance(statement, ir.IRTry):
+            for child in statement.try_body:
+                visit_statement(child)
+            for child in statement.otherwise_body:
+                visit_statement(child)
+            return
+        if isinstance(statement, ir.IRWith):
+            visit_expression(statement.manager)
+            for child in statement.body:
+                visit_statement(child)
+            return
         raise AssertionError(f"Unhandled IR statement: {statement!r}")
 
     def visit_expression(expression: ir.IRExpression) -> None:
@@ -3914,10 +4759,36 @@ def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:
             for argument in expression.arguments:
                 visit_expression(argument)
             return
+        if isinstance(expression, ir.IRPropertyAccess):
+            visit_expression(expression.collection)
+            return
+        if isinstance(expression, ir.IRMethodCall):
+            visit_expression(expression.collection)
+            for argument in expression.arguments:
+                visit_expression(argument)
+            return
         if isinstance(
             expression,
-            (ir.IRString, ir.IRInteger, ir.IRFloat, ir.IRBoolean, ir.IRReference),
+            (
+                ir.IRString,
+                ir.IRInteger,
+                ir.IRFloat,
+                ir.IRBoolean,
+                ir.IRReference,
+                ir.IRFunctionReference,
+                ir.IRMap,
+                ir.IRMapAccess,
+                ir.IRList,
+            ),
         ):
+            if isinstance(expression, ir.IRList):
+                for item in expression.items:
+                    visit_expression(item)
+            if isinstance(expression, ir.IRMap):
+                for _, item in expression.entries:
+                    visit_expression(item)
+            if isinstance(expression, ir.IRMapAccess):
+                visit_expression(expression.collection)
             return
         raise AssertionError(f"Unhandled IR expression: {expression!r}")
 

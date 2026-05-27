@@ -83,6 +83,19 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Emit typed IR JSON instead of Python code.",
     )
+    compile_entrypoint_group = compile_parser.add_mutually_exclusive_group()
+    compile_entrypoint_group.add_argument(
+        "--entrypoint",
+        help=(
+            "Append Python __main__ guard that calls this function "
+            "(source name or generated symbol name)."
+        ),
+    )
+    compile_entrypoint_group.add_argument(
+        "--entrypoint-export",
+        action="store_true",
+        help="Append Python __main__ guard for first declared `Export ...` function.",
+    )
 
     validate_parser = subcommands.add_parser(
         "validate",
@@ -379,6 +392,8 @@ def main(argv: list[str] | None = None) -> int:
             args.emit_ir,
             args.json,
             args.strict_warnings,
+            args.entrypoint,
+            args.entrypoint_export,
         )
     if args.command == "validate":
         return _validate_command(
@@ -461,6 +476,8 @@ def _compile_command(
     emit_ir: bool,
     as_json: bool,
     strict_warnings: bool,
+    entrypoint: str | None,
+    entrypoint_export: bool,
 ) -> int:
     try:
         source = path.read_text(encoding="utf-8")
@@ -492,7 +509,11 @@ def _compile_command(
             compiled_ir = lower_file_to_ir(path)
             ir_payload = ir.serialize_program(compiled_ir)
         else:
-            python = compile_file(path)
+            python = compile_file(
+                path,
+                entrypoint=entrypoint,
+                entrypoint_from_export=entrypoint_export,
+            )
     except ClearTextError as error:
         if as_json:
             payload = _json_failure_payload(

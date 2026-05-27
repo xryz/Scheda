@@ -1,0 +1,8 @@
+using core.
+using io.
+
+Set payload to {"line": "A1", "status": {"ok": true}}.
+Set line to payload["line"].
+Set ok to payload["status"]["ok"].
+Show line.
+Show ok.

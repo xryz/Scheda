@@ -1,0 +1,10 @@
+using core.
+using io.
+
+Set payload to {line: "A1", status: "ok"}.
+Set keys_view to property keys on payload.
+Set line to method get on payload with "line".
+Set status to method get on payload with "status".
+Show line.
+Show status.
+Show keys_view.

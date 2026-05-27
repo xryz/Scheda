@@ -1,0 +1,11 @@
+using io.
+using hardware.
+
+Set command to make serial command using "loop://", 115200, "PING\n".
+Set trust to declare serial trust profile using ["loop://"], true, true, ["PING"], 16.
+Set attestation to {port: "loop://", vendor_id: "1234", product_id: "0001", serial_number: "DEV-001", transport: "serial"}.
+Set policy to declare serial attestation policy using ["ABCD"], ["0001"], ["SAFE-"].
+Set allowed to serial attestation satisfies policy using attestation, policy.
+Set response to send serial command with trust profile and attestation using command, trust, attestation, policy, 0.1.
+Show allowed.
+Show response.

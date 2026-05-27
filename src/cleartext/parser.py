@@ -91,6 +91,10 @@ class Parser:
             return self._parse_return(self._advance())
         if line.text.startswith("If "):
             return self._parse_if(indent)
+        if line.text == "Try:":
+            return self._parse_try(indent)
+        if line.text.startswith("With "):
+            return self._parse_with(indent)
         if line.text.startswith("Repeat for each "):
             return self._parse_repeat(indent)
         raise syntax_error("This line does not match ClearText grammar.", line.span)
@@ -348,6 +352,46 @@ class Parser:
             span=line.span,
         )
 
+    def _parse_try(self, indent: int) -> nodes.TryStatement:
+        line = self._advance()
+        if line.text != "Try:":
+            raise syntax_error("Expected `Try:`.", line.span)
+        try_indent = self._require_child_indent(indent, line)
+        try_body = self._parse_block(try_indent)
+        if (
+            self._at_end()
+            or self._peek().indent != indent
+            or self._peek().text != "Otherwise:"
+        ):
+            raise syntax_error("`Try` requires an `Otherwise:` block.", line.span)
+        otherwise_line = self._advance()
+        otherwise_indent = self._require_child_indent(indent, otherwise_line)
+        otherwise_body = self._parse_block(otherwise_indent)
+        return nodes.TryStatement(
+            try_body=try_body,
+            otherwise_body=otherwise_body,
+            span=line.span,
+        )
+
+    def _parse_with(self, indent: int) -> nodes.WithStatement:
+        line = self._advance()
+        match = re.fullmatch(r"With (.+) as ([A-Za-z_][A-Za-z0-9_]*):", line.text)
+        if not match:
+            raise syntax_error("Expected `With expression as name:`.", line.span)
+        body_indent = self._require_child_indent(indent, line)
+        body = self._parse_block(body_indent)
+        manager_text = match.group(1)
+        binding_name = match.group(2)
+        return nodes.WithStatement(
+            manager=self._parse_expression(
+                manager_text,
+                self._span_for(line, manager_text),
+            ),
+            binding_name=binding_name,
+            body=body,
+            span=line.span,
+        )
+
     def _parse_expression(self, text: str, span: SourceSpan) -> nodes.Expression:
         text = text.strip()
         arrow_parts = _split_arrow_composition_chain(text)
@@ -443,6 +487,50 @@ class Parser:
                     ),
                     span=span,
                 )
+        property_match = re.fullmatch(r"property ([A-Za-z_][A-Za-z0-9_]*) on (.+)", text)
+        if property_match:
+            property_name = property_match.group(1)
+            collection_text = property_match.group(2)
+            if not _IDENTIFIER_RE.fullmatch(property_name):
+                raise syntax_error("Expected `property name on object`.", span)
+            collection_offset = text.index(collection_text)
+            return nodes.PropertyAccess(
+                collection=self._parse_expression(
+                    collection_text,
+                    _offset_span(span, collection_offset),
+                ),
+                property_name=property_name,
+                span=span,
+            )
+        method_match = re.fullmatch(r"method ([A-Za-z_][A-Za-z0-9_]*) on (.+)", text)
+        if method_match:
+            method_name = method_match.group(1)
+            collection_and_args = method_match.group(2)
+            split_method_args = _split_last_outside_string(collection_and_args, " with ")
+            if split_method_args is None:
+                collection_text = collection_and_args
+                argument_text = None
+            else:
+                collection_text, argument_text = split_method_args
+            collection_offset = text.index(collection_text)
+            arguments: list[nodes.Expression] = []
+            if argument_text is not None:
+                search_start = collection_offset + len(collection_text)
+                for raw_argument in _split_arguments(argument_text):
+                    argument = raw_argument.strip()
+                    offset = text.index(argument, search_start)
+                    argument_span = _offset_span(span, offset)
+                    arguments.append(self._parse_expression(argument, argument_span))
+                    search_start = offset + len(argument)
+            return nodes.MethodCall(
+                collection=self._parse_expression(
+                    collection_text,
+                    _offset_span(span, collection_offset),
+                ),
+                method_name=method_name,
+                arguments=arguments,
+                span=span,
+            )
         call = _split_last_outside_string(text, " using ")
         if call:
             name, argument_text = call
@@ -469,6 +557,26 @@ class Parser:
                 argument_names=argument_names,
                 span=span,
             )
+        map_access = _split_trailing_map_access(text)
+        if map_access is not None:
+            collection_text, key_text = map_access
+            try:
+                key_value = ast.literal_eval(key_text)
+            except (SyntaxError, ValueError) as exc:
+                raise syntax_error(
+                    "Map field access keys must be string literals.",
+                    span,
+                ) from exc
+            if not isinstance(key_value, str):
+                raise syntax_error(
+                    "Map field access keys must be string literals.",
+                    span,
+                )
+            return nodes.MapAccess(
+                collection=self._parse_expression(collection_text, span),
+                key=key_value,
+                span=span,
+            )
         if text.startswith("[") and text.endswith("]"):
             return self._parse_collection_literal(text, span)
         if text.startswith("{") and text.endswith("}"):
@@ -487,6 +595,16 @@ class Parser:
             return nodes.IntegerLiteral(value=int(text), span=span)
         if re.fullmatch(r"\d+\.\d+", text):
             return nodes.FloatLiteral(value=float(text), span=span)
+        callback_match = re.fullmatch(r"callback (.+)", text)
+        if callback_match:
+            function_name = callback_match.group(1)
+            if not _FUNCTION_NAME_RE.fullmatch(function_name):
+                raise syntax_error("Expected `callback function name`.", span)
+            return nodes.FunctionReference(
+                source_name=function_name,
+                python_name=_python_name(function_name),
+                span=span,
+            )
         if _IDENTIFIER_RE.fullmatch(text):
             return nodes.Identifier(name=text, span=span)
         raise syntax_error("This expression does not match ClearText grammar.", span)
@@ -495,11 +613,61 @@ class Parser:
         try:
             value = json.loads(text)
         except json.JSONDecodeError as exc:
+            if text.startswith("[") and text.endswith("]"):
+                list_literal = self._parse_list_literal(text, span)
+                if list_literal is not None:
+                    return list_literal
+            if text.startswith("{") and text.endswith("}"):
+                record_literal = self._parse_record_literal(text, span)
+                if record_literal is not None:
+                    return record_literal
             raise syntax_error("Invalid collection literal.", span) from exc
         expression = _json_value_to_expression(value, span)
         if expression is None:
             raise syntax_error("Collection literals must use JSON-compatible values.", span)
         return expression
+
+    def _parse_list_literal(
+        self,
+        text: str,
+        span: SourceSpan,
+    ) -> nodes.ListLiteral | None:
+        inner = text[1:-1].strip()
+        if not inner:
+            return nodes.ListLiteral(items=[], span=span)
+        raw_items = _split_map_entries(inner)
+        if raw_items is None:
+            return None
+        items: list[nodes.Expression] = []
+        for raw_item in raw_items:
+            item = raw_item.strip()
+            if not item:
+                return None
+            items.append(self._parse_expression(item, span))
+        return nodes.ListLiteral(items=items, span=span)
+
+    def _parse_record_literal(
+        self,
+        text: str,
+        span: SourceSpan,
+    ) -> nodes.MapLiteral | None:
+        inner = text[1:-1].strip()
+        if not inner:
+            return nodes.MapLiteral(entries=[], span=span)
+        entries: list[tuple[str, nodes.Expression]] = []
+        raw_entries = _split_map_entries(inner)
+        if raw_entries is None:
+            return None
+        for raw_entry in raw_entries:
+            entry = _split_map_entry(raw_entry)
+            if entry is None:
+                return None
+            key_text, value_text = entry
+            key = _parse_map_key_token(key_text)
+            if key is None or not value_text:
+                return None
+            entries.append((key, self._parse_expression(value_text, span)))
+        return nodes.MapLiteral(entries=entries, span=span)
 
     def _require_child_indent(self, parent_indent: int, line: LexedLine) -> int:
         if self._at_end() or self._peek().indent <= parent_indent:
@@ -628,6 +796,92 @@ def _split_named_argument(text: str) -> tuple[str, str] | None:
     return name, value
 
 
+def _split_map_entries(text: str) -> list[str] | None:
+    entries: list[str] = []
+    start = 0
+    in_string = False
+    escaped = False
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            index += 1
+            continue
+        if char in "[{":
+            depth += 1
+            index += 1
+            continue
+        if char in "]}":
+            depth = max(depth - 1, 0)
+            index += 1
+            continue
+        if depth == 0 and char == ",":
+            current = text[start:index].strip()
+            if not current:
+                return None
+            entries.append(current)
+            index += 1
+            start = index
+            continue
+        index += 1
+    current = text[start:].strip()
+    if not current:
+        return None
+    entries.append(current)
+    return entries
+
+
+def _split_map_entry(text: str) -> tuple[str, str] | None:
+    in_string = False
+    escaped = False
+    depth = 0
+    for index, char in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+            continue
+        if char in "[{":
+            depth += 1
+            continue
+        if char in "]}":
+            depth = max(depth - 1, 0)
+            continue
+        if depth == 0 and char == ":":
+            return text[:index].strip(), text[index + 1 :].strip()
+    return None
+
+
+def _parse_map_key_token(token: str) -> str | None:
+    if _IDENTIFIER_RE.fullmatch(token):
+        return token
+    if token.startswith('"'):
+        try:
+            value = ast.literal_eval(token)
+        except (SyntaxError, ValueError):
+            return None
+        if isinstance(value, str):
+            return value
+    return None
+
+
 def _json_value_to_expression(value, span: SourceSpan) -> nodes.Expression | None:
     if isinstance(value, str):
         return nodes.StringLiteral(value=value, span=span)
@@ -687,6 +941,39 @@ def _parse_composition_step_name(line: LexedLine) -> str:
     if not _FUNCTION_NAME_RE.fullmatch(text):
         raise syntax_error("Composition block steps must be function names.", line.span)
     return text
+
+
+def _split_trailing_map_access(text: str) -> tuple[str, str] | None:
+    if not text.endswith("]"):
+        return None
+    in_string = False
+    escaped = False
+    depth = 0
+    for index in range(len(text) - 1, -1, -1):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+            continue
+        if char == "]":
+            depth += 1
+            continue
+        if char == "[":
+            depth -= 1
+            if depth == 0:
+                collection_text = text[:index].strip()
+                key_text = text[index + 1 : -1].strip()
+                if collection_text and key_text:
+                    return collection_text, key_text
+                return None
+    return None
 
 
 def _split_composition_chain(text: str) -> list[str]:

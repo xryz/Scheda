@@ -1,0 +1,9 @@
+using core.
+using io.
+
+Set denominator to 0.
+Try:
+  Set ratio to 10 divided by denominator.
+  Show ratio.
+Otherwise:
+  Show "fallback used".
