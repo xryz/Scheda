@@ -32,6 +32,8 @@ Suggested commit message style:
 
 ## Version targets
 
+Canonical v1.0 RC progress board: `docs/v1-rc-workboard.md`.
+
 ## `v0.1.0` (Target: 2026-06-12)
 
 Scope:
@@ -77,6 +79,33 @@ Release criteria:
 
 - both frontends lower to the same IR for overlapping features
 - no ambiguity fallback or guessing paths
+
+## `v1.0.0-rc` (Target: TBD after blockers close)
+
+Scope:
+
+- blocker design freeze complete (approved signatures + semantics tracked in `docs/v1-rc-workboard.md`)
+- blocker [A] (policy bundle storage/lookup) complete
+- blocker [B] (hardware identity attestation hooks) complete
+- blocker [C] (shared artifact metadata contracts) complete
+- callback/entrypoint/discoverability flows stable and regression-protected
+- final RC gate review from `docs/v1-rc-workboard.md`
+
+Release criteria:
+
+- all RC gates in `docs/v1-rc-workboard.md` marked `Done`
+- full regression suite green on release candidate commit
+- no open blocker item in RC workboard
+
+RC checkpoint cadence (aligned to `docs/v1-rc-workboard.md`):
+
+- 2026-06-03: blocker `[A]` target checkpoint (`G7` expected done)
+- 2026-06-10: blocker `[B]` target checkpoint (`G8` expected done)
+- 2026-06-17: blocker `[C]` target checkpoint (`G9` expected done)
+- 2026-06-24: RC recertification checkpoint (`G1..G6` recertified on candidate commit)
+- weekly risk review: update RC risk register and gate progress scoreboard in `docs/v1-rc-workboard.md`
+- weekly tracking hygiene: append RC status changelog row in `docs/v1-rc-workboard.md` for each material gate/process change
+- gate hygiene: append gate flip log row for every gate status transition in `docs/v1-rc-workboard.md`
 
 ## Sprint timeline
 
