@@ -47,6 +47,8 @@ cleartext compile examples/foundations/hello.ct --json-errors
 cleartext compile examples/foundations/hello.ct --json
 cleartext compile examples/foundations/hello.ct --strict-warnings
 cleartext compile examples/foundations/hello.ct --emit-ir --stdout
+cleartext compile examples/foundations/hello.ct --entrypoint "run app" --stdout
+cleartext compile examples/foundations/hello.ct --entrypoint-export --stdout
 cleartext validate examples/foundations/hello.ct
 cleartext validate examples/foundations/hello.ct --json
 cleartext validate examples/foundations/hello.ct --json-errors
@@ -70,6 +72,8 @@ When combined with `--json-errors`, strict warning failures are emitted as JSON 
 Plain `--strict-warnings` mode prints warning details and a total warning count on stderr.
 `--strict-warnings` fails before writing Python or IR output files.
 With `--emit-ir`, typed IR JSON is emitted instead of Python (`.ir.json` file unless `--stdout` is used).
+With `--entrypoint "<function>"`, generated Python appends a `__main__` guard that calls that function.
+With `--entrypoint-export`, generated Python appends a `__main__` guard for the first declared `Export ...` function.
 Exit codes are stable: `0` success, `1` compile/validate error, `2` strict-warnings failure.
 `validate` parses and type-checks without writing output files.
 `validate --json` includes a summary with resolved library identities, source metadata (`sha256`, bytes, lines), structural counts, and deterministic AST/IR fingerprints for cache and pipeline checks.
@@ -179,6 +183,8 @@ Supported v1 statements:
 - `Show expression.`
 - `To function name:` with indented `expect` and `return` statements
 - `If expression:` and optional `Otherwise:`
+- `Try:` and required `Otherwise:`
+- `With expression as name:` for scoped object lifetime/context blocks
 - `Repeat for each item in collection:`
 
 At present, `Repeat` is intentionally stricter than the parser surface suggests: the loop source must come from an explicit iterable contract. Plain scalar values are not loopable.
@@ -198,6 +204,11 @@ Supported expressions:
 
 - strings, integers, floats, booleans
 - JSON-style list and map literals (for example `[1, 2, 3]`, `{"name": "Kris"}`)
+- record-style map literals with identifier keys (for example `{line: "A1", stable: true}`)
+- map field access with bracket syntax (for example `payload["name"]`)
+- property access on object values (for example `property keys on payload`)
+- method calls on object values (for example `method get on payload with "name"`)
+- callback references (for example `callback render status`)
 - identifiers
 - `plus`, `minus`, `times`, `divided by`
 - `is equal to`, `is greater than`, `is less than`
