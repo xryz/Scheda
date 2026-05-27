@@ -1,0 +1,16 @@
+using io.
+using media.
+using data_apps.
+
+Set samples to create sine wave using 440, 0.1, 22050.
+Set wave_path to save wave file using samples, "examples/output/metadata_probe.wav", 22050.
+Set wave_meta_raw to describe wave file metadata using wave_path.
+Set wave_meta to normalize artifact metadata using wave_meta_raw.
+Show wave_meta["mime_type"].
+
+Set html to "<h1>Metadata Probe</h1>".
+Set dashboard_path to save dashboard page as html using html, "examples/output/metadata_probe.html".
+Set html_meta_raw to describe html artifact metadata using dashboard_path.
+Set html_overlay to declare artifact metadata contract using "html", dashboard_path, "text/html", html_meta_raw["bytes"], true, "data_apps", "describe_html_artifact_metadata".
+Set html_meta to merge artifact metadata using html_meta_raw, html_overlay.
+Show html_meta["producer_library"].

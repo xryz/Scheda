@@ -64,14 +64,24 @@ def compile_source(source: str) -> str:
     return compile_program_to_python(program, type_info)
 
 
-def compile_file(path: str | Path) -> str:
+def compile_file(
+    path: str | Path,
+    *,
+    entrypoint: str | None = None,
+    entrypoint_from_export: bool = False,
+) -> str:
     source_path = Path(path)
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path)
     program = _resolve_program_dictionary_aliases(program, source_path)
     type_info = check_program(program)
-    return compile_program_to_python(program, type_info)
+    entrypoint_symbol = _resolve_entrypoint_symbol(
+        program,
+        entrypoint=entrypoint,
+        entrypoint_from_export=entrypoint_from_export,
+    )
+    return compile_program_to_python(program, type_info, entrypoint_symbol=entrypoint_symbol)
 
 
 def validate_source(source: str) -> TypeCheckResult:
@@ -198,11 +208,58 @@ def lower_source_to_ir(source: str) -> IRProgram:
 def compile_program_to_python(
     program,
     type_info: TypeCheckResult | None = None,
+    *,
+    entrypoint_symbol: str | None = None,
 ) -> str:
     if type_info is None:
         type_info = check_program(program)
     ir_program = ir.lower_program(program, type_info.expression_types)
-    return PythonBackend().compile(ir_program)
+    return PythonBackend().compile(ir_program, entrypoint_symbol=entrypoint_symbol)
+
+
+def _resolve_entrypoint_symbol(
+    program: nodes.Program,
+    *,
+    entrypoint: str | None,
+    entrypoint_from_export: bool,
+) -> str | None:
+    if not entrypoint and not entrypoint_from_export:
+        return None
+    functions = [
+        statement for statement in program.statements if isinstance(statement, nodes.FunctionDef)
+    ]
+    by_source_name = {function.name: function for function in functions}
+    by_symbol_name = {function.python_name: function for function in functions}
+
+    if entrypoint_from_export:
+        if not program.exports:
+            raise type_error(
+                "Entrypoint from export requested, but no `Export ...` function is declared.",
+                program.span,
+            )
+        export_name = program.exports[0].function_name
+        exported_function = by_source_name.get(export_name)
+        if exported_function is None:
+            raise type_error(
+                f"Exported entrypoint `{export_name}` is not defined in the program.",
+                program.span,
+            )
+        return exported_function.python_name
+
+    assert entrypoint is not None
+    function = by_source_name.get(entrypoint)
+    if function is not None:
+        return function.python_name
+    function = by_symbol_name.get(entrypoint)
+    if function is not None:
+        return function.python_name
+    available = ", ".join(sorted(by_source_name.keys()))
+    if not available:
+        available = "(none)"
+    raise type_error(
+        f"Unknown entrypoint `{entrypoint}`. Available functions: {available}.",
+        program.span,
+    )
 
 
 @dataclass(frozen=True)
@@ -482,6 +539,17 @@ def _collect_called_names_in_statement(statement: nodes.Statement, called: set[s
         for child in statement.body:
             _collect_called_names_in_statement(child, called)
         return
+    if isinstance(statement, nodes.TryStatement):
+        for child in statement.try_body:
+            _collect_called_names_in_statement(child, called)
+        for child in statement.otherwise_body:
+            _collect_called_names_in_statement(child, called)
+        return
+    if isinstance(statement, nodes.WithStatement):
+        _collect_called_names_in_expression(statement.manager, called)
+        for child in statement.body:
+            _collect_called_names_in_statement(child, called)
+        return
     raise AssertionError(f"Unhandled AST statement for module resolution: {statement!r}")
 
 
@@ -490,6 +558,9 @@ def _collect_called_names_in_expression(expression: nodes.Expression, called: se
         called.add(expression.name)
         for argument in expression.arguments:
             _collect_called_names_in_expression(argument, called)
+        return
+    if isinstance(expression, nodes.FunctionReference):
+        called.add(expression.source_name)
         return
     if isinstance(expression, nodes.BinaryExpression):
         _collect_called_names_in_expression(expression.left, called)
@@ -502,6 +573,17 @@ def _collect_called_names_in_expression(expression: nodes.Expression, called: se
     if isinstance(expression, nodes.MapLiteral):
         for _, item in expression.entries:
             _collect_called_names_in_expression(item, called)
+        return
+    if isinstance(expression, nodes.MapAccess):
+        _collect_called_names_in_expression(expression.collection, called)
+        return
+    if isinstance(expression, nodes.PropertyAccess):
+        _collect_called_names_in_expression(expression.collection, called)
+        return
+    if isinstance(expression, nodes.MethodCall):
+        _collect_called_names_in_expression(expression.collection, called)
+        for argument in expression.arguments:
+            _collect_called_names_in_expression(argument, called)
         return
     if isinstance(
         expression,
@@ -698,6 +780,17 @@ def _collect_call_names_in_statement(statement: nodes.Statement, names: set[str]
         for child in statement.body:
             _collect_call_names_in_statement(child, names)
         return
+    if isinstance(statement, nodes.TryStatement):
+        for child in statement.try_body:
+            _collect_call_names_in_statement(child, names)
+        for child in statement.otherwise_body:
+            _collect_call_names_in_statement(child, names)
+        return
+    if isinstance(statement, nodes.WithStatement):
+        _collect_call_names_in_expression(statement.manager, names)
+        for child in statement.body:
+            _collect_call_names_in_statement(child, names)
+        return
     raise AssertionError(f"Unhandled AST statement for dictionary resolution: {statement!r}")
 
 
@@ -706,6 +799,8 @@ def _collect_call_names_in_expression(expression: nodes.Expression, names: set[s
         names.add(expression.name)
         for argument in expression.arguments:
             _collect_call_names_in_expression(argument, names)
+        return
+    if isinstance(expression, nodes.FunctionReference):
         return
     if isinstance(expression, nodes.BinaryExpression):
         _collect_call_names_in_expression(expression.left, names)
@@ -718,6 +813,17 @@ def _collect_call_names_in_expression(expression: nodes.Expression, names: set[s
     if isinstance(expression, nodes.MapLiteral):
         for _, item in expression.entries:
             _collect_call_names_in_expression(item, names)
+        return
+    if isinstance(expression, nodes.MapAccess):
+        _collect_call_names_in_expression(expression.collection, names)
+        return
+    if isinstance(expression, nodes.PropertyAccess):
+        _collect_call_names_in_expression(expression.collection, names)
+        return
+    if isinstance(expression, nodes.MethodCall):
+        _collect_call_names_in_expression(expression.collection, names)
+        for argument in expression.arguments:
+            _collect_call_names_in_expression(argument, names)
         return
     if isinstance(
         expression,
@@ -921,6 +1027,30 @@ def _rewrite_statement_call_names(
             ],
             span=statement.span,
         )
+    if isinstance(statement, nodes.TryStatement):
+        return nodes.TryStatement(
+            try_body=[
+                _rewrite_statement_call_names(child, rewrite_map, local_function_names)
+                for child in statement.try_body
+            ],
+            otherwise_body=[
+                _rewrite_statement_call_names(child, rewrite_map, local_function_names)
+                for child in statement.otherwise_body
+            ],
+            span=statement.span,
+        )
+    if isinstance(statement, nodes.WithStatement):
+        return nodes.WithStatement(
+            manager=_rewrite_expression_call_names(
+                statement.manager, rewrite_map, local_function_names
+            ),
+            binding_name=statement.binding_name,
+            body=[
+                _rewrite_statement_call_names(child, rewrite_map, local_function_names)
+                for child in statement.body
+            ],
+            span=statement.span,
+        )
     raise AssertionError(f"Unhandled AST statement for dictionary rewrite: {statement!r}")
 
 
@@ -970,6 +1100,42 @@ def _rewrite_expression_call_names(
             ],
             span=expression.span,
         )
+    if isinstance(expression, nodes.MapAccess):
+        return nodes.MapAccess(
+            collection=_rewrite_expression_call_names(
+                expression.collection,
+                rewrite_map,
+                local_function_names,
+            ),
+            key=expression.key,
+            span=expression.span,
+        )
+    if isinstance(expression, nodes.PropertyAccess):
+        return nodes.PropertyAccess(
+            collection=_rewrite_expression_call_names(
+                expression.collection,
+                rewrite_map,
+                local_function_names,
+            ),
+            property_name=expression.property_name,
+            span=expression.span,
+        )
+    if isinstance(expression, nodes.MethodCall):
+        return nodes.MethodCall(
+            collection=_rewrite_expression_call_names(
+                expression.collection,
+                rewrite_map,
+                local_function_names,
+            ),
+            method_name=expression.method_name,
+            arguments=[
+                _rewrite_expression_call_names(argument, rewrite_map, local_function_names)
+                for argument in expression.arguments
+            ],
+            span=expression.span,
+        )
+    if isinstance(expression, nodes.FunctionReference):
+        return expression
     return expression
 
 
@@ -980,8 +1146,22 @@ class PythonBackend:
             "    return range(int(start), int(end) + 1)",
         ],
     }
+    _INTEROP_GUARD_HELPER: list[str] = [
+        "def _cleartext_interop_guard(label, thunk):",
+        "    try:",
+        "        return thunk()",
+        "    except Exception as exc:",
+        "        raise RuntimeError(",
+        "            f\"ClearText interop call failed ({label}): {exc}\"",
+        "        ) from exc",
+    ]
 
-    def compile(self, program: IRProgram) -> str:
+    def compile(
+        self,
+        program: IRProgram,
+        *,
+        entrypoint_symbol: str | None = None,
+    ) -> str:
         lines = [
             "# Generated by ClearText. Do not edit by hand unless you intend to fork the output.",
             "",
@@ -990,6 +1170,14 @@ class PythonBackend:
         lines.extend(self._emit_library_helpers(program))
         for statement in program.statements:
             lines.extend(self._compile_statement(statement, indent=0))
+        if entrypoint_symbol:
+            lines.extend(
+                [
+                    "",
+                    'if __name__ == "__main__":',
+                    f"    {entrypoint_symbol}()",
+                ]
+            )
         return "\n".join(lines).rstrip() + "\n"
 
     def _emit_library_imports(self, program: IRProgram) -> list[str]:
@@ -1017,6 +1205,9 @@ class PythonBackend:
                     continue
                 helper_lines.extend(helper)
                 helper_lines.append("")
+        if self._uses_interop_guard(program.statements):
+            helper_lines.extend(self._INTEROP_GUARD_HELPER)
+            helper_lines.append("")
         return helper_lines
 
     def _collect_used_call_symbols(self, statements: list[IRStatement]) -> set[str]:
@@ -1056,6 +1247,17 @@ class PythonBackend:
             for child in statement.body:
                 self._collect_statement_symbols(child, used)
             return
+        if isinstance(statement, ir.IRTry):
+            for child in statement.try_body:
+                self._collect_statement_symbols(child, used)
+            for child in statement.otherwise_body:
+                self._collect_statement_symbols(child, used)
+            return
+        if isinstance(statement, ir.IRWith):
+            self._collect_expression_symbols(statement.manager, used)
+            for child in statement.body:
+                self._collect_statement_symbols(child, used)
+            return
         raise AssertionError(f"Unhandled IR statement: {statement!r}")
 
     def _collect_expression_symbols(self, expression: IRExpression, used: set[str]) -> None:
@@ -1076,9 +1278,27 @@ class PythonBackend:
             for _, item in expression.entries:
                 self._collect_expression_symbols(item, used)
             return
+        if isinstance(expression, ir.IRMapAccess):
+            self._collect_expression_symbols(expression.collection, used)
+            return
+        if isinstance(expression, ir.IRPropertyAccess):
+            self._collect_expression_symbols(expression.collection, used)
+            return
+        if isinstance(expression, ir.IRMethodCall):
+            self._collect_expression_symbols(expression.collection, used)
+            for argument in expression.arguments:
+                self._collect_expression_symbols(argument, used)
+            return
         if isinstance(
             expression,
-            (ir.IRString, ir.IRInteger, ir.IRFloat, ir.IRBoolean, ir.IRReference),
+            (
+                ir.IRString,
+                ir.IRInteger,
+                ir.IRFloat,
+                ir.IRBoolean,
+                ir.IRReference,
+                ir.IRFunctionReference,
+            ),
         ):
             return
         raise AssertionError(f"Unhandled IR expression: {expression!r}")
@@ -1122,6 +1342,19 @@ class PythonBackend:
             ]
             lines.extend(self._compile_block(statement.body, indent + 4))
             return lines
+        if isinstance(statement, ir.IRTry):
+            lines = [f"{prefix}try:"]
+            lines.extend(self._compile_block(statement.try_body, indent + 4))
+            lines.append(f"{prefix}except Exception:")
+            lines.extend(self._compile_block(statement.otherwise_body, indent + 4))
+            return lines
+        if isinstance(statement, ir.IRWith):
+            lines = [
+                f"{prefix}with {self._compile_expression(statement.manager)} as "
+                f"{statement.binding_name}:"
+            ]
+            lines.extend(self._compile_block(statement.body, indent + 4))
+            return lines
         raise AssertionError(f"Unhandled IR statement: {statement!r}")
 
     def _compile_block(self, statements: list[IRStatement], indent: int) -> list[str]:
@@ -1143,9 +1376,18 @@ class PythonBackend:
             return "True" if expression.value else "False"
         if isinstance(expression, ir.IRReference):
             return expression.name
+        if isinstance(expression, ir.IRFunctionReference):
+            return expression.symbol_name
         if isinstance(expression, ir.IRCall):
             if expression.python_expression:
-                return self._compile_python_expression_template(expression)
+                rendered = self._compile_python_expression_template(expression)
+                if self._should_wrap_interop_call(expression):
+                    return (
+                        f"_cleartext_interop_guard("
+                        f"{repr(expression.target_id)}, "
+                        f"lambda: {rendered})"
+                    )
+                return rendered
             args = ", ".join(self._compile_expression(arg) for arg in expression.arguments)
             return f"{expression.symbol_name}({args})"
         if isinstance(expression, ir.IRBinary):
@@ -1161,6 +1403,22 @@ class PythonBackend:
                 for key, value in expression.entries
             )
             return "{" + entries + "}"
+        if isinstance(expression, ir.IRMapAccess):
+            return (
+                f"{self._compile_expression(expression.collection)}"
+                f"[{repr(expression.key)}]"
+            )
+        if isinstance(expression, ir.IRPropertyAccess):
+            return (
+                f"{self._compile_expression(expression.collection)}"
+                f".{expression.property_name}"
+            )
+        if isinstance(expression, ir.IRMethodCall):
+            args = ", ".join(self._compile_expression(arg) for arg in expression.arguments)
+            return (
+                f"{self._compile_expression(expression.collection)}"
+                f".{expression.method_name}({args})"
+            )
         raise AssertionError(f"Unhandled IR expression: {expression!r}")
 
     def _compile_python_expression_template(self, expression: ir.IRCall) -> str:
@@ -1181,6 +1439,99 @@ class PythonBackend:
                     default_value,
                 )
         return rendered
+
+    def _uses_interop_guard(self, statements: list[IRStatement]) -> bool:
+        return any(self._statement_uses_interop_guard(statement) for statement in statements)
+
+    def _statement_uses_interop_guard(self, statement: IRStatement) -> bool:
+        if isinstance(statement, ir.IRAssign):
+            return self._expression_uses_interop_guard(statement.expression)
+        if isinstance(statement, ir.IRShow):
+            if self._expression_uses_interop_guard(statement.expression):
+                return True
+            if statement.destination is not None:
+                return self._expression_uses_interop_guard(statement.destination)
+            return False
+        if isinstance(statement, ir.IRCallStatement):
+            return self._expression_uses_interop_guard(statement.expression)
+        if isinstance(statement, ir.IRReturn):
+            return self._expression_uses_interop_guard(statement.expression)
+        if isinstance(statement, ir.IRFunction):
+            return any(self._statement_uses_interop_guard(child) for child in statement.body)
+        if isinstance(statement, ir.IRIf):
+            if self._expression_uses_interop_guard(statement.condition):
+                return True
+            if any(self._statement_uses_interop_guard(child) for child in statement.then_body):
+                return True
+            return any(
+                self._statement_uses_interop_guard(child)
+                for child in statement.otherwise_body
+            )
+        if isinstance(statement, ir.IRRepeat):
+            if self._expression_uses_interop_guard(statement.collection):
+                return True
+            return any(self._statement_uses_interop_guard(child) for child in statement.body)
+        if isinstance(statement, ir.IRTry):
+            if any(self._statement_uses_interop_guard(child) for child in statement.try_body):
+                return True
+            return any(
+                self._statement_uses_interop_guard(child)
+                for child in statement.otherwise_body
+            )
+        if isinstance(statement, ir.IRWith):
+            if self._expression_uses_interop_guard(statement.manager):
+                return True
+            return any(self._statement_uses_interop_guard(child) for child in statement.body)
+        raise AssertionError(f"Unhandled IR statement: {statement!r}")
+
+    def _expression_uses_interop_guard(self, expression: IRExpression) -> bool:
+        if isinstance(expression, ir.IRCall):
+            if self._should_wrap_interop_call(expression):
+                return True
+            return any(self._expression_uses_interop_guard(arg) for arg in expression.arguments)
+        if isinstance(expression, ir.IRBinary):
+            return (
+                self._expression_uses_interop_guard(expression.left)
+                or self._expression_uses_interop_guard(expression.right)
+            )
+        if isinstance(expression, ir.IRList):
+            return any(self._expression_uses_interop_guard(item) for item in expression.items)
+        if isinstance(expression, ir.IRMap):
+            return any(
+                self._expression_uses_interop_guard(item)
+                for _, item in expression.entries
+            )
+        if isinstance(expression, ir.IRMapAccess):
+            return self._expression_uses_interop_guard(expression.collection)
+        if isinstance(expression, ir.IRPropertyAccess):
+            return self._expression_uses_interop_guard(expression.collection)
+        if isinstance(expression, ir.IRMethodCall):
+            if self._expression_uses_interop_guard(expression.collection):
+                return True
+            return any(
+                self._expression_uses_interop_guard(argument)
+                for argument in expression.arguments
+            )
+        if isinstance(
+            expression,
+            (
+                ir.IRString,
+                ir.IRInteger,
+                ir.IRFloat,
+                ir.IRBoolean,
+                ir.IRReference,
+                ir.IRFunctionReference,
+            ),
+        ):
+            return False
+        raise AssertionError(f"Unhandled IR expression: {expression!r}")
+
+    def _should_wrap_interop_call(self, expression: ir.IRCall) -> bool:
+        return bool(
+            expression.python_expression
+            and ":" in expression.target_id
+            and not expression.target_id.startswith("local:")
+        )
 
 
 def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
@@ -1222,6 +1573,17 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
             for child in statement.body:
                 visit_statement(child)
             return
+        if isinstance(statement, ir.IRTry):
+            for child in statement.try_body:
+                visit_statement(child)
+            for child in statement.otherwise_body:
+                visit_statement(child)
+            return
+        if isinstance(statement, ir.IRWith):
+            visit_expression(statement.manager)
+            for child in statement.body:
+                visit_statement(child)
+            return
         raise AssertionError(f"Unhandled IR statement: {statement!r}")
 
     def visit_expression(expression: IRExpression) -> None:
@@ -1243,9 +1605,27 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
             for _, item in expression.entries:
                 visit_expression(item)
             return
+        if isinstance(expression, ir.IRMapAccess):
+            visit_expression(expression.collection)
+            return
+        if isinstance(expression, ir.IRPropertyAccess):
+            visit_expression(expression.collection)
+            return
+        if isinstance(expression, ir.IRMethodCall):
+            visit_expression(expression.collection)
+            for argument in expression.arguments:
+                visit_expression(argument)
+            return
         if isinstance(
             expression,
-            (ir.IRString, ir.IRInteger, ir.IRFloat, ir.IRBoolean, ir.IRReference),
+            (
+                ir.IRString,
+                ir.IRInteger,
+                ir.IRFloat,
+                ir.IRBoolean,
+                ir.IRReference,
+                ir.IRFunctionReference,
+            ),
         ):
             return
         raise AssertionError(f"Unhandled IR expression: {expression!r}")
@@ -1423,6 +1803,17 @@ def _collect_statement_references(statement: nodes.Statement, referenced: set[st
         for child in statement.body:
             _collect_statement_references(child, referenced)
         return
+    if isinstance(statement, nodes.TryStatement):
+        for child in statement.try_body:
+            _collect_statement_references(child, referenced)
+        for child in statement.otherwise_body:
+            _collect_statement_references(child, referenced)
+        return
+    if isinstance(statement, nodes.WithStatement):
+        _collect_expression_references(statement.manager, referenced)
+        for child in statement.body:
+            _collect_statement_references(child, referenced)
+        return
     raise AssertionError(f"Unhandled AST statement for warnings: {statement!r}")
 
 
@@ -1457,12 +1848,25 @@ def _collect_called_functions(statement: nodes.Statement, called: set[str]) -> N
         for child in statement.body:
             _collect_called_functions(child, called)
         return
+    if isinstance(statement, nodes.TryStatement):
+        for child in statement.try_body:
+            _collect_called_functions(child, called)
+        for child in statement.otherwise_body:
+            _collect_called_functions(child, called)
+        return
+    if isinstance(statement, nodes.WithStatement):
+        _collect_called_functions_in_expression(statement.manager, called)
+        for child in statement.body:
+            _collect_called_functions(child, called)
+        return
     raise AssertionError(f"Unhandled AST statement for function usage: {statement!r}")
 
 
 def _collect_expression_references(expression: nodes.Expression, referenced: set[str]) -> None:
     if isinstance(expression, nodes.Identifier):
         referenced.add(expression.name)
+        return
+    if isinstance(expression, nodes.FunctionReference):
         return
     if isinstance(expression, nodes.BinaryExpression):
         _collect_expression_references(expression.left, referenced)
@@ -1475,6 +1879,17 @@ def _collect_expression_references(expression: nodes.Expression, referenced: set
     if isinstance(expression, nodes.MapLiteral):
         for _, item in expression.entries:
             _collect_expression_references(item, referenced)
+        return
+    if isinstance(expression, nodes.MapAccess):
+        _collect_expression_references(expression.collection, referenced)
+        return
+    if isinstance(expression, nodes.PropertyAccess):
+        _collect_expression_references(expression.collection, referenced)
+        return
+    if isinstance(expression, nodes.MethodCall):
+        _collect_expression_references(expression.collection, referenced)
+        for argument in expression.arguments:
+            _collect_expression_references(argument, referenced)
         return
     if isinstance(expression, nodes.FunctionCall):
         for argument in expression.arguments:
@@ -1502,6 +1917,9 @@ def _collect_called_functions_in_expression(
         for argument in expression.arguments:
             _collect_called_functions_in_expression(argument, called)
         return
+    if isinstance(expression, nodes.FunctionReference):
+        called.add(expression.source_name)
+        return
     if isinstance(expression, nodes.BinaryExpression):
         _collect_called_functions_in_expression(expression.left, called)
         _collect_called_functions_in_expression(expression.right, called)
@@ -1513,6 +1931,17 @@ def _collect_called_functions_in_expression(
     if isinstance(expression, nodes.MapLiteral):
         for _, item in expression.entries:
             _collect_called_functions_in_expression(item, called)
+        return
+    if isinstance(expression, nodes.MapAccess):
+        _collect_called_functions_in_expression(expression.collection, called)
+        return
+    if isinstance(expression, nodes.PropertyAccess):
+        _collect_called_functions_in_expression(expression.collection, called)
+        return
+    if isinstance(expression, nodes.MethodCall):
+        _collect_called_functions_in_expression(expression.collection, called)
+        for argument in expression.arguments:
+            _collect_called_functions_in_expression(argument, called)
         return
     if isinstance(
         expression,
@@ -1565,6 +1994,17 @@ def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
             for child in statement.body:
                 visit_statement(child)
             return
+        if isinstance(statement, ir.IRTry):
+            for child in statement.try_body:
+                visit_statement(child)
+            for child in statement.otherwise_body:
+                visit_statement(child)
+            return
+        if isinstance(statement, ir.IRWith):
+            visit_expression(statement.manager)
+            for child in statement.body:
+                visit_statement(child)
+            return
         raise AssertionError(f"Unhandled IR statement: {statement!r}")
 
     def visit_expression(expression: IRExpression) -> None:
@@ -1586,9 +2026,27 @@ def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
             for _, item in expression.entries:
                 visit_expression(item)
             return
+        if isinstance(expression, ir.IRMapAccess):
+            visit_expression(expression.collection)
+            return
+        if isinstance(expression, ir.IRPropertyAccess):
+            visit_expression(expression.collection)
+            return
+        if isinstance(expression, ir.IRMethodCall):
+            visit_expression(expression.collection)
+            for argument in expression.arguments:
+                visit_expression(argument)
+            return
         if isinstance(
             expression,
-            (ir.IRString, ir.IRInteger, ir.IRFloat, ir.IRBoolean, ir.IRReference),
+            (
+                ir.IRString,
+                ir.IRInteger,
+                ir.IRFloat,
+                ir.IRBoolean,
+                ir.IRReference,
+                ir.IRFunctionReference,
+            ),
         ):
             return
         raise AssertionError(f"Unhandled IR expression: {expression!r}")

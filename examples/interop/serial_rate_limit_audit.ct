@@ -1,0 +1,10 @@
+using io.
+using hardware.
+
+Set command to make serial command using "loop://", 115200, "PING\n".
+Set trust to declare serial trust profile using ["loop://"], true, true, ["PING"], 16, 0.5.
+Set response to send serial command with trust profile and rate limit using command, trust, 0.75, 0.1.
+Set audit_line to format serial audit record using "loop://", "PING", response, 0.75.
+Set audit_path to append serial audit record to file using audit_line, "examples/output/serial_audit.log".
+Show response.
+Show audit_path.

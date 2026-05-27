@@ -1,0 +1,7 @@
+using io.
+using hardware.
+
+Set command to make serial command using "loop://", 115200, "PING\n".
+Set trust to declare serial trust profile using ["loop://"], true, true, ["PING"], 16.
+Set response to send serial command with trust profile using command, trust, 0.1.
+Show response.

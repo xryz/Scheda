@@ -23,8 +23,70 @@ from cleartext.libraries import (
 )
 from cleartext.libraries.contracts import LibraryContract
 
-TypeName = Literal["integer", "float", "number", "string", "boolean", "object", "unknown"]
-SUPPORTED_TYPE_NAMES = {"integer", "float", "number", "string", "boolean", "object"}
+TypeName = Literal[
+    "integer",
+    "float",
+    "number",
+    "string",
+    "path",
+    "boolean",
+    "object",
+    "chart",
+    "image",
+    "audio_samples",
+    "midi_file",
+    "serial_command",
+    "serial_device",
+    "serial_capabilities",
+    "serial_policy",
+    "serial_policy_bundle",
+    "serial_trust_profile",
+    "serial_device_attestation",
+    "serial_attestation_policy",
+    "artifact_metadata",
+    "dashboard_html",
+    "unknown",
+]
+SUPPORTED_TYPE_NAMES = {
+    "integer",
+    "float",
+    "number",
+    "string",
+    "path",
+    "boolean",
+    "object",
+    "chart",
+    "image",
+    "audio_samples",
+    "midi_file",
+    "serial_command",
+    "serial_device",
+    "serial_capabilities",
+    "serial_policy",
+    "serial_policy_bundle",
+    "serial_trust_profile",
+    "serial_device_attestation",
+    "serial_attestation_policy",
+    "artifact_metadata",
+    "dashboard_html",
+}
+OBJECT_LIKE_TYPE_NAMES = {
+    "object",
+    "chart",
+    "image",
+    "audio_samples",
+    "midi_file",
+    "serial_command",
+    "serial_device",
+    "serial_capabilities",
+    "serial_policy",
+    "serial_policy_bundle",
+    "serial_trust_profile",
+    "serial_device_attestation",
+    "serial_attestation_policy",
+    "artifact_metadata",
+}
+STRING_LIKE_TYPE_NAMES = {"string", "path", "dashboard_html"}
 ITERABLE_DECLARED_TYPE_RE = re.compile(r"iterable\[(.+)\]\Z")
 
 
@@ -52,6 +114,11 @@ class TypeChecker:
         self._check_exports()
         library_contracts = self._check_libraries()
         env: dict[str, str] = {}
+        self._local_function_names = {
+            statement.name
+            for statement in self.program.statements
+            if isinstance(statement, nodes.FunctionDef)
+        }
         functions = self._initial_function_signatures(library_contracts)
         for statement in self.program.statements:
             if isinstance(statement, nodes.FunctionDef):
@@ -232,6 +299,56 @@ class TypeChecker:
             if not return_types:
                 return None
             return self._resolve_return_type(return_types, statement.span)
+        if isinstance(statement, nodes.TryStatement):
+            try_env = env.copy()
+            try_return_types: list[str] = []
+            for child in statement.try_body:
+                current_return = self._check_statement(
+                    child,
+                    try_env,
+                    functions,
+                    loaded_libraries,
+                )
+                if current_return is not None:
+                    try_return_types.append(current_return)
+            otherwise_env = env.copy()
+            otherwise_return_types: list[str] = []
+            for child in statement.otherwise_body:
+                current_return = self._check_statement(
+                    child,
+                    otherwise_env,
+                    functions,
+                    loaded_libraries,
+                )
+                if current_return is not None:
+                    otherwise_return_types.append(current_return)
+            return self._merge_optional_return_types(
+                try_return_types,
+                otherwise_return_types,
+                statement.span,
+            )
+        if isinstance(statement, nodes.WithStatement):
+            manager_type = self._check_expression(statement.manager, env, functions)
+            if manager_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+                raise type_error(
+                    "`With` requires an object context manager value.",
+                    statement.manager.span,
+                )
+            with_env = env.copy()
+            with_env[statement.binding_name] = "object"
+            return_types: list[str] = []
+            for child in statement.body:
+                current_return = self._check_statement(
+                    child,
+                    with_env,
+                    functions,
+                    loaded_libraries,
+                )
+                if current_return is not None:
+                    return_types.append(current_return)
+            if not return_types:
+                return None
+            return self._resolve_return_type(return_types, statement.span)
         raise AssertionError(f"Unhandled statement: {statement!r}")
 
     def _check_expression(
@@ -258,10 +375,47 @@ class TypeChecker:
             for _, item in expression.entries:
                 self._check_expression(item, env, functions)
             return self._remember_expression_type(expression, "object")
+        if isinstance(expression, nodes.MapAccess):
+            collection_type = self._check_expression(expression.collection, env, functions)
+            if collection_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+                raise type_error(
+                    "Map field access requires an object value.",
+                    expression.collection.span,
+                )
+            if isinstance(expression.collection, nodes.MapLiteral):
+                for key, item in expression.collection.entries:
+                    if key == expression.key:
+                        return self._remember_expression_type(
+                            expression,
+                            self._check_expression(item, env, functions),
+                        )
+            return self._remember_expression_type(expression, "unknown")
+        if isinstance(expression, nodes.PropertyAccess):
+            collection_type = self._check_expression(expression.collection, env, functions)
+            if collection_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+                raise type_error(
+                    "Property access requires an object value.",
+                    expression.collection.span,
+                )
+            return self._remember_expression_type(expression, "unknown")
+        if isinstance(expression, nodes.MethodCall):
+            collection_type = self._check_expression(expression.collection, env, functions)
+            if collection_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+                raise type_error(
+                    "Method calls require an object value.",
+                    expression.collection.span,
+                )
+            for argument in expression.arguments:
+                self._check_expression(argument, env, functions)
+            return self._remember_expression_type(expression, "unknown")
         if isinstance(expression, nodes.Identifier):
             if expression.name not in env:
                 raise unknown_variable(expression.name, expression.span)
             return self._remember_expression_type(expression, env[expression.name])
+        if isinstance(expression, nodes.FunctionReference):
+            if expression.source_name not in self._local_function_names:
+                raise unknown_function(expression.source_name, expression.span)
+            return self._remember_expression_type(expression, "object")
         if isinstance(expression, nodes.FunctionCall):
             signature = functions.get(expression.name)
             if signature is None:
@@ -454,11 +608,21 @@ def _types_compatible(left: str, right: str) -> bool:
 
 
 def _is_assignable(expected: str, actual: str) -> bool:
+    if expected == "unknown":
+        return True
     if actual == "unknown":
         return True
     if expected == actual:
         return True
     if expected == "number" and _is_number(actual):
+        return True
+    if expected == "string" and actual in STRING_LIKE_TYPE_NAMES:
+        return True
+    if expected == "path" and actual in {"path", "string"}:
+        return True
+    if expected == "dashboard_html" and actual in {"dashboard_html", "string"}:
+        return True
+    if expected in OBJECT_LIKE_TYPE_NAMES and actual in OBJECT_LIKE_TYPE_NAMES:
         return True
 
     expected_item = _iterable_item_type(expected)

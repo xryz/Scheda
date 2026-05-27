@@ -84,7 +84,30 @@ class IRRepeat(IRNode):
     body: list[IRStatement]
 
 
-IRStatement = Union[IRAssign, IRShow, IRCallStatement, IRReturn, IRFunction, IRIf, IRRepeat]
+@dataclass(frozen=True)
+class IRTry(IRNode):
+    try_body: list[IRStatement]
+    otherwise_body: list[IRStatement]
+
+
+@dataclass(frozen=True)
+class IRWith(IRNode):
+    manager: IRExpression
+    binding_name: str
+    body: list[IRStatement]
+
+
+IRStatement = Union[
+    IRAssign,
+    IRShow,
+    IRCallStatement,
+    IRReturn,
+    IRFunction,
+    IRIf,
+    IRRepeat,
+    IRTry,
+    IRWith,
+]
 
 
 @dataclass(frozen=True)
@@ -118,6 +141,13 @@ class IRReference(IRNode):
 
 
 @dataclass(frozen=True)
+class IRFunctionReference(IRNode):
+    source_name: str
+    symbol_name: str
+    resolved_type: str
+
+
+@dataclass(frozen=True)
 class IRBinary(IRNode):
     left: IRExpression
     operator: Literal["+", "-", "*", "/", "==", ">", "<"]
@@ -134,6 +164,28 @@ class IRList(IRNode):
 @dataclass(frozen=True)
 class IRMap(IRNode):
     entries: list[tuple[str, IRExpression]]
+    resolved_type: str
+
+
+@dataclass(frozen=True)
+class IRMapAccess(IRNode):
+    collection: IRExpression
+    key: str
+    resolved_type: str
+
+
+@dataclass(frozen=True)
+class IRPropertyAccess(IRNode):
+    collection: IRExpression
+    property_name: str
+    resolved_type: str
+
+
+@dataclass(frozen=True)
+class IRMethodCall(IRNode):
+    collection: IRExpression
+    method_name: str
+    arguments: list[IRExpression]
     resolved_type: str
 
 
@@ -157,9 +209,13 @@ IRExpression = Union[
     IRFloat,
     IRBoolean,
     IRReference,
+    IRFunctionReference,
     IRBinary,
     IRList,
     IRMap,
+    IRMapAccess,
+    IRPropertyAccess,
+    IRMethodCall,
     IRCall,
 ]
 
@@ -306,6 +362,23 @@ class IRLowerer:
                 span=statement.span,
                 node_id=self._new_node_id("repeat", statement.span),
             )
+        if isinstance(statement, ast.TryStatement):
+            return IRTry(
+                try_body=[self._lower_statement(child) for child in statement.try_body],
+                otherwise_body=[
+                    self._lower_statement(child) for child in statement.otherwise_body
+                ],
+                span=statement.span,
+                node_id=self._new_node_id("try", statement.span),
+            )
+        if isinstance(statement, ast.WithStatement):
+            return IRWith(
+                manager=self._lower_expression(statement.manager),
+                binding_name=statement.binding_name,
+                body=[self._lower_statement(child) for child in statement.body],
+                span=statement.span,
+                node_id=self._new_node_id("with", statement.span),
+            )
         raise AssertionError(f"Unhandled AST statement: {statement!r}")
 
     def _lower_expression(self, expression: ast.Expression) -> IRExpression:
@@ -344,6 +417,14 @@ class IRLowerer:
                 span=expression.span,
                 node_id=self._new_node_id("reference", expression.span),
             )
+        if isinstance(expression, ast.FunctionReference):
+            return IRFunctionReference(
+                source_name=expression.source_name,
+                symbol_name=expression.python_name,
+                resolved_type=self._resolved_type(expression, "object"),
+                span=expression.span,
+                node_id=self._new_node_id("function_reference", expression.span),
+            )
         if isinstance(expression, ast.BinaryExpression):
             return IRBinary(
                 left=self._lower_expression(expression.left),
@@ -369,6 +450,33 @@ class IRLowerer:
                 resolved_type=self._resolved_type(expression, "object"),
                 span=expression.span,
                 node_id=self._new_node_id("map", expression.span),
+            )
+        if isinstance(expression, ast.MapAccess):
+            return IRMapAccess(
+                collection=self._lower_expression(expression.collection),
+                key=expression.key,
+                resolved_type=self._resolved_type(expression, "unknown"),
+                span=expression.span,
+                node_id=self._new_node_id("map_access", expression.span),
+            )
+        if isinstance(expression, ast.PropertyAccess):
+            return IRPropertyAccess(
+                collection=self._lower_expression(expression.collection),
+                property_name=expression.property_name,
+                resolved_type=self._resolved_type(expression, "unknown"),
+                span=expression.span,
+                node_id=self._new_node_id("property_access", expression.span),
+            )
+        if isinstance(expression, ast.MethodCall):
+            return IRMethodCall(
+                collection=self._lower_expression(expression.collection),
+                method_name=expression.method_name,
+                arguments=[
+                    self._lower_expression(argument) for argument in expression.arguments
+                ],
+                resolved_type=self._resolved_type(expression, "unknown"),
+                span=expression.span,
+                node_id=self._new_node_id("method_call", expression.span),
             )
         if isinstance(expression, ast.FunctionCall):
             target = self._function_targets.get(
@@ -501,6 +609,19 @@ def _serialize_statement_or_program(node: IRProgram | IRStatement) -> dict:
         payload["collection"] = _serialize_expression(node.collection)
         payload["body"] = [_serialize_statement_or_program(stmt) for stmt in node.body]
         return payload
+    if isinstance(node, IRTry):
+        payload["kind"] = "try"
+        payload["try_body"] = [_serialize_statement_or_program(stmt) for stmt in node.try_body]
+        payload["otherwise_body"] = [
+            _serialize_statement_or_program(stmt) for stmt in node.otherwise_body
+        ]
+        return payload
+    if isinstance(node, IRWith):
+        payload["kind"] = "with"
+        payload["manager"] = _serialize_expression(node.manager)
+        payload["binding_name"] = node.binding_name
+        payload["body"] = [_serialize_statement_or_program(stmt) for stmt in node.body]
+        return payload
     raise AssertionError(f"Unhandled IR statement/program: {node!r}")
 
 
@@ -531,6 +652,12 @@ def _serialize_expression(expression: IRExpression) -> dict:
         payload["name"] = expression.name
         payload["resolved_type"] = expression.resolved_type
         return payload
+    if isinstance(expression, IRFunctionReference):
+        payload["kind"] = "function_reference"
+        payload["source_name"] = expression.source_name
+        payload["symbol_name"] = expression.symbol_name
+        payload["resolved_type"] = expression.resolved_type
+        return payload
     if isinstance(expression, IRBinary):
         payload["kind"] = "binary"
         payload["operator"] = expression.operator
@@ -549,6 +676,27 @@ def _serialize_expression(expression: IRExpression) -> dict:
         payload["entries"] = [
             {"key": key, "value": _serialize_expression(value)}
             for key, value in expression.entries
+        ]
+        return payload
+    if isinstance(expression, IRMapAccess):
+        payload["kind"] = "map_access"
+        payload["resolved_type"] = expression.resolved_type
+        payload["collection"] = _serialize_expression(expression.collection)
+        payload["key"] = expression.key
+        return payload
+    if isinstance(expression, IRPropertyAccess):
+        payload["kind"] = "property_access"
+        payload["resolved_type"] = expression.resolved_type
+        payload["collection"] = _serialize_expression(expression.collection)
+        payload["property_name"] = expression.property_name
+        return payload
+    if isinstance(expression, IRMethodCall):
+        payload["kind"] = "method_call"
+        payload["resolved_type"] = expression.resolved_type
+        payload["collection"] = _serialize_expression(expression.collection)
+        payload["method_name"] = expression.method_name
+        payload["arguments"] = [
+            _serialize_expression(argument) for argument in expression.arguments
         ]
         return payload
     if isinstance(expression, IRCall):

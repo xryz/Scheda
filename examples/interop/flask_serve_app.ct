@@ -1,0 +1,6 @@
+using core.
+using webapps.
+
+Set app to make flask app using "Quality Monitor".
+Set app to add flask text page using app, "/", "Quality dashboard", "Status service online".
+Call serve flask app on port using app, 5000.

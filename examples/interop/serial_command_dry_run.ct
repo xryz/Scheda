@@ -1,0 +1,6 @@
+using io.
+using hardware.
+
+Set command to make serial command using "COM3", 115200, "LED ON\n".
+Set preview to dry run serial command using command.
+Show preview.

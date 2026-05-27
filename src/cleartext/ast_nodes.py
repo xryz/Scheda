@@ -86,6 +86,19 @@ class RepeatStatement(Node):
     body: list[Statement]
 
 
+@dataclass(frozen=True)
+class TryStatement(Node):
+    try_body: list[Statement]
+    otherwise_body: list[Statement]
+
+
+@dataclass(frozen=True)
+class WithStatement(Node):
+    manager: Expression
+    binding_name: str
+    body: list[Statement]
+
+
 Statement = Union[
     SetStatement,
     ShowStatement,
@@ -94,6 +107,8 @@ Statement = Union[
     FunctionDef,
     IfStatement,
     RepeatStatement,
+    TryStatement,
+    WithStatement,
 ]
 
 
@@ -123,6 +138,12 @@ class Identifier(Node):
 
 
 @dataclass(frozen=True)
+class FunctionReference(Node):
+    source_name: str
+    python_name: str
+
+
+@dataclass(frozen=True)
 class BinaryExpression(Node):
     left: Expression
     operator: Literal["+", "-", "*", "/", "==", ">", "<"]
@@ -140,6 +161,25 @@ class MapLiteral(Node):
 
 
 @dataclass(frozen=True)
+class MapAccess(Node):
+    collection: Expression
+    key: str
+
+
+@dataclass(frozen=True)
+class PropertyAccess(Node):
+    collection: Expression
+    property_name: str
+
+
+@dataclass(frozen=True)
+class MethodCall(Node):
+    collection: Expression
+    method_name: str
+    arguments: list[Expression]
+
+
+@dataclass(frozen=True)
 class FunctionCall(Node):
     name: str
     python_name: str
@@ -153,8 +193,12 @@ Expression = Union[
     FloatLiteral,
     BooleanLiteral,
     Identifier,
+    FunctionReference,
     BinaryExpression,
     ListLiteral,
     MapLiteral,
+    MapAccess,
+    PropertyAccess,
+    MethodCall,
     FunctionCall,
 ]

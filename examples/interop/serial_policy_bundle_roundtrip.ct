@@ -1,0 +1,13 @@
+using io.
+using hardware.
+
+Set command to make serial command using "loop://", 115200, "PING\n".
+Set trust to declare serial trust profile using ["loop://"], true, true, ["PING"], 16, 0.5.
+Set bundle to declare serial policy bundle using "loopback-default", trust, "baseline loopback serial trust policy".
+Set bundle_path to save serial policy bundle to file using bundle, "examples/output/serial_policy_bundle.json".
+Set loaded_bundle to load serial policy bundle from file using bundle_path.
+Set selected_trust to select trust profile from serial policy bundle using loaded_bundle.
+Set response to send serial command with policy bundle and rate limit using command, loaded_bundle, 0.75, 0.1.
+Show selected_trust["max_command_length"].
+Show response.
+Show bundle_path.

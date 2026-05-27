@@ -1,0 +1,7 @@
+using io.
+using hardware.
+
+Set command to make serial command using "loop://", 115200, "PING\n".
+Set capabilities to declare serial command capabilities using true, true.
+Set response to send serial command with capabilities using command, capabilities, 0.1.
+Show response.

@@ -1,0 +1,7 @@
+using core.
+using webapps.
+
+Set app to make fasthtml app using "Serve Modes".
+Set app to add fasthtml text page using app, "/", "Mode demo", "FastHTML mode controls".
+Call serve fasthtml app in development on port using app, 5001.
+Call serve fasthtml app in production on port using app, 5001.

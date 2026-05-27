@@ -35,7 +35,7 @@ def test_validate_contract_collisions_rejects_duplicate_source_name_in_library()
 
 def test_registry_loads_schema_defined_libraries() -> None:
     names = set(REGISTRY.keys())
-    assert {"core", "io", "email", "database"}.issubset(names)
+    assert {"core", "io", "email", "database", "result"}.issubset(names)
 
 
 def test_core_schema_exposes_iterable_function_contract() -> None:

@@ -1,0 +1,11 @@
+using core.
+using io.
+using webapps.
+
+To render status:
+  return "<h1>Factory OK</h1><p>Callback route wired from ClearText.</p>".
+
+Set app to make flask app using "Callback Route Demo".
+Set app to add flask callback page using app, "/status", callback render status.
+Set routes to describe flask routes using app.
+Show routes.

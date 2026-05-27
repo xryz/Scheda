@@ -34,6 +34,18 @@ concepts = ["route", "page"]
 keywords = ["flask", "html", "endpoint"]
 
 [[functions]]
+source_name = "add flask callback page"
+symbol_name = "webapps.add_flask_callback_page"
+parameter_names = ["app", "route", "handler"]
+parameter_types = ["object", "string", "object"]
+return_type = "object"
+python_expression = '(lambda route_text, endpoint: ({arg0}.add_url_rule(route_text, endpoint, {arg2}), {arg0})[-1])(str({arg1}), "cleartext_" + (str({arg1}).strip("/").replace("/", "_").replace("-", "_") or "home"))'
+aliases = ["register flask callback route"]
+category = "web app"
+concepts = ["route", "callback"]
+keywords = ["flask", "endpoint", "handler"]
+
+[[functions]]
 source_name = "describe flask routes"
 symbol_name = "webapps.describe_flask_routes"
 parameter_names = ["app"]
@@ -43,6 +55,42 @@ python_expression = '"flask routes=" + ", ".join(sorted(str(rule) for rule in {a
 category = "web app"
 concepts = ["introspection"]
 keywords = ["flask", "url map"]
+
+[[functions]]
+source_name = "serve flask app on port"
+symbol_name = "webapps.serve_flask_app_on_port"
+parameter_names = ["app", "port"]
+parameter_types = ["object", "integer"]
+return_type = "unknown"
+python_expression = '{arg0}.run(host="127.0.0.1", port=int({arg1}), debug=False)'
+aliases = ["run flask app on port"]
+category = "web app"
+concepts = ["server", "runtime"]
+keywords = ["flask", "port", "listen"]
+
+[[functions]]
+source_name = "serve flask app in development on port"
+symbol_name = "webapps.serve_flask_app_in_development_on_port"
+parameter_names = ["app", "port"]
+parameter_types = ["object", "integer"]
+return_type = "unknown"
+python_expression = '{arg0}.run(host="127.0.0.1", port=int({arg1}), debug=True, use_reloader=True)'
+aliases = ["run flask app in development on port"]
+category = "web app"
+concepts = ["server", "development runtime"]
+keywords = ["flask", "debug", "reload"]
+
+[[functions]]
+source_name = "serve flask app in production on port"
+symbol_name = "webapps.serve_flask_app_in_production_on_port"
+parameter_names = ["app", "port"]
+parameter_types = ["object", "integer"]
+return_type = "unknown"
+python_expression = '{arg0}.run(host="127.0.0.1", port=int({arg1}), debug=False, use_reloader=False)'
+aliases = ["run flask app in production on port"]
+category = "web app"
+concepts = ["server", "production runtime"]
+keywords = ["flask", "production", "stable"]
 
 [[functions]]
 source_name = "make fasthtml app"
@@ -69,6 +117,18 @@ concepts = ["route", "page"]
 keywords = ["fasthtml", "html", "endpoint"]
 
 [[functions]]
+source_name = "add fasthtml callback page"
+symbol_name = "webapps.add_fasthtml_callback_page"
+parameter_names = ["app", "route", "handler"]
+parameter_types = ["object", "string", "object"]
+return_type = "object"
+python_expression = '({arg0}.add_route(str({arg1}), {arg2}, methods=["GET"]), {arg0})[-1]'
+aliases = ["register fasthtml callback route"]
+category = "web app"
+concepts = ["route", "callback"]
+keywords = ["fasthtml", "endpoint", "handler"]
+
+[[functions]]
 source_name = "describe fasthtml app"
 symbol_name = "webapps.describe_fasthtml_app"
 parameter_names = ["app"]
@@ -78,3 +138,39 @@ python_expression = '"fasthtml app routes=" + ", ".join(sorted(set(str(getattr(r
 category = "web app"
 concepts = ["introspection"]
 keywords = ["fasthtml", "url map"]
+
+[[functions]]
+source_name = "serve fasthtml app on port"
+symbol_name = "webapps.serve_fasthtml_app_on_port"
+parameter_names = ["app", "port"]
+parameter_types = ["object", "integer"]
+return_type = "unknown"
+python_expression = '{arg0}.serve(host="127.0.0.1", port=int({arg1}))'
+aliases = ["run fasthtml app on port"]
+category = "web app"
+concepts = ["server", "runtime"]
+keywords = ["fasthtml", "port", "listen"]
+
+[[functions]]
+source_name = "serve fasthtml app in development on port"
+symbol_name = "webapps.serve_fasthtml_app_in_development_on_port"
+parameter_names = ["app", "port"]
+parameter_types = ["object", "integer"]
+return_type = "unknown"
+python_expression = '{arg0}.serve(host="127.0.0.1", port=int({arg1}), reload=True)'
+aliases = ["run fasthtml app in development on port"]
+category = "web app"
+concepts = ["server", "development runtime"]
+keywords = ["fasthtml", "reload", "development"]
+
+[[functions]]
+source_name = "serve fasthtml app in production on port"
+symbol_name = "webapps.serve_fasthtml_app_in_production_on_port"
+parameter_names = ["app", "port"]
+parameter_types = ["object", "integer"]
+return_type = "unknown"
+python_expression = '{arg0}.serve(host="127.0.0.1", port=int({arg1}), reload=False)'
+aliases = ["run fasthtml app in production on port"]
+category = "web app"
+concepts = ["server", "production runtime"]
+keywords = ["fasthtml", "production", "stable"]

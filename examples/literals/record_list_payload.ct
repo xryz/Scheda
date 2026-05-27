@@ -1,0 +1,5 @@
+using core.
+using io.
+
+Set rows to [{line: "A1", status: "stable"}, {line: "B1", status: "watch"}].
+Show rows.

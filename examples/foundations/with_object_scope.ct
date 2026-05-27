@@ -1,0 +1,8 @@
+using core.
+using io.
+
+Set payload to {line: "A1", status: "ok"}.
+With payload as active_payload:
+  Set line to method get on active_payload with "line".
+  Show line.
+Show payload.
