@@ -1602,6 +1602,55 @@ def test_cli_resolve_word_json_errors_on_ambiguous_dictionary_entry(
     assert exit_code == 1
     assert payload["ok"] is False
     assert payload["error"]["code"] == "CTP1102"
+    assert payload["error"]["suggestions"] == [
+        "vendor.a::quality score",
+        "vendor.b::quality score",
+    ]
+
+
+def test_cli_resolve_word_json_errors_on_unknown_namespace_word_with_suggestions(
+    tmp_path: Path, capsys
+) -> None:
+    (tmp_path / "cleartext.packages.toml").write_text(
+        'schema_version = "1"\n'
+        "\n"
+        "[resolver]\n"
+        'precedence = ["local", "explicit_namespace", "project_dictionary", "third_party", "first_party", "core_stdlib"]\n'
+        'ambiguity_policy = "error"\n'
+        'undefined_policy = "error"\n'
+        "\n"
+        "[[dictionary]]\n"
+        'name = "vendor_terms"\n'
+        'namespace = "vendor.quality"\n'
+        'kind = "third_party"\n'
+        'path = "dictionaries/vendor_terms.toml"\n',
+        encoding="utf-8",
+    )
+    dictionary_dir = tmp_path / "dictionaries"
+    dictionary_dir.mkdir(parents=True, exist_ok=True)
+    (dictionary_dir / "vendor_terms.toml").write_text(
+        "[[entry]]\n"
+        'source_name = "gaussian score"\n'
+        'target_name = "normal distribution cdf"\n'
+        'namespace = "vendor.quality"\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(
+        [
+            "resolve-word",
+            "vendor.unknown::gaussian score",
+            "--json",
+            "--path",
+            str(tmp_path / "cleartext.packages.toml"),
+        ]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 1
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "CTP1104"
+    assert "vendor.quality::gaussian score" in payload["error"]["suggestions"]
 
 
 def test_cli_resolve_word_json_errors_on_undefined_word(capsys) -> None:
@@ -1611,6 +1660,7 @@ def test_cli_resolve_word_json_errors_on_undefined_word(capsys) -> None:
     assert exit_code == 1
     assert payload["ok"] is False
     assert payload["error"]["code"] == "CTP1103"
+    assert payload["error"]["suggestions"] == []
 
 
 def test_cli_readability_plain_output(capsys) -> None:

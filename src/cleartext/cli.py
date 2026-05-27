@@ -761,6 +761,11 @@ def _resolve_word_command(word: str, path: Path | None, as_json: bool) -> int:
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 1
         print(error_payload["message"], file=sys.stderr)
+        suggestions = error_payload.get("suggestions")
+        if isinstance(suggestions, list) and suggestions:
+            print("Suggestions:", file=sys.stderr)
+            for suggestion in suggestions:
+                print(f"  - {suggestion}", file=sys.stderr)
         return 1
 
     assert resolution is not None
@@ -802,7 +807,7 @@ def _resolve_word_from_precedence(
     namespace: str | None,
     precedence: tuple[str, ...],
     aliases_by_step: dict[str, tuple[DictionaryAlias, ...]],
-) -> tuple[dict[str, str] | None, dict[str, object] | None]:
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
     for step in precedence:
         if step == "local":
             continue
@@ -834,6 +839,10 @@ def _resolve_word_from_precedence(
             continue
 
     if namespace is not None:
+        suggestions = _collect_namespace_suggestions(
+            base_name=base_name,
+            aliases_by_step=aliases_by_step,
+        )
         return None, {
             "code": "CTP1104",
             "title": "Unknown namespace-qualified word",
@@ -841,7 +850,12 @@ def _resolve_word_from_precedence(
                 f"Unknown namespace-qualified word `{query}`. "
                 "Define it in a dictionary or loaded library."
             ),
+            "suggestions": suggestions,
         }
+    suggestions = _collect_namespace_suggestions(
+        base_name=base_name,
+        aliases_by_step=aliases_by_step,
+    )
     return None, {
         "code": "CTP1103",
         "title": "Undefined word",
@@ -849,6 +863,7 @@ def _resolve_word_from_precedence(
             f"Undefined word `{query}`. "
             "Define it in local scope, libraries, or declared dictionaries."
         ),
+        "suggestions": suggestions,
     }
 
 
@@ -859,7 +874,7 @@ def _resolve_word_from_dictionary_step(
     namespace: str | None,
     step: str,
     aliases: tuple[DictionaryAlias, ...],
-) -> tuple[dict[str, str] | None, dict[str, object] | None]:
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
     matches = [
         entry
         for entry in aliases
@@ -878,6 +893,9 @@ def _resolve_word_from_dictionary_step(
                 }
             )
         )
+        suggestions = sorted(
+            {f"{entry.namespace}::{base_name}" for entry in matches if entry.namespace}
+        )
         return None, {
             "code": "CTP1102",
             "title": "Ambiguous word",
@@ -885,6 +903,7 @@ def _resolve_word_from_dictionary_step(
                 f"Dictionary word `{query}` is ambiguous in precedence step `{step}`: "
                 f"{choices}. Qualify the word with namespace."
             ),
+            "suggestions": suggestions,
         }
 
     target_name, target_namespace = next(iter(unique_targets))
@@ -904,8 +923,8 @@ def _resolve_word_from_library_step(
     query: str,
     base_name: str,
     namespace: str | None,
-) -> tuple[dict[str, str] | None, dict[str, object] | None]:
-    matches: list[dict[str, str]] = []
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    matches: list[dict[str, object]] = []
     for library in list_libraries():
         if namespace is not None and library.namespace != namespace:
             continue
@@ -946,6 +965,9 @@ def _resolve_word_from_library_step(
                 }
             )
         )
+        suggestions = sorted(
+            {f"{item['target_namespace']}::{base_name}" for item in unique_matches.values()}
+        )
         return None, {
             "code": "CTP1102",
             "title": "Ambiguous word",
@@ -953,6 +975,7 @@ def _resolve_word_from_library_step(
                 f"Word `{query}` is ambiguous across loaded libraries: "
                 f"{choices}. Qualify the word with namespace."
             ),
+            "suggestions": suggestions,
         }
     return next(iter(unique_matches.values())), None
 
@@ -962,6 +985,26 @@ def _split_namespace_qualified_word(word: str) -> tuple[str | None, str]:
         return None, word.strip()
     namespace, base_name = word.split("::", 1)
     return namespace.strip(), base_name.strip()
+
+
+def _collect_namespace_suggestions(
+    *,
+    base_name: str,
+    aliases_by_step: dict[str, tuple[DictionaryAlias, ...]],
+) -> list[str]:
+    suggestions: set[str] = set()
+    for step in ("project_dictionary", "third_party", "first_party"):
+        for entry in aliases_by_step.get(step, ()):
+            if entry.source_name != base_name:
+                continue
+            if entry.namespace:
+                suggestions.add(f"{entry.namespace}::{base_name}")
+    for library in list_libraries():
+        for function in library.functions:
+            names = (function.source_name, *function.aliases)
+            if base_name in names:
+                suggestions.add(f"{library.namespace}::{base_name}")
+    return sorted(suggestions)
 
 
 def _format_command(path: Path, stdout: bool, chain_delimiter: str) -> int:
