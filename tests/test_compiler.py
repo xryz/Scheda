@@ -1403,6 +1403,65 @@ def test_cli_format_stdout_supports_pipe_chain_delimiter(tmp_path: Path, capsys)
     assert "  |> and square.\n" in output
 
 
+def test_cli_format_check_reports_required_changes(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "format_check.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  - increment.\n"
+        "  * square.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["format", str(source_path), "--check"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "Formatting changes required" in captured.out
+    assert "  - increment.\n" in source_path.read_text(encoding="utf-8")
+
+
+def test_cli_format_check_reports_clean_file(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "format_clean.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  -> increment.\n"
+        "  -> square.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["format", str(source_path), "--check"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "Formatting is clean" in captured.out
+
+
+def test_cli_format_rejects_stdout_check_combo(tmp_path: Path, capsys) -> None:
+    source_path = tmp_path / "format_combo.ct"
+    source_path.write_text(
+        "using core.\n"
+        "using io.\n\n"
+        "Set result to 3:\n"
+        "  -> increment.\n"
+        "  -> square.\n"
+        "Show result.\n",
+        encoding="utf-8",
+    )
+
+    exit_code = main(["format", str(source_path), "--stdout", "--check"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "--stdout" in captured.err
+    assert "--check" in captured.err
+
+
 def test_cli_libraries_lists_loaded_contracts(capsys) -> None:
     exit_code = main(["libraries"])
 

@@ -178,6 +178,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="->",
         help="Preferred delimiter for multiline composition step lines.",
     )
+    format_parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Return exit code 2 when formatting changes are required.",
+    )
 
     search_parser = subcommands.add_parser(
         "search-functions",
@@ -398,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
             path=args.path,
             stdout=args.stdout,
             chain_delimiter=args.chain_delimiter,
+            check_only=args.check,
         )
     if args.command == "search-functions":
         return _search_functions_command(
@@ -1007,7 +1013,15 @@ def _collect_namespace_suggestions(
     return sorted(suggestions)
 
 
-def _format_command(path: Path, stdout: bool, chain_delimiter: str) -> int:
+def _format_command(
+    path: Path,
+    stdout: bool,
+    chain_delimiter: str,
+    check_only: bool,
+) -> int:
+    if stdout and check_only:
+        print("`--stdout` cannot be combined with `--check`.", file=sys.stderr)
+        return 1
     try:
         source = path.read_text(encoding="utf-8")
     except OSError as error:
@@ -1018,6 +1032,13 @@ def _format_command(path: Path, stdout: bool, chain_delimiter: str) -> int:
     if stdout:
         print(formatted, end="")
         return 0
+
+    if check_only:
+        if formatted == source:
+            print(f"Formatting is clean for {path}")
+            return 0
+        print(f"Formatting changes required for {path}")
+        return 2
 
     if formatted == source:
         print(f"No formatting changes for {path}")
