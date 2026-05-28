@@ -6,6 +6,17 @@ It is a compiler project, not an AI prompt interpreter. ClearText only accepts s
 
 This project is being vibe coded with Codex as a compiler engineering copilot.
 
+Public beta status: `v0.7.0-beta.1` (contributor-first).
+
+Start here:
+
+- Standard beta contract: `docs/public-beta-standard-dialect.md`
+- Migration policy: `docs/migration-policy.md`
+- Beta feedback process: `docs/beta-feedback-process.md`
+- Contributing guide: `CONTRIBUTING.md`
+- Roadmap: `ROADMAP.md`
+- Release and RC tracking: `docs/release-plan.md`, `docs/v1-rc-workboard.md`
+
 ## Install for Development
 
 ```powershell
@@ -36,6 +47,15 @@ Run a command through the activated environment in one step:
 .\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "cleartext compile examples/foundations/hello.ct --stdout"
 .\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "python -m pytest -q"
 .\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "python -c 'import sys; print(sys.version)'"
+```
+
+## 10-Minute Quickstart
+
+```powershell
+cleartext compile examples/foundations/hello.ct --stdout
+cleartext validate examples/foundations/hello.ct --json
+cleartext run-examples examples --json
+uv run pytest -q
 ```
 
 ## Compile a File
@@ -114,8 +134,6 @@ cleartext readability examples/foundations/hello.ct --json
 cleartext packages
 cleartext packages --json
 cleartext packages --path cleartext.packages.toml --json
-cleartext transpile-python scripts/sample.py --stdout
-cleartext transpile-python scripts/sample.py --allow-partial --json
 ```
 
 Library schemas can also define `python_expression` templates for semantic vocabulary
@@ -139,7 +157,7 @@ assumed_knowledge = ["CSV data", "mean", "summary statistics"]
 domain_knowledge = ["scientific Python", "quality analysis"]
 ```
 
-## Syntax
+## Public Beta Syntax
 
 ```cleartext
 using core.
@@ -173,7 +191,7 @@ To calculate sales tax:
 Set tax to calculate sales tax using 24.99 and 0.06.
 ```
 
-Supported v1 statements:
+Supported public beta statements:
 
 - `using library.`
 - `using library@version.` or `using namespace@version.`
@@ -216,19 +234,11 @@ Supported expressions:
 - function calls may use comma separators such as `calculate sales tax using 24.99, 0.06`
 - named arguments may use commas such as `add numbers using right as 2, left as 1`
 - explicit function composition such as `3 then increment then square`
-- composition may use commas, with or without `then`, such as `3, then increment, square` or `3, increment, and square`
-- composition may also use a colon lead-in, such as `3: increment, and square`
-- composition may also use semicolon chaining, such as `3; increment; and square`
-- composition may use pipe chaining, such as `3 |> increment |> and square`
-- composition may use arrow chaining, such as `3 -> increment -> and square`
-- composition may use indented chain blocks for modular note-style flow:
+- indented composition chains with canonical step delimiter `->`:
   - `Set result to 3:`
-  - `  increment.`
-  - `  and square.`
-- composition blocks may also use step delimiters:
   - `  -> increment.`
-  - `  |> and square.`
-- `examples/composition/composition_symbol_variants.ct` demonstrates these composition styles together
+  - `  -> and square.`
+- additional legacy composition variants remain accepted for compatibility in beta examples
 - each composition step passes the previous value as a single argument
 
 ## Philosophy
@@ -244,16 +254,15 @@ Contract-declared types now include `object` for opaque reference-style values p
 
 It does not "think through" application consequences. If duplicate email handling, database uniqueness, or another domain rule is required, that requirement must be declared by a loaded library contract.
 
-## Architecture Direction
+## Compiler Architecture
 
-ClearText is being shaped as a multi-layer compiler rather than an English-only tool:
+ClearText is implemented as a multi-layer compiler:
 
-- surface syntax frontend
+- surface syntax parser and semantic lowering
 - typed semantic IR
 - library and contract layer
 - backend code generation
 
-English-like ClearText is the first frontend. Python is the first backend. The intermediate representation is the boundary intended for future frontends, future backends, and reusable domain libraries.
 IR nodes now carry deterministic IDs, and function calls carry deterministic target IDs (`local:<symbol>` or `<namespace>@<version>:<symbol>`) to support composition and tooling workflows.
 IR expressions also carry resolved type metadata from the checker, so downstream tooling can consume type information directly from IR.
 
@@ -284,15 +293,9 @@ Possible fixes are limited to syntax or declared-contract fixes. The compiler do
 
 ## Roadmap
 
-- Phase 1: lexer, parser, AST, Set/Show/literals/variables/arithmetic, CLI, tests
-- Phase 2: fuller type checker, function definitions and calls, If/Otherwise
-- Phase 3: repeat loops, library registry, `using` validation, core/io libraries
-- Phase 4: email/database example libraries with explicit contracts
-- Phase 5: optional formatter, language server diagnostics, VS Code syntax highlighting
-
-Release timeline and sprint/commit cadence:
-
-- `docs/release-plan.md`
+- Contributor-facing roadmap: `ROADMAP.md`
+- Release checkpoints and RC tracking: `docs/release-plan.md`, `docs/v1-rc-workboard.md`
+- Design history and future exploration docs remain under `docs/`
 
 ## Windows Line Endings
 

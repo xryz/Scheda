@@ -14,7 +14,6 @@ from cleartext.packages import DictionaryAlias, load_packages_aliases, load_pack
 from cleartext.parser import parse_source
 from cleartext.typesys import TypeCheckResult, check_program
 
-
 _DEFAULT_RESOLVER_PRECEDENCE = (
     "local",
     "explicit_namespace",
@@ -619,7 +618,9 @@ def _resolve_program_dictionary_aliases(
     precedence = config.resolver.precedence or _DEFAULT_RESOLVER_PRECEDENCE
 
     local_function_names = {
-        statement.name for statement in program.statements if isinstance(statement, nodes.FunctionDef)
+        statement.name
+        for statement in program.statements
+        if isinstance(statement, nodes.FunctionDef)
     }
     library_name_index = _build_library_function_index()
     library_namespace_index = _build_library_namespace_function_index()
@@ -906,7 +907,12 @@ def _resolve_alias_by_precedence(
         unique_targets = {(item.target_name, item.namespace) for item in candidates}
         if len(unique_targets) > 1:
             choice_text = ", ".join(
-                sorted({f"{name} ({namespace or 'no-namespace'})" for name, namespace in unique_targets})
+                sorted(
+                    {
+                        f"{name} ({namespace or 'no-namespace'})"
+                        for name, namespace in unique_targets
+                    }
+                )
             )
             raise type_error(
                 (
@@ -1076,9 +1082,17 @@ def _rewrite_expression_call_names(
         )
     if isinstance(expression, nodes.BinaryExpression):
         return nodes.BinaryExpression(
-            left=_rewrite_expression_call_names(expression.left, rewrite_map, local_function_names),
+            left=_rewrite_expression_call_names(
+                expression.left,
+                rewrite_map,
+                local_function_names,
+            ),
             operator=expression.operator,
-            right=_rewrite_expression_call_names(expression.right, rewrite_map, local_function_names),
+            right=_rewrite_expression_call_names(
+                expression.right,
+                rewrite_map,
+                local_function_names,
+            ),
             span=expression.span,
         )
     if isinstance(expression, nodes.ListLiteral):

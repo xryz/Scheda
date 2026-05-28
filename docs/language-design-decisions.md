@@ -3,6 +3,10 @@
 Status: accepted direction for next implementation slices  
 Updated: 2026-05-26
 
+Public beta note:
+- This file includes accepted design directions across multiple horizons.
+- Public beta contract is defined in `docs/public-beta-standard-dialect.md`.
+
 This document translates open whitepaper design questions into concrete decisions and implementation targets.
 
 ## 1) Execution Model

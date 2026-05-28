@@ -56,7 +56,10 @@ def default_packages_path(cwd: Path | None = None) -> Path:
     return (cwd or Path.cwd()) / DEFAULT_PACKAGES_FILE
 
 
-def load_packages_config(path: Path | None = None, cwd: Path | None = None) -> PackagesConfig | None:
+def load_packages_config(
+    path: Path | None = None,
+    cwd: Path | None = None,
+) -> PackagesConfig | None:
     source_path = path or default_packages_path(cwd)
     source_path = source_path.resolve(strict=False)
     if not source_path.exists():
@@ -74,7 +77,9 @@ def serialize_packages_config(config: PackagesConfig) -> dict[str, Any]:
             "undefined_policy": config.resolver.undefined_policy,
         },
         "project_dictionary_path": (
-            str(config.project_dictionary_path) if config.project_dictionary_path is not None else None
+            str(config.project_dictionary_path)
+            if config.project_dictionary_path is not None
+            else None
         ),
         "dictionaries": [
             {
@@ -131,7 +136,9 @@ def _parse_packages_config(data: dict[str, Any], *, source_path: Path) -> Packag
         raise ValueError("`resolver` must be a table.")
 
     precedence_raw = resolver_raw.get("precedence")
-    if not isinstance(precedence_raw, list) or any(not isinstance(item, str) for item in precedence_raw):
+    if not isinstance(precedence_raw, list) or any(
+        not isinstance(item, str) for item in precedence_raw
+    ):
         raise ValueError("`resolver.precedence` must be an array of strings.")
     if not precedence_raw:
         raise ValueError("`resolver.precedence` must contain at least one entry.")

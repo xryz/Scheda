@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cleartext"
-version = "0.1.0"
+version = "0.7.0b1"
 description = "A deterministic controlled-English DSL that compiles to readable Python."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -39,3 +39,6 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = ["B905", "UP007", "UP042"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = ["E501"]

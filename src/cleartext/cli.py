@@ -621,7 +621,6 @@ def _compile_command(
 
 
 def _packages_command(path: Path | None, as_json: bool) -> int:
-    source_path = path
     try:
         config = load_packages_config(path=path)
     except (OSError, ValueError) as error:

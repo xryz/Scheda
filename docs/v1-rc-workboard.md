@@ -28,7 +28,7 @@ Meaning:
 | Interop error boundaries and fallback controls | Done | `test_compiles_try_otherwise_statement`, `_cleartext_interop_guard` compiler assertions | Explicit failure handling path exists |
 | Discoverability and dependency diagnostics (`search-functions`, `libraries --check-deps`, `run-examples`) | Done | CLI tests in `tests/test_compiler.py` | Tooling visibility path present |
 | Entrypoint/export and callback wiring for app flows | Done | `test_compile_file_entrypoint_export_uses_first_export`, `test_compiles_flask_callback_route_with_explicit_callback_reference`, parser callback reference tests | Callback registration not helper-hidden |
-| Full regression suite green on current branch | Done | `uv run pytest -q` -> `447 passed in 1.17s` on 2026-05-27 | Keep this line current when rerunning |
+| Full regression suite green on current branch | Done | `uv run pytest -q` -> `447 passed in 1.29s`; `uv run ruff check .` -> `All checks passed!` on 2026-05-27 | Keep this line current when rerunning |
 | [A] Persistent serial policy storage/lookup vocabulary | Done | `serial_policy_bundle_roundtrip` example + compiler coverage + G7 evidence stub | Policy bundle portability now implemented and verified on current branch |
 | [B] Hardware identity attestation hooks for trust gating | Done | `serial_attestation_guard_allowed/denied` examples + compiler coverage + G8 evidence stub | Attestation hooks now implemented and regression-checked on current branch |
 | [C] Standardized cross-library artifact metadata contracts | Done | `artifact_metadata_probe` shared-contract flow + normalization/merge compiler coverage + G9 evidence stub | Shared metadata contract now implemented and verified on current branch |
@@ -94,6 +94,7 @@ Use this as append-only log of RC-relevant status changes.
 | 2026-05-27 | Blocker `[B]` implemented and gate `G8` moved to `Done` with evidence bundle. | Increased blocker completion to `2/3`; shifted execution focus to `[C]`. |
 | 2026-05-27 | Blocker `[C]` implemented and gate `G9` moved to `Done` with evidence bundle. | Completed blocker implementation gates (`3/3`); remaining work is RC candidate recertification (`G1..G6`). |
 | 2026-05-27 | RC candidate recertification (`G1..G6`) completed and decision moved to `READY`. | Final gate audit closed with command evidence across all required RC proofs. |
+| 2026-05-27 | Lint recertification added (`uv run ruff check .` -> `All checks passed!`) alongside full-suite run. | Beta release gate alignment improved: tests + lint now both evidenced as green on candidate worktree. |
 
 Changelog rules:
 
@@ -569,7 +570,7 @@ Evidence quality legend:
 | G3 | Proved | Candidate guard/fallback recertification command passed with expected scope (`4 passed, 330 deselected`). |
 | G4 | Proved | Candidate CLI diagnostics recertification command passed with expected scope (`21 passed, 313 deselected`). |
 | G5 | Proved | Candidate callback/entrypoint recertification command passed with expected scope (`9 passed, 325 deselected`). |
-| G6 | Proved | Candidate full-suite recertification command passed (`447 passed in 1.26s`). |
+| G6 | Proved | Candidate full-suite + lint recertification commands passed (`447 passed in 1.29s`; `All checks passed!`). |
 | G7 | Proved | Blocker `[A]` checklist complete with focused + regression evidence captured. |
 | G8 | Proved | Blocker `[B]` checklist complete with focused + regression evidence captured. |
 | G9 | Proved | Blocker `[C]` checklist complete with focused + matrix evidence captured. |
@@ -732,7 +733,7 @@ Fill these only on RC candidate commit to satisfy completion audit.
 ### Stub: G6 recertification
 
 - Candidate commit/reference: `6b9ba09c859e75930668501d65a3e9b6df93ec66 + current local worktree`
-- Command(s): `uv run pytest -q` -> `447 passed in 1.26s`
+- Command(s): `uv run pytest -q` -> `447 passed in 1.29s`; `uv run ruff check .` -> `All checks passed!`
 - Result summary: `Full suite green on candidate reference`
 - Evidence links/log refs: `Latest command outputs (2026-05-27)` in this file.
 
@@ -763,7 +764,8 @@ Latest command outputs (2026-05-27):
 - `uv run pytest -q tests/test_compiler.py -k "try_otherwise or interop_guard"` -> `4 passed, 330 deselected in 0.08s`
 - `uv run pytest -q tests/test_compiler.py -k "search_functions or check_deps or run_examples"` -> `21 passed, 313 deselected in 0.15s`
 - `uv run pytest -q tests/test_compiler.py -k "callback_route or callback_reference or entrypoint_export"` -> `9 passed, 325 deselected in 0.09s`
-- `uv run pytest -q` -> `447 passed in 1.26s`
+- `uv run pytest -q` -> `447 passed in 1.29s`
+- `uv run ruff check .` -> `All checks passed!`
 - `uv run pytest -q tests/test_compiler.py -k "serial and attest"` -> `9 passed, 325 deselected in 0.21s`
 - `uv run pytest -q tests/test_compiler.py -k "serial_trust_profile_guard or serial_rate_limit_audit"` -> `7 passed, 327 deselected in 0.17s`
 - `uv run pytest -q tests/test_compiler.py -k "artifact_metadata or metadata"` -> `6 passed, 328 deselected in 0.18s`

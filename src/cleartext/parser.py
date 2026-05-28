@@ -411,13 +411,19 @@ class Parser:
                     colon_parts = _split_colon_composition_chain(text)
                     if len(colon_parts) > 1:
                         if not _is_valid_composition_shorthand(text, colon_parts):
-                            raise syntax_error("Expected a function name in composition chain.", span)
+                            raise syntax_error(
+                                "Expected a function name in composition chain.",
+                                span,
+                            )
                         chain_parts = colon_parts
                     else:
                         semicolon_parts = _split_semicolon_composition_chain(text)
                         if len(semicolon_parts) > 1:
                             if not _is_valid_composition_shorthand(text, semicolon_parts):
-                                raise syntax_error("Expected a function name in composition chain.", span)
+                                raise syntax_error(
+                                    "Expected a function name in composition chain.",
+                                    span,
+                                )
                             chain_parts = semicolon_parts
                         else:
                             shorthand_parts = _split_composition_chain_without_then(text)

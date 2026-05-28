@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 
-
 _SET_BLOCK_PATTERN = re.compile(r"^\s*Set [A-Za-z_][A-Za-z0-9_]* to .+:\s*$")
 
 

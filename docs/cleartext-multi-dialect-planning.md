@@ -364,3 +364,7 @@ ClearText becomes capable of bridging:
 while preserving one coherent execution model.
 
 That aligns strongly with the long-term project vision.
+# Note
+
+This document is design exploration and not part of the public beta language contract.
+For public beta commitments, use `docs/public-beta-standard-dialect.md`.
