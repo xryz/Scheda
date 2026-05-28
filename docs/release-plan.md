@@ -48,10 +48,12 @@ Positioning:
 ## Active hardening queue (GitHub)
 
 - Milestone: `v0.7.x hardening`
-- `#6` parser edge-case and diagnostics hardening
-- `#7` cookbook-quality example expansion
-- `#5` integration compatibility check matrix
-- `#4` weekly beta feedback triage kickoff
+- Completed baseline issues (closed 2026-05-28):
+  - `#6` parser edge-case and diagnostics hardening
+  - `#7` cookbook-quality example expansion
+  - `#5` integration compatibility check matrix
+- Ongoing feedback loop:
+  - `#4` weekly beta feedback triage kickoff
 - Compatibility baseline doc: `docs/integration-compatibility-matrix.md`
 - Cookbook baseline doc: `docs/cookbook-index.md`
 

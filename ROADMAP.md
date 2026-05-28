@@ -29,10 +29,12 @@ Focus:
 Current tracking artifacts:
 
 - GitHub milestone: `v0.7.x hardening`
-- Issue `#6`: parser edge-case and diagnostics hardening
-- Issue `#7`: cookbook-quality example expansion
-- Issue `#5`: integration compatibility check matrix
-- Issue `#4`: weekly beta feedback triage kickoff
+- Completed baseline issues (closed 2026-05-28):
+  - Issue `#6`: parser edge-case and diagnostics hardening
+  - Issue `#7`: cookbook-quality example expansion
+  - Issue `#5`: integration compatibility check matrix
+- Active loop:
+  - Issue `#4`: weekly beta feedback triage kickoff
 - Baseline matrix doc: `docs/integration-compatibility-matrix.md`
 
 ## Toward v1.0
