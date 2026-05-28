@@ -37,6 +37,14 @@ Positioning:
 5. External feedback loop active
    - weekly `beta-feedback` triage and tracked fixes for top friction themes.
 
+## Current beta evidence (2026-05-28)
+
+- Tag published: `v0.7.0-beta.1`
+- GitHub prerelease: `https://github.com/xryz/ClearText-Lang/releases/tag/v0.7.0-beta.1`
+- Quality gate snapshot:
+  - `uv run ruff check .` -> `All checks passed!`
+  - `uv run pytest -q` -> `447 passed in 1.28s`
+
 ## After beta
 
 Near-term hardening (`v0.7.x`):
