@@ -15,6 +15,10 @@ _FUNCTION_REF_RE = re.compile(
     r"(?:[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*::)?"
     r"[A-Za-z_][A-Za-z0-9_]*(?: [A-Za-z_][A-Za-z0-9_]*)*\Z"
 )
+_COMPOSITION_NAME_HINT = (
+    "Expected a function name in composition chain. "
+    "Use a function name after each chain step."
+)
 
 
 @dataclass
@@ -397,13 +401,13 @@ class Parser:
         arrow_parts = _split_arrow_composition_chain(text)
         if len(arrow_parts) > 1:
             if not _is_valid_composition_shorthand(text, arrow_parts):
-                raise syntax_error("Expected a function name in composition chain.", span)
+                raise syntax_error(_COMPOSITION_NAME_HINT, span)
             chain_parts = arrow_parts
         else:
             pipe_parts = _split_pipe_composition_chain(text)
             if len(pipe_parts) > 1:
                 if not _is_valid_composition_shorthand(text, pipe_parts):
-                    raise syntax_error("Expected a function name in composition chain.", span)
+                    raise syntax_error(_COMPOSITION_NAME_HINT, span)
                 chain_parts = pipe_parts
             else:
                 chain_parts = _split_composition_chain(text)
@@ -411,19 +415,13 @@ class Parser:
                     colon_parts = _split_colon_composition_chain(text)
                     if len(colon_parts) > 1:
                         if not _is_valid_composition_shorthand(text, colon_parts):
-                            raise syntax_error(
-                                "Expected a function name in composition chain.",
-                                span,
-                            )
+                            raise syntax_error(_COMPOSITION_NAME_HINT, span)
                         chain_parts = colon_parts
                     else:
                         semicolon_parts = _split_semicolon_composition_chain(text)
                         if len(semicolon_parts) > 1:
                             if not _is_valid_composition_shorthand(text, semicolon_parts):
-                                raise syntax_error(
-                                    "Expected a function name in composition chain.",
-                                    span,
-                                )
+                                raise syntax_error(_COMPOSITION_NAME_HINT, span)
                             chain_parts = semicolon_parts
                         else:
                             shorthand_parts = _split_composition_chain_without_then(text)
@@ -439,7 +437,7 @@ class Parser:
                 normalized_part = _strip_leading_composition_joiner(part)
                 if not _FUNCTION_NAME_RE.fullmatch(normalized_part):
                     raise syntax_error(
-                        "Expected a function name in composition chain.",
+                        _COMPOSITION_NAME_HINT,
                         _offset_span(span, offset),
                     )
                 current = nodes.FunctionCall(

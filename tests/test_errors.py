@@ -228,6 +228,33 @@ def test_then_composition_requires_function_name_segment() -> None:
 
     assert error.value.code == "CT1001"
     assert "Expected a function name in composition chain." in error.value.message
+    assert "Use a function name after each chain step." in error.value.message
+
+
+def test_arrow_composition_requires_function_name_segment_with_hint() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set result to 3 -> -> square.\n"
+        )
+
+    assert error.value.code == "CT1001"
+    assert "Expected a function name in composition chain." in error.value.message
+    assert "Use a function name after each chain step." in error.value.message
+
+
+def test_semicolon_composition_requires_function_name_segment_with_hint() -> None:
+    with pytest.raises(ClearTextError) as error:
+        compile_source(
+            "using core.\n"
+            "using io.\n\n"
+            "Set result to 3; ; square.\n"
+        )
+
+    assert error.value.code == "CT1001"
+    assert "Expected a function name in composition chain." in error.value.message
+    assert "Use a function name after each chain step." in error.value.message
 
 
 def test_use_requires_file_path_context() -> None:
