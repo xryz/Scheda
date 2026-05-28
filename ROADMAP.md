@@ -26,6 +26,14 @@ Focus:
 - Weekly public beta feedback triage with measured friction reduction.
 - Migration-policy-first release discipline for any behavior changes.
 
+Current tracking artifacts:
+
+- GitHub milestone: `v0.7.x hardening`
+- Issue `#6`: parser edge-case and diagnostics hardening
+- Issue `#7`: cookbook-quality example expansion
+- Issue `#5`: integration compatibility check matrix
+- Issue `#4`: weekly beta feedback triage kickoff
+
 ## Toward v1.0
 
 Focus:

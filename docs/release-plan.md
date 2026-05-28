@@ -45,6 +45,14 @@ Positioning:
   - `uv run ruff check .` -> `All checks passed!`
   - `uv run pytest -q` -> `447 passed in 1.28s`
 
+## Active hardening queue (GitHub)
+
+- Milestone: `v0.7.x hardening`
+- `#6` parser edge-case and diagnostics hardening
+- `#7` cookbook-quality example expansion
+- `#5` integration compatibility check matrix
+- `#4` weekly beta feedback triage kickoff
+
 ## After beta
 
 Near-term hardening (`v0.7.x`):
