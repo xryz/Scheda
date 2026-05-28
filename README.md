@@ -13,6 +13,7 @@ Start here:
 - Standard beta contract: `docs/public-beta-standard-dialect.md`
 - Migration policy: `docs/migration-policy.md`
 - Beta feedback process: `docs/beta-feedback-process.md`
+- Cookbook examples: `docs/cookbook-index.md`
 - Contributing guide: `CONTRIBUTING.md`
 - Roadmap: `ROADMAP.md`
 - Release and RC tracking: `docs/release-plan.md`, `docs/v1-rc-workboard.md`

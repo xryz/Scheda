@@ -53,6 +53,7 @@ Positioning:
 - `#5` integration compatibility check matrix
 - `#4` weekly beta feedback triage kickoff
 - Compatibility baseline doc: `docs/integration-compatibility-matrix.md`
+- Cookbook baseline doc: `docs/cookbook-index.md`
 
 ## After beta
 
@@ -74,6 +75,7 @@ Toward `v1.0`:
 - Migration policy: `docs/migration-policy.md`
 - Beta feedback process: `docs/beta-feedback-process.md`
 - Integration compatibility matrix: `docs/integration-compatibility-matrix.md`
+- Cookbook index: `docs/cookbook-index.md`
 - Contributor guide: `CONTRIBUTING.md`
 - Roadmap: `ROADMAP.md`
 - RC progress board: `docs/v1-rc-workboard.md`
