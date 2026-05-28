@@ -35,3 +35,9 @@ jobs:
 
       - name: Pytest
         run: uv run pytest -q
+
+      - name: Run curated foundations examples (strict)
+        run: PYTHONPATH=src uv run python -m cleartext.cli run-examples examples/foundations --strict-skips --json
+
+      - name: Run curated literals examples (strict)
+        run: PYTHONPATH=src uv run python -m cleartext.cli run-examples examples/literals --strict-skips --json
