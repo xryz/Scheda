@@ -52,6 +52,7 @@ Positioning:
 - `#7` cookbook-quality example expansion
 - `#5` integration compatibility check matrix
 - `#4` weekly beta feedback triage kickoff
+- Compatibility baseline doc: `docs/integration-compatibility-matrix.md`
 
 ## After beta
 
@@ -72,6 +73,7 @@ Toward `v1.0`:
 - Public beta contract: `docs/public-beta-standard-dialect.md`
 - Migration policy: `docs/migration-policy.md`
 - Beta feedback process: `docs/beta-feedback-process.md`
+- Integration compatibility matrix: `docs/integration-compatibility-matrix.md`
 - Contributor guide: `CONTRIBUTING.md`
 - Roadmap: `ROADMAP.md`
 - RC progress board: `docs/v1-rc-workboard.md`

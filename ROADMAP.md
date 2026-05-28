@@ -33,6 +33,7 @@ Current tracking artifacts:
 - Issue `#7`: cookbook-quality example expansion
 - Issue `#5`: integration compatibility check matrix
 - Issue `#4`: weekly beta feedback triage kickoff
+- Baseline matrix doc: `docs/integration-compatibility-matrix.md`
 
 ## Toward v1.0
 
