@@ -118,7 +118,7 @@ return_type = "integer"
 python_expression = '({arg0}) % (2 ** ({arg1}))'
 
 [[functions]]
-source_name = "both"
+source_name = "conjunction"
 category = "boolean"
 concepts = ["logical conjunction"]
 keywords = ["and", "both", "conjunction"]
@@ -129,7 +129,7 @@ return_type = "boolean"
 python_expression = 'bool({arg0}) and bool({arg1})'
 
 [[functions]]
-source_name = "either"
+source_name = "disjunction"
 category = "boolean"
 concepts = ["logical disjunction"]
 keywords = ["or", "either", "disjunction"]
@@ -435,3 +435,14 @@ symbol_name = "reverse.number_value"
 parameter_types = ["string"]
 return_type = "float"
 python_expression = 'float({arg0})'
+
+[[functions]]
+source_name = "integer from boolean"
+category = "conversion"
+concepts = ["boolean to integer"]
+keywords = ["integer", "boolean", "convert"]
+examples = ["Set flag_value to integer from boolean using ok."]
+symbol_name = "reverse.integer_from_boolean"
+parameter_types = ["boolean"]
+return_type = "integer"
+python_expression = '1 if {arg0} else 0'
