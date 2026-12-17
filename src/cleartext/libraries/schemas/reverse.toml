@@ -1,0 +1,360 @@
+name = "reverse"
+namespace = "cleartext.reverse"
+version = "0.1.0"
+description = "Reverse-engineering primitives: C integer semantics (truncated division and remainder), bitwise and shift operations, width wrapping, boolean and comparison helpers, and text/list/map accessors."
+reading_level = "general literacy with basic arithmetic"
+assumed_knowledge = ["variables", "functions", "integers"]
+domain_knowledge = ["C integer semantics", "bitwise arithmetic", "fixed-width wrapping"]
+python_imports = []
+
+[[functions]]
+source_name = "remainder"
+category = "C integer semantics"
+concepts = ["C modulo", "sign follows dividend"]
+keywords = ["modulo", "mod", "remainder", "C %"]
+examples = ["Set r to remainder using a and b."]
+symbol_name = "reverse.remainder"
+parameter_types = ["integer", "integer"]
+return_type = "integer"
+python_expression = '(abs({arg0}) % abs({arg1})) * (-1 if {arg0} < 0 else 1)'
+
+[[functions]]
+source_name = "integer divide"
+category = "C integer semantics"
+concepts = ["truncating division", "toward zero"]
+keywords = ["divide", "quotient", "C /", "truncate"]
+examples = ["Set q to integer divide using a and b."]
+symbol_name = "reverse.integer_divide"
+parameter_types = ["integer", "integer"]
+return_type = "integer"
+python_expression = '(abs({arg0}) // abs({arg1})) * (-1 if ({arg0} < 0) != ({arg1} < 0) else 1)'
+
+[[functions]]
+source_name = "bitwise and"
+category = "bitwise"
+concepts = ["bitwise conjunction"]
+keywords = ["bitwise", "and", "&"]
+examples = ["Set v to bitwise and using a and b."]
+symbol_name = "reverse.bitwise_and"
+parameter_types = ["integer", "integer"]
+return_type = "integer"
+python_expression = '({arg0}) & ({arg1})'
+
+[[functions]]
+source_name = "bitwise or"
+category = "bitwise"
+concepts = ["bitwise disjunction"]
+keywords = ["bitwise", "or", "|"]
+examples = ["Set v to bitwise or using a and b."]
+symbol_name = "reverse.bitwise_or"
+parameter_types = ["integer", "integer"]
+return_type = "integer"
+python_expression = '({arg0}) | ({arg1})'
+
+[[functions]]
+source_name = "bitwise xor"
+category = "bitwise"
+concepts = ["bitwise exclusive or"]
+keywords = ["bitwise", "xor", "^"]
+examples = ["Set v to bitwise xor using a and b."]
+symbol_name = "reverse.bitwise_xor"
+parameter_types = ["integer", "integer"]
+return_type = "integer"
+python_expression = '({arg0}) ^ ({arg1})'
+
+[[functions]]
+source_name = "bitwise not"
+category = "bitwise"
+concepts = ["bitwise complement"]
+keywords = ["bitwise", "not", "~"]
+examples = ["Set v to bitwise not using a."]
+symbol_name = "reverse.bitwise_not"
+parameter_types = ["integer"]
+return_type = "integer"
+python_expression = '~({arg0})'
+
+[[functions]]
+source_name = "shift left"
+category = "bitwise"
+concepts = ["left shift"]
+keywords = ["shift", "left", "<<"]
+examples = ["Set v to shift left using a and 3."]
+symbol_name = "reverse.shift_left"
+parameter_types = ["integer", "integer"]
+return_type = "integer"
+python_expression = '({arg0}) << ({arg1})'
+
+[[functions]]
+source_name = "shift right"
+category = "bitwise"
+concepts = ["right shift", "arithmetic shift"]
+keywords = ["shift", "right", ">>"]
+examples = ["Set v to shift right using a and 1."]
+symbol_name = "reverse.shift_right"
+parameter_types = ["integer", "integer"]
+return_type = "integer"
+python_expression = '({arg0}) >> ({arg1})'
+
+[[functions]]
+source_name = "wrap signed"
+category = "widths"
+concepts = ["two's complement wrap", "signed width"]
+keywords = ["wrap", "signed", "int32", "width"]
+examples = ["Set v to wrap signed using a and 32."]
+symbol_name = "reverse.wrap_signed"
+parameter_types = ["integer", "integer"]
+return_type = "integer"
+python_expression = '((({arg0}) + 2 ** (({arg1}) - 1)) % (2 ** ({arg1})) - 2 ** (({arg1}) - 1))'
+
+[[functions]]
+source_name = "wrap unsigned"
+category = "widths"
+concepts = ["unsigned width wrap", "bit mask"]
+keywords = ["wrap", "unsigned", "uint32", "mask"]
+examples = ["Set v to wrap unsigned using a and 32."]
+symbol_name = "reverse.wrap_unsigned"
+parameter_types = ["integer", "integer"]
+return_type = "integer"
+python_expression = '({arg0}) % (2 ** ({arg1}))'
+
+[[functions]]
+source_name = "both"
+category = "boolean"
+concepts = ["logical conjunction"]
+keywords = ["and", "both", "conjunction"]
+examples = ["Set ok to both using a and b."]
+symbol_name = "reverse.both"
+parameter_types = ["boolean", "boolean"]
+return_type = "boolean"
+python_expression = 'bool({arg0}) and bool({arg1})'
+
+[[functions]]
+source_name = "either"
+category = "boolean"
+concepts = ["logical disjunction"]
+keywords = ["or", "either", "disjunction"]
+examples = ["Set ok to either using a and b."]
+symbol_name = "reverse.either"
+parameter_types = ["boolean", "boolean"]
+return_type = "boolean"
+python_expression = 'bool({arg0}) or bool({arg1})'
+
+[[functions]]
+source_name = "negate"
+category = "boolean"
+concepts = ["logical negation"]
+keywords = ["not", "negate"]
+examples = ["Set ok to negate using a."]
+symbol_name = "reverse.negate"
+parameter_types = ["boolean"]
+return_type = "boolean"
+python_expression = 'not bool({arg0})'
+
+[[functions]]
+source_name = "differs"
+category = "comparison"
+concepts = ["inequality"]
+keywords = ["not equal", "!="]
+examples = ["Set ok to differs using a and b."]
+symbol_name = "reverse.differs"
+parameter_types = ["integer", "integer"]
+return_type = "boolean"
+python_expression = '({arg0}) != ({arg1})'
+
+[[functions]]
+source_name = "at most"
+category = "comparison"
+concepts = ["less than or equal"]
+keywords = ["<=", "at most"]
+examples = ["Set ok to at most using a and b."]
+symbol_name = "reverse.at_most"
+parameter_types = ["integer", "integer"]
+return_type = "boolean"
+python_expression = '({arg0}) <= ({arg1})'
+
+[[functions]]
+source_name = "at least"
+category = "comparison"
+concepts = ["greater than or equal"]
+keywords = [">=", "at least"]
+examples = ["Set ok to at least using a and b."]
+symbol_name = "reverse.at_least"
+parameter_types = ["integer", "integer"]
+return_type = "boolean"
+python_expression = '({arg0}) >= ({arg1})'
+
+[[functions]]
+source_name = "length of"
+category = "collections"
+concepts = ["collection size"]
+keywords = ["length", "size", "count"]
+examples = ["Set n to length of using values."]
+symbol_name = "reverse.length_of"
+parameter_types = ["unknown"]
+return_type = "integer"
+python_expression = 'len({arg0})'
+
+[[functions]]
+source_name = "item at"
+category = "collections"
+concepts = ["element access"]
+keywords = ["index", "item", "at"]
+examples = ["Set x to item at using values and 0."]
+symbol_name = "reverse.item_at"
+parameter_types = ["unknown", "integer"]
+return_type = "unknown"
+python_expression = '({arg0})[{arg1}]'
+
+[[functions]]
+source_name = "slice of"
+category = "text"
+concepts = ["text slice"]
+keywords = ["slice", "substring", "text"]
+examples = ["Set part to slice of using text and 1 and 3."]
+symbol_name = "reverse.slice_of"
+parameter_types = ["string", "integer", "integer"]
+return_type = "string"
+python_expression = '({arg0})[{arg1}:{arg2}]'
+
+[[functions]]
+source_name = "character code"
+category = "text"
+concepts = ["character to code point"]
+keywords = ["ord", "code", "character"]
+examples = ["Set c to character code using text."]
+symbol_name = "reverse.character_code"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = 'ord({arg0})'
+
+[[functions]]
+source_name = "from character code"
+category = "text"
+concepts = ["code point to character"]
+keywords = ["chr", "character", "code"]
+examples = ["Set text to from character code using 65."]
+symbol_name = "reverse.from_character_code"
+parameter_types = ["integer"]
+return_type = "string"
+python_expression = 'chr({arg0})'
+
+[[functions]]
+source_name = "text of"
+category = "text"
+concepts = ["value to text"]
+keywords = ["string", "text", "convert"]
+examples = ["Set s to text of using value."]
+symbol_name = "reverse.text_of"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'str({arg0})'
+
+[[functions]]
+source_name = "integer of text"
+category = "text"
+concepts = ["parse integer", "text to integer"]
+keywords = ["parse", "integer", "text"]
+examples = ["Set n to integer of text using text."]
+symbol_name = "reverse.integer_of_text"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = 'int({arg0})'
+
+[[functions]]
+source_name = "split text"
+category = "text"
+concepts = ["text splitting"]
+keywords = ["split", "text", "delimiter"]
+examples = ["Set parts to split text using text and \" \". "]
+symbol_name = "reverse.split_text"
+parameter_types = ["string", "string"]
+return_type = "iterable[string]"
+python_expression = '({arg0}).split({arg1})'
+
+[[functions]]
+source_name = "join text"
+category = "text"
+concepts = ["text joining"]
+keywords = ["join", "text", "separator"]
+examples = ["Set line to join text using parts and \", \"."]
+symbol_name = "reverse.join_text"
+parameter_types = ["unknown", "string"]
+return_type = "string"
+python_expression = '({arg1}).join({arg0})'
+
+[[functions]]
+source_name = "text contains"
+category = "text"
+concepts = ["substring test"]
+keywords = ["contains", "text", "substring"]
+examples = ["Set ok to text contains using text and \"abc\"."]
+symbol_name = "reverse.text_contains"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = '({arg1}) in ({arg0})'
+
+[[functions]]
+source_name = "list with"
+category = "collections"
+concepts = ["append to list", "new list"]
+keywords = ["list", "append", "add"]
+examples = ["Set values to list with using values and 4."]
+symbol_name = "reverse.list_with"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '({arg0}) + [{arg1}]'
+
+[[functions]]
+source_name = "map value"
+category = "collections"
+concepts = ["dynamic map access"]
+keywords = ["map", "key", "lookup"]
+examples = ["Set v to map value using payload and \"line\"."]
+symbol_name = "reverse.map_value"
+parameter_types = ["unknown", "string"]
+return_type = "unknown"
+python_expression = '({arg0})[{arg1}]'
+
+[[functions]]
+source_name = "map with"
+category = "collections"
+concepts = ["map insert", "new map"]
+keywords = ["map", "insert", "set key"]
+examples = ["Set m to map with using m and \"k\" and 1."]
+symbol_name = "reverse.map_with"
+parameter_types = ["unknown", "string", "unknown"]
+return_type = "unknown"
+python_expression = '{{**{arg0}, {arg1}: {arg2}}}'
+
+[[functions]]
+source_name = "has key"
+category = "collections"
+concepts = ["map key presence"]
+keywords = ["map", "key", "contains"]
+examples = ["Set ok to has key using payload and \"line\"."]
+symbol_name = "reverse.has_key"
+parameter_types = ["unknown", "string"]
+return_type = "boolean"
+python_expression = '({arg1}) in ({arg0})'
+
+[[functions]]
+source_name = "replace text"
+category = "text"
+concepts = ["text substitution"]
+keywords = ["replace", "substitute", "text"]
+examples = ["Set s to replace text using text and \"_\" and \" \"."]
+symbol_name = "reverse.replace_text"
+parameter_types = ["string", "string", "string"]
+return_type = "string"
+python_expression = '({arg0}).replace({arg1}, {arg2})'
+
+[[functions]]
+source_name = "find text"
+category = "text"
+concepts = ["substring position"]
+keywords = ["find", "search", "position"]
+examples = ["Set i to find text using text and \"x\"."]
+symbol_name = "reverse.find_text"
+parameter_types = ["string", "string"]
+return_type = "integer"
+python_expression = '({arg0}).find({arg1})'
