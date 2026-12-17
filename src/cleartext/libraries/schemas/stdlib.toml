@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import csv", "import functools", "import json", "import pathlib", "import urllib.request"]
+python_imports = ["import csv", "import functools", "import json", "import pathlib", "import sys", "import urllib.request"]
 
 [[functions]]
 source_name = "walk filesystem paths"
@@ -70,3 +70,25 @@ symbol_name = "stdlib.sum_numbers_in_csv_column"
 parameter_types = ["string", "string"]
 return_type = "float"
 python_expression = 'sum(float(row[{arg1}]) for row in csv.DictReader(pathlib.Path({arg0}).read_text(encoding="utf-8").splitlines()))'
+
+[[functions]]
+source_name = "command line arguments"
+category = "process"
+concepts = ["script arguments"]
+keywords = ["arguments", "argv", "command line"]
+examples = ["Set args to command line arguments."]
+symbol_name = "stdlib.command_line_arguments"
+parameter_types = ["string"]
+return_type = "iterable[string]"
+python_expression = 'sys.argv[1:]'
+
+[[functions]]
+source_name = "write text to file"
+category = "filesystem"
+concepts = ["file writing", "saving text"]
+keywords = ["write", "save", "file", "text"]
+examples = ["Set count to write text to file using path and text."]
+symbol_name = "stdlib.write_text_to_file"
+parameter_types = ["string", "string"]
+return_type = "integer"
+python_expression = 'pathlib.Path({arg0}).write_text({arg1}, encoding="utf-8")'
