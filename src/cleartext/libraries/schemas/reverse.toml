@@ -446,3 +446,25 @@ symbol_name = "reverse.integer_from_boolean"
 parameter_types = ["boolean"]
 return_type = "integer"
 python_expression = '1 if {arg0} else 0'
+
+[[functions]]
+source_name = "integer from number"
+category = "conversion"
+concepts = ["number to integer"]
+keywords = ["integer", "number", "truncate", "convert"]
+examples = ["Set n to integer from number using x."]
+symbol_name = "reverse.integer_from_number"
+parameter_types = ["number"]
+return_type = "integer"
+python_expression = 'int({arg0})'
+
+[[functions]]
+source_name = "number from integer"
+category = "conversion"
+concepts = ["integer to number"]
+keywords = ["number", "integer", "convert"]
+examples = ["Set x to number from integer using n."]
+symbol_name = "reverse.number_from_integer"
+parameter_types = ["integer"]
+return_type = "number"
+python_expression = 'float({arg0})'
