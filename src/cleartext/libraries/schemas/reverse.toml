@@ -468,3 +468,14 @@ symbol_name = "reverse.number_from_integer"
 parameter_types = ["integer"]
 return_type = "number"
 python_expression = 'float({arg0})'
+
+[[functions]]
+source_name = "put item"
+category = "collections"
+concepts = ["element replacement", "list update"]
+keywords = ["item", "put", "replace", "index"]
+examples = ["Set xs to put item using xs and 1 and 7."]
+symbol_name = "reverse.put_item"
+parameter_types = ["unknown", "number", "unknown"]
+return_type = "unknown"
+python_expression = '[({arg2} if i == {arg1} else v) for i, v in enumerate({arg0})]'
