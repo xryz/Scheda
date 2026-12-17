@@ -322,8 +322,8 @@ concepts = ["map insert", "new map"]
 keywords = ["map", "insert", "set key"]
 examples = ["Set m to map with using m and \"k\" and 1."]
 symbol_name = "reverse.map_with"
-parameter_types = ["unknown", "string", "unknown"]
-return_type = "unknown"
+parameter_types = ["object", "string", "unknown"]
+return_type = "object"
 python_expression = '{{**{arg0}, {arg1}: {arg2}}}'
 
 [[functions]]
@@ -369,3 +369,69 @@ symbol_name = "reverse.text_together"
 parameter_types = ["string", "string"]
 return_type = "string"
 python_expression = '({arg0}) + ({arg1})'
+
+[[functions]]
+source_name = "map put"
+category = "collections"
+concepts = ["in place map store"]
+keywords = ["update", "put", "map"]
+examples = ["Set m to map put using m and \"k\" and 1."]
+symbol_name = "reverse.map_put"
+parameter_types = ["object", "string", "unknown"]
+return_type = "object"
+python_expression = '({arg0}).update({ {arg1}: {arg2} }) or ({arg0})'
+
+[[functions]]
+source_name = "map has"
+category = "collections"
+concepts = ["map key test"]
+keywords = ["key", "exists", "map"]
+examples = ["Set ok to map has using m and \"k\"."]
+symbol_name = "reverse.map_has"
+parameter_types = ["object", "string"]
+return_type = "boolean"
+python_expression = '({arg1}) in ({arg0})'
+
+[[functions]]
+source_name = "map get"
+category = "collections"
+concepts = ["map read with default"]
+keywords = ["read", "get", "map"]
+examples = ["Set v to map get using m and \"k\" and 0."]
+symbol_name = "reverse.map_get"
+parameter_types = ["object", "string", "unknown"]
+return_type = "unknown"
+python_expression = '({arg0}).get({arg1}, {arg2})'
+
+[[functions]]
+source_name = "halt"
+category = "errors"
+concepts = ["raise failure"]
+keywords = ["error", "raise", "fail"]
+examples = ["Set never to halt using \"bad token\"."]
+symbol_name = "reverse.halt"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = '(_ for _ in ()).throw(ValueError({arg0}))'
+
+[[functions]]
+source_name = "integer value"
+category = "text"
+concepts = ["parse integer literal"]
+keywords = ["int", "parse", "hex"]
+examples = ["Set n to integer value using \"0x1f\"."]
+symbol_name = "reverse.integer_value"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = 'int({arg0}, 0)'
+
+[[functions]]
+source_name = "number value"
+category = "text"
+concepts = ["parse float literal"]
+keywords = ["float", "parse", "number"]
+examples = ["Set x to number value using \"1.5\"."]
+symbol_name = "reverse.number_value"
+parameter_types = ["string"]
+return_type = "float"
+python_expression = 'float({arg0})'
