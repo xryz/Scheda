@@ -85,6 +85,22 @@ class IRRepeat(IRNode):
 
 
 @dataclass(frozen=True)
+class IRWhileLoop(IRNode):
+    condition: IRExpression
+    body: list[IRStatement]
+
+
+@dataclass(frozen=True)
+class IRBreak(IRNode):
+    pass
+
+
+@dataclass(frozen=True)
+class IRContinue(IRNode):
+    pass
+
+
+@dataclass(frozen=True)
 class IRTry(IRNode):
     try_body: list[IRStatement]
     otherwise_body: list[IRStatement]
@@ -105,6 +121,9 @@ IRStatement = Union[
     IRFunction,
     IRIf,
     IRRepeat,
+    IRWhileLoop,
+    IRBreak,
+    IRContinue,
     IRTry,
     IRWith,
 ]
@@ -354,6 +373,23 @@ class IRLowerer:
                 span=statement.span,
                 node_id=self._new_node_id("if", statement.span),
             )
+        if isinstance(statement, ast.WhileStatement):
+            return IRWhileLoop(
+                condition=self._lower_expression(statement.condition),
+                body=[self._lower_statement(child) for child in statement.body],
+                span=statement.span,
+                node_id=self._new_node_id("while", statement.span),
+            )
+        if isinstance(statement, ast.BreakStatement):
+            return IRBreak(
+                span=statement.span,
+                node_id=self._new_node_id("break", statement.span),
+            )
+        if isinstance(statement, ast.ContinueStatement):
+            return IRContinue(
+                span=statement.span,
+                node_id=self._new_node_id("continue", statement.span),
+            )
         if isinstance(statement, ast.RepeatStatement):
             return IRRepeat(
                 item_name=statement.item_name,
@@ -602,6 +638,17 @@ def _serialize_statement_or_program(node: IRProgram | IRStatement) -> dict:
         payload["otherwise_body"] = [
             _serialize_statement_or_program(stmt) for stmt in node.otherwise_body
         ]
+        return payload
+    if isinstance(node, IRWhileLoop):
+        payload["kind"] = "while"
+        payload["condition"] = _serialize_expression(node.condition)
+        payload["body"] = [_serialize_statement_or_program(stmt) for stmt in node.body]
+        return payload
+    if isinstance(node, IRBreak):
+        payload["kind"] = "break"
+        return payload
+    if isinstance(node, IRContinue):
+        payload["kind"] = "continue"
         return payload
     if isinstance(node, IRRepeat):
         payload["kind"] = "repeat"

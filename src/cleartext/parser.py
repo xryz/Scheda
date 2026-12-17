@@ -28,6 +28,7 @@ class Parser:
     def __post_init__(self) -> None:
         self.lines = lex_lines(self.source)
         self.index = 0
+        self._loop_depth = 0
 
     def parse(self) -> nodes.Program:
         usings: list[nodes.Using] = []
@@ -101,6 +102,18 @@ class Parser:
             return self._parse_with(indent)
         if line.text.startswith("Repeat for each "):
             return self._parse_repeat(indent)
+        if line.text.startswith("Repeat while "):
+            return self._parse_while(indent)
+        if line.text == "break.":
+            self._advance()
+            if self._loop_depth == 0:
+                raise syntax_error("`break.` is only valid inside a Repeat block.", line.span)
+            return nodes.BreakStatement(span=line.span)
+        if line.text == "continue.":
+            self._advance()
+            if self._loop_depth == 0:
+                raise syntax_error("`continue.` is only valid inside a Repeat block.", line.span)
+            return nodes.ContinueStatement(span=line.span)
         raise syntax_error("This line does not match ClearText grammar.", line.span)
 
     def _parse_using(self, line: LexedLine) -> nodes.Using:
@@ -344,13 +357,38 @@ class Parser:
         if not match:
             raise syntax_error("Expected `Repeat for each item in collection:`.", line.span)
         body_indent = self._require_child_indent(indent, line)
-        body = self._parse_block(body_indent)
+        self._loop_depth += 1
+        try:
+            body = self._parse_block(body_indent)
+        finally:
+            self._loop_depth -= 1
         collection_text = match.group(2)
         return nodes.RepeatStatement(
             item_name=match.group(1),
             collection=self._parse_expression(
                 collection_text,
                 self._span_for(line, collection_text),
+            ),
+            body=body,
+            span=line.span,
+        )
+
+    def _parse_while(self, indent: int) -> nodes.WhileStatement:
+        line = self._advance()
+        match = re.fullmatch(r"Repeat while (.+):", line.text)
+        if not match:
+            raise syntax_error("Expected `Repeat while condition:`.", line.span)
+        body_indent = self._require_child_indent(indent, line)
+        self._loop_depth += 1
+        try:
+            body = self._parse_block(body_indent)
+        finally:
+            self._loop_depth -= 1
+        condition_text = match.group(1)
+        return nodes.WhileStatement(
+            condition=self._parse_expression(
+                condition_text,
+                self._span_for(line, condition_text),
             ),
             body=body,
             span=line.span,

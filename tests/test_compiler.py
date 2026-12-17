@@ -4799,3 +4799,59 @@ def _collect_ir_node_ids(program: ir.IRProgram) -> list[str]:
 
 def _line_count(text: str) -> int:
     return 0 if not text else text.count("\n") + (0 if text.endswith("\n") else 1)
+
+
+def test_compiles_repeat_while_break_continue_runtime() -> None:
+    python = compile_source(
+        "using core.\n\n"
+        "To sum_to_break:\n"
+        "  expect n as integer.\n"
+        "  Set i to 0.\n"
+        "  Set total to 0.\n"
+        "  Repeat while i is less than n:\n"
+        "    Set i to i plus 1.\n"
+        "    If i is equal to 4:\n"
+        "      break.\n"
+        "    If i is equal to 2:\n"
+        "      continue.\n"
+        "    Set total to total plus i.\n"
+        "  return total.\n"
+    )
+    assert "while " in python
+    assert "break" in python
+    assert "continue" in python
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["sum_to_break"](10) == 4
+
+
+def test_repeat_while_zero_iterations_and_type_error() -> None:
+    python = compile_source(
+        "using core.\n\n"
+        "To done:\n"
+        "  expect n as integer.\n"
+        "  Repeat while n is greater than 0:\n"
+        "    Set n to n minus 1.\n"
+        "  return n.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["done"](0) == 0
+    assert namespace["done"](3) == 0
+    with pytest.raises(Exception):
+        compile_source(
+            "using core.\n\n"
+            "To bad:\n"
+            "  expect n as integer.\n"
+            "  Repeat while n:\n"
+            "    Set n to n minus 1.\n"
+            "  return n.\n"
+        )
+    with pytest.raises(Exception):
+        compile_source(
+            "using core.\n\n"
+            "To loose:\n"
+            "  expect n as integer.\n"
+            "  break.\n"
+            "  return n.\n"
+        )

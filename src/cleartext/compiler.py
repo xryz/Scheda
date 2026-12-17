@@ -538,6 +538,13 @@ def _collect_called_names_in_statement(statement: nodes.Statement, called: set[s
         for child in statement.body:
             _collect_called_names_in_statement(child, called)
         return
+    if isinstance(statement, nodes.WhileStatement):
+        _collect_called_names_in_expression(statement.condition, called)
+        for child in statement.body:
+            _collect_called_names_in_statement(child, called)
+        return
+    if isinstance(statement, (nodes.BreakStatement, nodes.ContinueStatement)):
+        return
     if isinstance(statement, nodes.TryStatement):
         for child in statement.try_body:
             _collect_called_names_in_statement(child, called)
@@ -780,6 +787,13 @@ def _collect_call_names_in_statement(statement: nodes.Statement, names: set[str]
         _collect_call_names_in_expression(statement.collection, names)
         for child in statement.body:
             _collect_call_names_in_statement(child, names)
+        return
+    if isinstance(statement, nodes.WhileStatement):
+        _collect_call_names_in_expression(statement.condition, names)
+        for child in statement.body:
+            _collect_call_names_in_statement(child, names)
+        return
+    if isinstance(statement, (nodes.BreakStatement, nodes.ContinueStatement)):
         return
     if isinstance(statement, nodes.TryStatement):
         for child in statement.try_body:
@@ -1033,6 +1047,19 @@ def _rewrite_statement_call_names(
             ],
             span=statement.span,
         )
+    if isinstance(statement, nodes.WhileStatement):
+        return nodes.WhileStatement(
+            condition=_rewrite_expression_call_names(
+                statement.condition, rewrite_map, local_function_names
+            ),
+            body=[
+                _rewrite_statement_call_names(child, rewrite_map, local_function_names)
+                for child in statement.body
+            ],
+            span=statement.span,
+        )
+    if isinstance(statement, (nodes.BreakStatement, nodes.ContinueStatement)):
+        return statement
     if isinstance(statement, nodes.TryStatement):
         return nodes.TryStatement(
             try_body=[
@@ -1261,6 +1288,13 @@ class PythonBackend:
             for child in statement.body:
                 self._collect_statement_symbols(child, used)
             return
+        if isinstance(statement, ir.IRWhileLoop):
+            self._collect_expression_symbols(statement.condition, used)
+            for child in statement.body:
+                self._collect_statement_symbols(child, used)
+            return
+        if isinstance(statement, (ir.IRBreak, ir.IRContinue)):
+            return
         if isinstance(statement, ir.IRTry):
             for child in statement.try_body:
                 self._collect_statement_symbols(child, used)
@@ -1356,6 +1390,16 @@ class PythonBackend:
             ]
             lines.extend(self._compile_block(statement.body, indent + 4))
             return lines
+        if isinstance(statement, ir.IRWhileLoop):
+            lines = [
+                f"{prefix}while {self._compile_expression(statement.condition)}:"
+            ]
+            lines.extend(self._compile_block(statement.body, indent + 4))
+            return lines
+        if isinstance(statement, ir.IRBreak):
+            return [f"{prefix}break"]
+        if isinstance(statement, ir.IRContinue):
+            return [f"{prefix}continue"]
         if isinstance(statement, ir.IRTry):
             lines = [f"{prefix}try:"]
             lines.extend(self._compile_block(statement.try_body, indent + 4))
@@ -1485,6 +1529,12 @@ class PythonBackend:
             if self._expression_uses_interop_guard(statement.collection):
                 return True
             return any(self._statement_uses_interop_guard(child) for child in statement.body)
+        if isinstance(statement, ir.IRWhileLoop):
+            if self._expression_uses_interop_guard(statement.condition):
+                return True
+            return any(self._statement_uses_interop_guard(child) for child in statement.body)
+        if isinstance(statement, (ir.IRBreak, ir.IRContinue)):
+            return False
         if isinstance(statement, ir.IRTry):
             if any(self._statement_uses_interop_guard(child) for child in statement.try_body):
                 return True
@@ -1586,6 +1636,13 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
             visit_expression(statement.collection)
             for child in statement.body:
                 visit_statement(child)
+            return
+        if isinstance(statement, ir.IRWhileLoop):
+            visit_expression(statement.condition)
+            for child in statement.body:
+                visit_statement(child)
+            return
+        if isinstance(statement, (ir.IRBreak, ir.IRContinue)):
             return
         if isinstance(statement, ir.IRTry):
             for child in statement.try_body:
@@ -1817,6 +1874,13 @@ def _collect_statement_references(statement: nodes.Statement, referenced: set[st
         for child in statement.body:
             _collect_statement_references(child, referenced)
         return
+    if isinstance(statement, nodes.WhileStatement):
+        _collect_expression_references(statement.condition, referenced)
+        for child in statement.body:
+            _collect_statement_references(child, referenced)
+        return
+    if isinstance(statement, (nodes.BreakStatement, nodes.ContinueStatement)):
+        return
     if isinstance(statement, nodes.TryStatement):
         for child in statement.try_body:
             _collect_statement_references(child, referenced)
@@ -1861,6 +1925,13 @@ def _collect_called_functions(statement: nodes.Statement, called: set[str]) -> N
         _collect_called_functions_in_expression(statement.collection, called)
         for child in statement.body:
             _collect_called_functions(child, called)
+        return
+    if isinstance(statement, nodes.WhileStatement):
+        _collect_called_functions_in_expression(statement.condition, called)
+        for child in statement.body:
+            _collect_called_functions(child, called)
+        return
+    if isinstance(statement, (nodes.BreakStatement, nodes.ContinueStatement)):
         return
     if isinstance(statement, nodes.TryStatement):
         for child in statement.try_body:
@@ -2007,6 +2078,13 @@ def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
             visit_expression(statement.collection)
             for child in statement.body:
                 visit_statement(child)
+            return
+        if isinstance(statement, ir.IRWhileLoop):
+            visit_expression(statement.condition)
+            for child in statement.body:
+                visit_statement(child)
+            return
+        if isinstance(statement, (ir.IRBreak, ir.IRContinue)):
             return
         if isinstance(statement, ir.IRTry):
             for child in statement.try_body:

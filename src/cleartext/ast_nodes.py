@@ -87,6 +87,22 @@ class RepeatStatement(Node):
 
 
 @dataclass(frozen=True)
+class WhileStatement(Node):
+    condition: Expression
+    body: list[Statement]
+
+
+@dataclass(frozen=True)
+class BreakStatement(Node):
+    pass
+
+
+@dataclass(frozen=True)
+class ContinueStatement(Node):
+    pass
+
+
+@dataclass(frozen=True)
 class TryStatement(Node):
     try_body: list[Statement]
     otherwise_body: list[Statement]
@@ -107,6 +123,9 @@ Statement = Union[
     FunctionDef,
     IfStatement,
     RepeatStatement,
+    WhileStatement,
+    BreakStatement,
+    ContinueStatement,
     TryStatement,
     WithStatement,
 ]

@@ -205,8 +205,9 @@ Supported public beta statements:
 - `Try:` and required `Otherwise:`
 - `With expression as name:` for scoped object lifetime/context blocks
 - `Repeat for each item in collection:`
+- `Repeat while condition:` with optional `break.` and `continue.` inside
 
-At present, `Repeat` is intentionally stricter than the parser surface suggests: the loop source must come from an explicit iterable contract. Plain scalar values are not loopable.
+At present, `Repeat for each` is intentionally stricter than the parser surface suggests: the loop source must come from an explicit iterable contract. Plain scalar values are not loopable. `Repeat while` takes a boolean expression and compiles to a Python `while` loop; `break.` and `continue.` are valid only inside a Repeat block (both forms).
 
 Example with a core library contract:
 

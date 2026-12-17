@@ -299,6 +299,29 @@ class TypeChecker:
             if not return_types:
                 return None
             return self._resolve_return_type(return_types, statement.span)
+        if isinstance(statement, nodes.WhileStatement):
+            condition_type = self._check_expression(statement.condition, env, functions)
+            if condition_type != "boolean":
+                raise type_error(
+                    "`Repeat while` conditions must be boolean expressions.",
+                    statement.condition.span,
+                )
+            loop_env = env.copy()
+            return_types: list[str] = []
+            for child in statement.body:
+                current_return = self._check_statement(
+                    child,
+                    loop_env,
+                    functions,
+                    loaded_libraries,
+                )
+                if current_return is not None:
+                    return_types.append(current_return)
+            if not return_types:
+                return None
+            return self._resolve_return_type(return_types, statement.span)
+        if isinstance(statement, (nodes.BreakStatement, nodes.ContinueStatement)):
+            return None
         if isinstance(statement, nodes.TryStatement):
             try_env = env.copy()
             try_return_types: list[str] = []
