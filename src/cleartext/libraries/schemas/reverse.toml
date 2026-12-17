@@ -201,7 +201,7 @@ concepts = ["element access"]
 keywords = ["index", "item", "at"]
 examples = ["Set x to item at using values and 0."]
 symbol_name = "reverse.item_at"
-parameter_types = ["unknown", "integer"]
+parameter_types = ["unknown", "number"]
 return_type = "unknown"
 python_expression = '({arg0})[{arg1}]'
 
@@ -212,7 +212,7 @@ concepts = ["text slice"]
 keywords = ["slice", "substring", "text"]
 examples = ["Set part to slice of using text and 1 and 3."]
 symbol_name = "reverse.slice_of"
-parameter_types = ["string", "integer", "integer"]
+parameter_types = ["string", "number", "number"]
 return_type = "string"
 python_expression = '({arg0})[{arg1}:{arg2}]'
 
