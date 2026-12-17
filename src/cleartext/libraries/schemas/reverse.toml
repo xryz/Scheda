@@ -157,7 +157,7 @@ concepts = ["inequality"]
 keywords = ["not equal", "!="]
 examples = ["Set ok to differs using a and b."]
 symbol_name = "reverse.differs"
-parameter_types = ["integer", "integer"]
+parameter_types = ["number", "number"]
 return_type = "boolean"
 python_expression = '({arg0}) != ({arg1})'
 
@@ -168,7 +168,7 @@ concepts = ["less than or equal"]
 keywords = ["<=", "at most"]
 examples = ["Set ok to at most using a and b."]
 symbol_name = "reverse.at_most"
-parameter_types = ["integer", "integer"]
+parameter_types = ["number", "number"]
 return_type = "boolean"
 python_expression = '({arg0}) <= ({arg1})'
 
@@ -179,7 +179,7 @@ concepts = ["greater than or equal"]
 keywords = [">=", "at least"]
 examples = ["Set ok to at least using a and b."]
 symbol_name = "reverse.at_least"
-parameter_types = ["integer", "integer"]
+parameter_types = ["number", "number"]
 return_type = "boolean"
 python_expression = '({arg0}) >= ({arg1})'
 
@@ -358,3 +358,14 @@ symbol_name = "reverse.find_text"
 parameter_types = ["string", "string"]
 return_type = "integer"
 python_expression = '({arg0}).find({arg1})'
+
+[[functions]]
+source_name = "text together"
+category = "text"
+concepts = ["text concatenation"]
+keywords = ["join", "concatenate", "text"]
+examples = ["Set s to text together using a and b."]
+symbol_name = "reverse.text_together"
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = '({arg0}) + ({arg1})'
