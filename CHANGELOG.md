@@ -2,6 +2,7 @@
 
 All notable changes to this project are documented in this file.
 - Library: `stdlib` group 2 binary helpers - read file as bytes, write bytes to file, bytes from text, text from bytes, hex from bytes, bytes from hex, little endian bytes/integer, byte value, signed byte value (byte buffers are represented as Cleartext lists of 0..255 integers).
+- Library: `stdlib` group 3 - parse toml text, toml text from value (nested tables, primitives, arrays; no arrays-of-tables), matches/full matches/find/replace regular expression, glob match, glob paths matching.
 
 ## Unreleased
 

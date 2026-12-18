@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import csv", "import functools", "import hashlib", "import json", "import os", "import pathlib", "import shutil", "import subprocess", "import sys", "import time", "import urllib.request"]
+python_imports = ["import csv", "import fnmatch", "import functools", "import glob", "import hashlib", "import json", "import os", "import pathlib", "import re", "import shutil", "import subprocess", "import sys", "import time", "import tomllib", "import urllib.request"]
 
 [[functions]]
 source_name = "walk filesystem paths"
@@ -455,3 +455,94 @@ symbol_name = "stdlib.signed_byte_value"
 parameter_types = ["integer"]
 return_type = "integer"
 python_expression = '((int({arg0}) & 255) - (256 if (int({arg0}) & 128) else 0))'
+
+
+# --- CodexOS lane ledger, group 3 (2026-12-18): TOML and regex/glob ---
+
+[[functions]]
+source_name = "parse toml text"
+category = "data parsing"
+concepts = ["toml decoding", "config parsing"]
+keywords = ["toml", "parse", "config", "decode"]
+examples = ["Set config to parse toml text using toml_text."]
+symbol_name = "stdlib.parse_toml_text"
+parameter_types = ["string"]
+return_type = "object"
+python_expression = 'tomllib.loads({arg0})'
+
+[[functions]]
+source_name = "toml text from value"
+category = "serialization"
+concepts = ["toml encoding", "config writing"]
+keywords = ["toml", "write", "serialize", "config"]
+examples = ["Set toml_text to toml text from value using settings."]
+symbol_name = "stdlib.toml_text_from_value"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = '(lambda go, fmt: go(go, fmt, dict({arg0}), ""))(lambda go, fmt, obj, prefix: "\n".join([f"{k} = {fmt(fmt, v)}" for k, v in obj.items() if not isinstance(v, dict)] + ([f"\n[{prefix}{k}]\n" + go(go, fmt, v, prefix + k + ".") for k, v in obj.items() if isinstance(v, dict)] if prefix else [f"[{k}]\n" + go(go, fmt, v, k + ".") for k, v in obj.items() if isinstance(v, dict)])).strip(),lambda self, v: json.dumps(v) if isinstance(v, str) else ("true" if v is True else ("false" if v is False else ("[" + ", ".join(self(self, x) for x in v) + "]" if isinstance(v, list) else str(v)))))'
+
+[[functions]]
+source_name = "matches regular expression"
+category = "text"
+concepts = ["regex search", "pattern match"]
+keywords = ["regex", "match", "pattern", "search"]
+examples = ["If matches regular expression using line and pattern:"]
+symbol_name = "stdlib.matches_regular_expression"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = 're.search({arg1}, {arg0}) is not None'
+
+[[functions]]
+source_name = "full matches regular expression"
+category = "text"
+concepts = ["regex full match", "whole string check"]
+keywords = ["regex", "fullmatch", "pattern", "check"]
+examples = ["If full matches regular expression using text and pattern:"]
+symbol_name = "stdlib.full_matches_regular_expression"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = 're.fullmatch({arg1}, {arg0}) is not None'
+
+[[functions]]
+source_name = "find regular expression"
+category = "text"
+concepts = ["regex extraction", "key extraction"]
+keywords = ["regex", "find", "group", "match"]
+examples = ["Set found to find regular expression using line and pattern."]
+symbol_name = "stdlib.find_regular_expression"
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = '(lambda m: m.group(0) if m else "")(re.search({arg1}, {arg0}))'
+
+[[functions]]
+source_name = "replace regular expression"
+category = "text"
+concepts = ["regex substitution", "pattern replace"]
+keywords = ["regex", "replace", "sub", "edit"]
+examples = ["Set cleaned to replace regular expression using text and pattern and replacement."]
+symbol_name = "stdlib.replace_regular_expression"
+parameter_types = ["string", "string", "string"]
+return_type = "string"
+python_expression = 're.sub({arg1}, {arg2}, {arg0})'
+
+[[functions]]
+source_name = "glob match"
+category = "filesystem"
+concepts = ["glob filtering", "path pattern"]
+keywords = ["glob", "match", "path", "pattern"]
+examples = ["If glob match using name and pattern:"]
+symbol_name = "stdlib.glob_match"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = 'fnmatch.fnmatch({arg0}, {arg1})'
+
+[[functions]]
+source_name = "glob paths matching"
+category = "filesystem"
+concepts = ["glob listing", "path search"]
+keywords = ["glob", "paths", "matching", "files"]
+examples = ["Set found to glob paths matching using root and pattern."]
+symbol_name = "stdlib.glob_paths_matching"
+parameter_types = ["string", "string"]
+return_type = "iterable[string]"
+python_expression = 'sorted(glob.glob(str(pathlib.Path({arg0}) / {arg1}), recursive=True))'

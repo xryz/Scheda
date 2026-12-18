@@ -4994,3 +4994,46 @@ def test_stdlib_binary_bytes_helpers(tmp_path) -> None:
     assert namespace["byte_demo"](255) == -1
     assert namespace["byte_demo"](127) == 127
     assert namespace["text_demo"]("6869") == "hi"
+
+
+def test_stdlib_toml_and_regex_glob_helpers(tmp_path) -> None:
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+    (tmp_path / "b.md").write_text("y", encoding="utf-8")
+    python = compile_source(
+        "using core.\n"
+        "using stdlib.\n\n"
+        "To toml demo:\n"
+        "  expect text as string.\n"
+        "  Set parsed to parse toml text using text.\n"
+        "  return toml text from value using parsed.\n\n"
+        "To regex demo:\n"
+        "  expect text as string.\n"
+        "  If matches regular expression using text and \"[0-9]+\":\n"
+        "    return find regular expression using text and \"[0-9]+\".\n"
+        "  return \"none\".\n\n"
+        "To replace demo:\n"
+        "  expect text as string.\n"
+        "  return replace regular expression using text and \"[0-9]+\" and \"#\".\n\n"
+        "To glob demo:\n"
+        "  expect name as string.\n"
+        "  If glob match using name and \"*.tmp\":\n"
+        "    return 1.\n"
+        "  return 0.\n\n"
+        "To globlist demo:\n"
+        "  expect root as string.\n"
+        "  return glob paths matching using root and \"*.txt\".\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    toml_in = 'name = "x"\nport = 8080\n[server]\nhost = "localhost"\n'
+    toml_out = namespace["toml_demo"](toml_in)
+    assert 'name = "x"' in toml_out
+    assert "[server]" in toml_out
+    assert 'host = "localhost"' in toml_out
+    assert namespace["regex_demo"]("abc123def") == "123"
+    assert namespace["regex_demo"]("abc") == "none"
+    assert namespace["replace_demo"]("a1b22") == "a#b#"
+    assert namespace["glob_demo"]("x.tmp") == 1
+    assert namespace["glob_demo"]("x.txt") == 0
+    found = namespace["globlist_demo"](str(tmp_path))
+    assert [p.rsplit("/", 1)[-1] for p in found] == ["a.txt"]
