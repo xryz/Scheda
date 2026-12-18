@@ -490,3 +490,14 @@ symbol_name = "reverse.set_cell"
 parameter_types = ["object", "unknown"]
 return_type = "object"
 python_expression = '({arg0}.__setitem__("v", {arg1}) or {arg0})'
+
+[[functions]]
+source_name = "same cell"
+category = "collections"
+concepts = ["reference identity", "cell equality"]
+keywords = ["same", "cell", "identity", "equal"]
+examples = ["If same cell using first and second:"]
+symbol_name = "reverse.same_cell"
+parameter_types = ["object", "object"]
+return_type = "boolean"
+python_expression = '({arg0} is {arg1})'
