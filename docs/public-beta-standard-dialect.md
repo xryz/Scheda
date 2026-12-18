@@ -21,7 +21,7 @@ This document defines the Standard ClearText dialect we treat as stable for publ
 - `Show expression.`
 - `To function name:` with `expect` and `return`
 - `If expression:` with optional `Otherwise:`
-- `Try:` with required `Otherwise:`
+- `Try:` with required `Otherwise:` (or `Otherwise with name:`, which binds the caught message as a string)
 - `With expression as name:`
 - `Repeat for each item in collection:`
 - `Repeat while condition:` with `break.` and `continue.` inside any Repeat block

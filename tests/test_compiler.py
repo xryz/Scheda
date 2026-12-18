@@ -4888,3 +4888,76 @@ def test_zero_parameter_function_call_respects_parameters_and_variables() -> Non
     exec(python, namespace)
     assert namespace["shadow"](4) == 5
     assert namespace["local"]() == 6
+
+
+def test_stdlib_group1_digest_json_and_exit() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using stdlib.\n\n"
+        "To digest demo:\n"
+        "  return sha256 of text using \"abc\".\n\n"
+        "To json demo:\n"
+        "  return json text from value using {\"a\": 1, \"b\": 2}.\n\n"
+        "To stop now:\n"
+        "  Set never to finish with status using 3.\n"
+        "  return 0.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["digest_demo"]() == (
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    assert namespace["json_demo"]() == '{"a": 1, "b": 2}'
+    with pytest.raises(SystemExit) as excinfo:
+        namespace["stop_now"]()
+    assert excinfo.value.code == 3
+
+
+def test_stdlib_group1_time_env_stdin_and_command() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using stdlib.\n\n"
+        "To clock demo:\n"
+        "  Set stamp to timestamp.\n"
+        "  Set started to monotonic.\n"
+        "  return stamp.\n\n"
+        "To env demo:\n"
+        "  expect name as string.\n"
+        "  return environment variable using name.\n\n"
+        "To stdin demo:\n"
+        "  return stdin.\n\n"
+        "To run demo:\n"
+        "  Set r to run command using [\"echo\", \"hi\"].\n"
+        "  return r[\"stdout\"].\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["clock_demo"]().endswith("Z")
+    assert namespace["env_demo"]("CT_TEST_MISSING_VARIABLE") == ""
+    import io as _io
+    import sys as _sys
+    old = _sys.stdin
+    _sys.stdin = _io.StringIO("piped\n")
+    try:
+        assert namespace["stdin_demo"]() == "piped\n"
+    finally:
+        _sys.stdin = old
+    assert namespace["run_demo"]() == "hi\n"
+
+
+def test_try_otherwise_with_binds_error_message() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using stdlib.\n\n"
+        "To describe failure:\n"
+        "  Try:\n"
+        "    Set v to parse json field using \"not json\" and \"field\".\n"
+        "    return \"no failure\".\n"
+        "  Otherwise with problem:\n"
+        "    return problem.\n"
+        "  return \"end\".\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    message = namespace["describe_failure"]()
+    assert isinstance(message, str)
+    assert "failed" in message or "Expecting" in message

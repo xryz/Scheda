@@ -104,6 +104,7 @@ class IRContinue(IRNode):
 class IRTry(IRNode):
     try_body: list[IRStatement]
     otherwise_body: list[IRStatement]
+    error_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -433,6 +434,7 @@ class IRLowerer:
                 otherwise_body=[
                     self._lower_statement(child) for child in statement.otherwise_body
                 ],
+                error_name=statement.error_name,
                 span=statement.span,
                 node_id=self._new_node_id("try", statement.span),
             )
@@ -714,6 +716,8 @@ def _serialize_statement_or_program(node: IRProgram | IRStatement) -> dict:
         payload["otherwise_body"] = [
             _serialize_statement_or_program(stmt) for stmt in node.otherwise_body
         ]
+        if node.error_name is not None:
+            payload["error_name"] = node.error_name
         return payload
     if isinstance(node, IRWith):
         payload["kind"] = "with"

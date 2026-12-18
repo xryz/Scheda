@@ -335,6 +335,8 @@ class TypeChecker:
                 if current_return is not None:
                     try_return_types.append(current_return)
             otherwise_env = env.copy()
+            if statement.error_name is not None:
+                otherwise_env[statement.error_name] = "string"
             otherwise_return_types: list[str] = []
             for child in statement.otherwise_body:
                 current_return = self._check_statement(

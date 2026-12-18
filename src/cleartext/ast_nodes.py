@@ -106,6 +106,7 @@ class ContinueStatement(Node):
 class TryStatement(Node):
     try_body: list[Statement]
     otherwise_body: list[Statement]
+    error_name: str | None = None
 
 
 @dataclass(frozen=True)

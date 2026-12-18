@@ -403,16 +403,21 @@ class Parser:
         if (
             self._at_end()
             or self._peek().indent != indent
-            or self._peek().text != "Otherwise:"
+            or re.fullmatch(r"Otherwise(?: with [A-Za-z_][A-Za-z0-9_]*)?:", self._peek().text) is None
         ):
             raise syntax_error("`Try` requires an `Otherwise:` block.", line.span)
         otherwise_line = self._advance()
+        error_name = None
+        m = re.fullmatch(r"Otherwise with ([A-Za-z_][A-Za-z0-9_]*):", otherwise_line.text)
+        if m:
+            error_name = m.group(1)
         otherwise_indent = self._require_child_indent(indent, otherwise_line)
         otherwise_body = self._parse_block(otherwise_indent)
         return nodes.TryStatement(
             try_body=try_body,
             otherwise_body=otherwise_body,
             span=line.span,
+            error_name=error_name,
         )
 
     def _parse_with(self, indent: int) -> nodes.WithStatement:

@@ -1034,6 +1034,7 @@ def _rewrite_statement_call_names(
                 for child in statement.otherwise_body
             ],
             span=statement.span,
+            error_name=statement.error_name,
         )
     if isinstance(statement, nodes.RepeatStatement):
         return nodes.RepeatStatement(
@@ -1071,6 +1072,7 @@ def _rewrite_statement_call_names(
                 for child in statement.otherwise_body
             ],
             span=statement.span,
+            error_name=statement.error_name,
         )
     if isinstance(statement, nodes.WithStatement):
         return nodes.WithStatement(
@@ -1403,7 +1405,11 @@ class PythonBackend:
         if isinstance(statement, ir.IRTry):
             lines = [f"{prefix}try:"]
             lines.extend(self._compile_block(statement.try_body, indent + 4))
-            lines.append(f"{prefix}except Exception:")
+            if statement.error_name:
+                lines.append(f"{prefix}except Exception as __ct_error:")
+                lines.append(f"{prefix}    {statement.error_name} = str(__ct_error)")
+            else:
+                lines.append(f"{prefix}except Exception:")
             lines.extend(self._compile_block(statement.otherwise_body, indent + 4))
             return lines
         if isinstance(statement, ir.IRWith):

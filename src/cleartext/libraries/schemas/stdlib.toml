@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import csv", "import functools", "import json", "import pathlib", "import sys", "import urllib.request"]
+python_imports = ["import csv", "import functools", "import hashlib", "import json", "import os", "import pathlib", "import shutil", "import subprocess", "import sys", "import time", "import urllib.request"]
 
 [[functions]]
 source_name = "walk filesystem paths"
@@ -92,3 +92,253 @@ symbol_name = "stdlib.write_text_to_file"
 parameter_types = ["string", "string"]
 return_type = "integer"
 python_expression = 'pathlib.Path({arg0}).write_text({arg1}, encoding="utf-8")'
+
+
+# --- CodexOS lane ledger, group 1 (2026-12-18): files, process, network, time, env, stdin ---
+
+[[functions]]
+source_name = "sha256 of text"
+category = "filesystem"
+concepts = ["text digest", "hash chain input"]
+keywords = ["sha256", "hash", "digest", "text"]
+examples = ["Set digest to sha256 of text using book_text."]
+symbol_name = "stdlib.sha256_of_text"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'hashlib.sha256({arg0}.encode("utf-8")).hexdigest()'
+
+[[functions]]
+source_name = "sha256 of file"
+category = "filesystem"
+concepts = ["file digest", "pin digest"]
+keywords = ["sha256", "hash", "digest", "file"]
+examples = ["Set digest to sha256 of file using path."]
+symbol_name = "stdlib.sha256_of_file"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'hashlib.sha256(pathlib.Path({arg0}).read_bytes()).hexdigest()'
+
+[[functions]]
+source_name = "delete file"
+category = "filesystem"
+concepts = ["file removal", "revert delete"]
+keywords = ["delete", "remove", "file", "unlink"]
+examples = ["Set removed to delete file using path."]
+symbol_name = "stdlib.delete_file"
+parameter_types = ["string"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).unlink() or True)'
+
+[[functions]]
+source_name = "make directory"
+category = "filesystem"
+concepts = ["directory creation"]
+keywords = ["make", "create", "directory", "mkdir"]
+examples = ["Set made to make directory using path."]
+symbol_name = "stdlib.make_directory"
+parameter_types = ["string"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).mkdir(parents=True, exist_ok=True) or True)'
+
+[[functions]]
+source_name = "remove directory"
+category = "filesystem"
+concepts = ["directory removal"]
+keywords = ["remove", "delete", "directory", "rmdir"]
+examples = ["Set removed to remove directory using path."]
+symbol_name = "stdlib.remove_directory"
+parameter_types = ["string"]
+return_type = "boolean"
+python_expression = '(shutil.rmtree({arg0}) or True)'
+
+[[functions]]
+source_name = "copy file"
+category = "filesystem"
+concepts = ["file copy", "snapshot copy"]
+keywords = ["copy", "file", "duplicate"]
+examples = ["Set copied to copy file using source_path and target_path."]
+symbol_name = "stdlib.copy_file"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = '(shutil.copy2({arg0}, {arg1}) and True)'
+
+[[functions]]
+source_name = "rename path"
+category = "filesystem"
+concepts = ["path rename", "move path"]
+keywords = ["rename", "move", "path", "file"]
+examples = ["Set renamed to rename path using old_path and new_path."]
+symbol_name = "stdlib.rename_path"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).rename({arg1}) and True)'
+
+[[functions]]
+source_name = "append text to file"
+category = "filesystem"
+concepts = ["append text", "action log write"]
+keywords = ["append", "write", "file", "log"]
+examples = ["Set written to append text to file using path and line."]
+symbol_name = "stdlib.append_text_to_file"
+parameter_types = ["string", "string"]
+return_type = "integer"
+python_expression = '(lambda handle: (handle.write({arg1}), handle.close())[0])(open({arg0}, "a", encoding="utf-8"))'
+
+[[functions]]
+source_name = "file size"
+category = "filesystem"
+concepts = ["file metadata", "byte size"]
+keywords = ["size", "file", "bytes", "metadata"]
+examples = ["Set count to file size using path."]
+symbol_name = "stdlib.file_size"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = 'pathlib.Path({arg0}).stat().st_size'
+
+[[functions]]
+source_name = "file modified seconds"
+category = "filesystem"
+concepts = ["file metadata", "modification time"]
+keywords = ["modified", "mtime", "file", "metadata"]
+examples = ["Set changed to file modified seconds using path."]
+symbol_name = "stdlib.file_modified_seconds"
+parameter_types = ["string"]
+return_type = "float"
+python_expression = 'pathlib.Path({arg0}).stat().st_mtime'
+
+[[functions]]
+source_name = "file mode"
+category = "filesystem"
+concepts = ["file metadata", "permission bits"]
+keywords = ["mode", "permissions", "file", "metadata"]
+examples = ["Set mode to file mode using path."]
+symbol_name = "stdlib.file_mode"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'oct(pathlib.Path({arg0}).stat().st_mode)'
+
+[[functions]]
+source_name = "path is directory"
+category = "filesystem"
+concepts = ["path metadata", "directory check"]
+keywords = ["path", "directory", "folder", "check"]
+examples = ["If path is directory using path:"]
+symbol_name = "stdlib.path_is_directory"
+parameter_types = ["string"]
+return_type = "boolean"
+python_expression = 'pathlib.Path({arg0}).is_dir()'
+
+[[functions]]
+source_name = "run command"
+category = "process"
+concepts = ["subprocess capture", "command execution"]
+keywords = ["run", "command", "process", "capture"]
+examples = ["Set result to run command using [\"git\", \"status\"]."]
+symbol_name = "stdlib.run_command"
+parameter_types = ["iterable[string]"]
+return_type = "object"
+python_expression = '(lambda r: {"code": r.returncode, "stdout": r.stdout, "stderr": r.stderr})(subprocess.run([str(part) for part in {arg0}], capture_output=True, text=True))'
+
+[[functions]]
+source_name = "json text from value"
+category = "serialization"
+concepts = ["json encoding", "serialization"]
+keywords = ["json", "write", "serialize", "encode"]
+examples = ["Set report_text to json text from value using report."]
+symbol_name = "stdlib.json_text_from_value"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'json.dumps({arg0}, sort_keys=True)'
+
+[[functions]]
+source_name = "post text to url"
+category = "network"
+concepts = ["http post", "body upload"]
+keywords = ["post", "http", "send", "url"]
+examples = ["Set reply to post text to url using url and body_text."]
+symbol_name = "stdlib.post_text_to_url"
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = 'urllib.request.urlopen(urllib.request.Request({arg0}, data={arg1}.encode("utf-8"), headers={"User-Agent": "ClearText-stdlib/0.2", "Content-Type": "text/plain"}), timeout=30).read().decode("utf-8", errors="replace")'
+
+[[functions]]
+source_name = "post text to url with headers"
+category = "network"
+concepts = ["http post", "header map", "body upload"]
+keywords = ["post", "http", "headers", "send"]
+examples = ["Set reply to post text to url with headers using url and body_text and header_map."]
+symbol_name = "stdlib.post_text_to_url_with_headers"
+parameter_types = ["string", "string", "object"]
+return_type = "string"
+python_expression = 'urllib.request.urlopen(urllib.request.Request({arg0}, data={arg1}.encode("utf-8"), headers=dict({"User-Agent": "ClearText-stdlib/0.2", "Content-Type": "text/plain"}, **dict({arg2}))), timeout=30).read().decode("utf-8", errors="replace")'
+
+[[functions]]
+source_name = "timestamp"
+concepts = ["wall clock", "timestamp text"]
+keywords = ["utc", "time", "timestamp", "now"]
+examples = ["Set stamp to timestamp."]
+symbol_name = "stdlib.utc_time_text"
+parameter_types = []
+return_type = "string"
+python_expression = 'time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())'
+
+[[functions]]
+source_name = "sleep seconds"
+concepts = ["delay", "wait"]
+keywords = ["sleep", "pause", "seconds", "timer"]
+examples = ["Set waited to sleep seconds using 1.5."]
+symbol_name = "stdlib.sleep_seconds"
+parameter_types = ["number"]
+return_type = "integer"
+python_expression = '(time.sleep({arg0}) or 0)'
+
+[[functions]]
+source_name = "monotonic"
+concepts = ["monotonic clock", "elapsed timing"]
+keywords = ["monotonic", "clock", "elapsed", "seconds"]
+examples = ["Set started to monotonic."]
+symbol_name = "stdlib.monotonic_seconds"
+parameter_types = []
+return_type = "float"
+python_expression = 'time.monotonic()'
+
+[[functions]]
+source_name = "environment variable"
+concepts = ["environment lookup", "process environment"]
+keywords = ["environment", "variable", "env", "path"]
+examples = ["Set mode to environment variable using \"MODE\"."]
+symbol_name = "stdlib.environment_variable"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'os.environ.get({arg0}, "")'
+
+[[functions]]
+source_name = "set environment variable"
+concepts = ["environment update", "process environment"]
+keywords = ["set", "environment", "variable", "env"]
+examples = ["Set ok to set environment variable using name and value."]
+symbol_name = "stdlib.set_environment_variable"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = '(os.environ.__setitem__({arg0}, {arg1}) or True)'
+
+[[functions]]
+source_name = "stdin"
+concepts = ["standard input", "piped input"]
+keywords = ["stdin", "read", "input", "standard"]
+examples = ["Set piped to stdin."]
+symbol_name = "stdlib.read_standard_input"
+parameter_types = []
+return_type = "string"
+python_expression = 'sys.stdin.read()'
+
+[[functions]]
+source_name = "finish with status"
+category = "process"
+concepts = ["exit status", "process exit"]
+keywords = ["finish", "exit", "status", "code"]
+examples = ["Set never to finish with status using 0."]
+symbol_name = "stdlib.finish_with_status"
+parameter_types = ["integer"]
+return_type = "unknown"
+python_expression = '(_ for _ in ()).throw(SystemExit(int({arg0})))'

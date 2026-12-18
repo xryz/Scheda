@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## Unreleased
+
+- Core language: `Otherwise with name:` on `Try` binds the caught exception message as a string variable in the handler block.
+- Library: `stdlib` gained CodexOS ledger group 1 helpers - sha256 of text/file, delete file, make/remove directory, copy file, rename path, append text to file, file size/modified seconds/mode, path is directory, run command (stdout/stderr/code map), json text from value, post text to url (with headers), timestamp, sleep seconds, monotonic, environment variable / set environment variable, stdin, finish with status.
 - Core language: `Repeat while <condition>:` loops with `break.` and `continue.` (parser, type checker, IR, compiler, and Python-source transpiler mapping of `while`, `break`, `continue`).
 - Library: `reverse` schema added (C integer/bit/width/boolean/text/collection primitives) for the cleartext-re extension; `stdlib` gained `command line arguments` and `write text to file`.
 - Core language: zero-parameter functions can be called by bare name in expressions (`answer`);
