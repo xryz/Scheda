@@ -2028,6 +2028,9 @@ def _collect_called_functions_in_expression(
         for argument in expression.arguments:
             _collect_called_functions_in_expression(argument, called)
         return
+    if isinstance(expression, nodes.Identifier):
+        called.add(expression.name)
+        return
     if isinstance(
         expression,
         (
@@ -2035,7 +2038,6 @@ def _collect_called_functions_in_expression(
             nodes.IntegerLiteral,
             nodes.FloatLiteral,
             nodes.BooleanLiteral,
-            nodes.Identifier,
         ),
     ):
         return

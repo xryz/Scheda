@@ -259,10 +259,12 @@ class IRLowerer:
         self._next_id = 0
         self._expression_types = expression_types or {}
         self._function_targets = self._build_function_targets(program)
+        self._local_vars: set[str] = set()
         libraries: list[str] = []
         for using in program.usings:
             library = resolve_library(using.name, using.version)
             libraries.append(library.name if library is not None else using.name)
+        self._local_vars = self._collect_assigned_names(program.statements)
         statements = [self._lower_statement(statement) for statement in program.statements]
         return IRProgram(
             span=program.span,
@@ -304,6 +306,27 @@ class IRLowerer:
                     return_type="unknown",
                 )
         return targets
+
+    def _collect_assigned_names(self, statements: list[ast.Statement]) -> set[str]:
+        names: set[str] = set()
+        for statement in statements:
+            if isinstance(statement, ast.SetStatement):
+                names.add(statement.name)
+            elif isinstance(statement, ast.RepeatStatement):
+                names.add(statement.item_name)
+                names.update(self._collect_assigned_names(statement.body))
+            elif isinstance(statement, ast.WithStatement):
+                names.add(statement.binding_name)
+                names.update(self._collect_assigned_names(statement.body))
+            elif isinstance(statement, ast.IfStatement):
+                names.update(self._collect_assigned_names(statement.then_body))
+                names.update(self._collect_assigned_names(statement.otherwise_body))
+            elif isinstance(statement, ast.WhileStatement):
+                names.update(self._collect_assigned_names(statement.body))
+            elif isinstance(statement, ast.TryStatement):
+                names.update(self._collect_assigned_names(statement.try_body))
+                names.update(self._collect_assigned_names(statement.otherwise_body))
+        return names
 
     def _new_node_id(self, kind: str, span: SourceSpan) -> str:
         self._next_id += 1
@@ -354,12 +377,18 @@ class IRLowerer:
                 )
                 for expect in statement.expects
             ]
+            saved_vars = self._local_vars
+            function_vars = {expect.name for expect in statement.expects}
+            function_vars.update(self._collect_assigned_names(statement.body))
+            self._local_vars = function_vars
+            lowered_body = [self._lower_statement(child) for child in statement.body]
+            self._local_vars = saved_vars
             return IRFunction(
                 source_name=statement.name,
                 symbol_name=statement.python_name,
                 function_id=f"local:{statement.python_name}",
                 parameters=parameters,
-                body=[self._lower_statement(child) for child in statement.body],
+                body=lowered_body,
                 span=statement.span,
                 node_id=self._new_node_id("function", statement.span),
             )
@@ -447,6 +476,29 @@ class IRLowerer:
                 node_id=self._new_node_id("boolean", expression.span),
             )
         if isinstance(expression, ast.Identifier):
+            target = self._function_targets.get(expression.name)
+            if (
+                expression.name not in self._local_vars
+                and target is not None
+                and len(target.parameter_names) == 0
+                and target.required_parameter_count == 0
+            ):
+                return IRCall(
+                    source_name=expression.name,
+                    symbol_name=target.symbol_name,
+                    target_id=target.target_id,
+                    expected_parameter_types=target.parameter_types,
+                    required_parameter_count=0,
+                    default_arguments=target.default_arguments,
+                    declared_return_type=target.return_type,
+                    resolved_type=self._resolved_type(
+                        expression, target.return_type
+                    ),
+                    python_expression=target.python_expression,
+                    arguments=[],
+                    span=expression.span,
+                    node_id=self._new_node_id("call", expression.span),
+                )
             return IRReference(
                 name=expression.name,
                 resolved_type=self._resolved_type(expression, "unknown"),

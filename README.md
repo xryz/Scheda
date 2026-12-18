@@ -233,6 +233,7 @@ Supported expressions:
 - `plus`, `minus`, `times`, `divided by`
 - `is equal to`, `is greater than`, `is less than`
 - function calls such as `calculate sales tax using 24.99 and 0.06`
+- zero-parameter function calls by bare name such as `answer` (when no variable of that name is in scope)
 - function calls may use comma separators such as `calculate sales tax using 24.99, 0.06`
 - named arguments may use commas such as `add numbers using right as 2, left as 1`
 - explicit function composition such as `3 then increment then square`

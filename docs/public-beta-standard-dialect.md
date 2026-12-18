@@ -36,6 +36,7 @@ This document defines the Standard ClearText dialect we treat as stable for publ
 - callback references
 - arithmetic and comparison phrase operators
 - function calls with positional and named arguments
+- bare-name calls to zero-parameter functions
 
 ## Composition guidance
 

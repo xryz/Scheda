@@ -4855,3 +4855,36 @@ def test_repeat_while_zero_iterations_and_type_error() -> None:
             "  break.\n"
             "  return n.\n"
         )
+
+
+def test_zero_parameter_function_called_by_bare_name() -> None:
+    python = compile_source(
+        "using core.\n\n"
+        "To answer:\n"
+        "  return 42.\n\n"
+        "To use:\n"
+        "  return answer plus 1.\n\n"
+        "Set total to use.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["use"]() == 43
+    assert namespace["answer"]() == 42
+
+
+def test_zero_parameter_function_call_respects_parameters_and_variables() -> None:
+    python = compile_source(
+        "using core.\n\n"
+        "To answer:\n"
+        "  return 7.\n\n"
+        "To shadow:\n"
+        "  expect answer as integer.\n"
+        "  return answer plus 1.\n\n"
+        "To local:\n"
+        "  Set answer to 3.\n"
+        "  return answer plus answer.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["shadow"](4) == 5
+    assert namespace["local"]() == 6
