@@ -5115,3 +5115,22 @@ def test_comments_and_runtime_error_spans() -> None:
     message = str(excinfo.value)
     assert "ClearText runtime error in boom at line" in message
     assert "line 10" in message
+
+
+def test_stdlib_directory_snapshot_and_diff(tmp_path) -> None:
+    (tmp_path / "a.txt").write_text("one", encoding="utf-8")
+    python = compile_source(
+        "using core.\n"
+        "using stdlib.\n\n"
+        "To watch demo:\n"
+        "  expect root as string.\n"
+        "  expect newfile as string.\n"
+        "  Set before to directory snapshot using root.\n"
+        "  Set n to append text to file using newfile and \"x\".\n"
+        "  Set after to directory snapshot using root.\n"
+        "  return changed paths between using before and after.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    changed = namespace["watch_demo"](str(tmp_path), str(tmp_path / "new.txt"))
+    assert changed == [str(tmp_path / "new.txt")]

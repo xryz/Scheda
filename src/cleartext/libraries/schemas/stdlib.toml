@@ -736,3 +736,83 @@ symbol_name = "stdlib.close_socket"
 parameter_types = ["object"]
 return_type = "boolean"
 python_expression = '(lambda conn: (conn.close(), True)[1])({arg0})'
+
+
+# --- CodexOS ledger, group 4 follow-up (2026-12-18): server sockets and watch snapshots ---
+
+[[functions]]
+source_name = "listen tcp"
+category = "network"
+concepts = ["tcp listener", "server socket"]
+keywords = ["listen", "tcp", "server", "socket"]
+examples = ["Set listener to listen tcp using \"127.0.0.1\" and 0."]
+symbol_name = "stdlib.listen_tcp"
+parameter_types = ["string", "integer"]
+return_type = "object"
+python_expression = '(lambda s: (s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1), s.bind((str({arg0}), int({arg1}))), s.listen(16), s)[3])(socket.socket(socket.AF_INET, socket.SOCK_STREAM))'
+
+[[functions]]
+source_name = "accept connection"
+category = "network"
+concepts = ["tcp accept", "incoming connection"]
+keywords = ["accept", "connection", "socket", "server"]
+examples = ["Set conn to accept connection using listener."]
+symbol_name = "stdlib.accept_connection"
+parameter_types = ["object"]
+return_type = "object"
+python_expression = '{arg0}.accept()[0]'
+
+[[functions]]
+source_name = "socket local port"
+category = "network"
+concepts = ["bound port", "socket address"]
+keywords = ["port", "socket", "local", "bound"]
+examples = ["Set port to socket local port using listener."]
+symbol_name = "stdlib.socket_local_port"
+parameter_types = ["object"]
+return_type = "integer"
+python_expression = 'int({arg0}.getsockname()[1])'
+
+[[functions]]
+source_name = "set socket timeout"
+category = "network"
+concepts = ["socket timeout", "io wait"]
+keywords = ["timeout", "socket", "wait", "limit"]
+examples = ["Set ok to set socket timeout using conn and 5."]
+symbol_name = "stdlib.set_socket_timeout"
+parameter_types = ["object", "number"]
+return_type = "boolean"
+python_expression = '({arg0}.settimeout(float({arg1})) or True)'
+
+[[functions]]
+source_name = "peer address"
+category = "network"
+concepts = ["peer host", "socket address"]
+keywords = ["peer", "address", "host", "socket"]
+examples = ["Set host to peer address using conn."]
+symbol_name = "stdlib.peer_address"
+parameter_types = ["object"]
+return_type = "string"
+python_expression = 'str({arg0}.getpeername()[0])'
+
+[[functions]]
+source_name = "directory snapshot"
+category = "filesystem"
+concepts = ["directory scan", "change detection"]
+keywords = ["directory", "snapshot", "watch", "files"]
+examples = ["Set before to directory snapshot using root."]
+symbol_name = "stdlib.directory_snapshot"
+parameter_types = ["string"]
+return_type = "object"
+python_expression = '{str(p): f"{p.stat().st_mtime_ns}:{p.stat().st_size}" for p in pathlib.Path({arg0}).rglob("*") if p.is_file()}'
+
+[[functions]]
+source_name = "changed paths between"
+category = "filesystem"
+concepts = ["snapshot diff", "change detection"]
+keywords = ["changed", "paths", "between", "diff"]
+examples = ["Set changed to changed paths between using before and after."]
+symbol_name = "stdlib.changed_paths_between"
+parameter_types = ["object", "object"]
+return_type = "iterable[string]"
+python_expression = '[k for k in sorted(set({arg0}).union(set({arg1}))) if {arg0}.get(k) != {arg1}.get(k)]'
