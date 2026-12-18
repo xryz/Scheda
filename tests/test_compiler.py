@@ -4961,3 +4961,36 @@ def test_try_otherwise_with_binds_error_message() -> None:
     message = namespace["describe_failure"]()
     assert isinstance(message, str)
     assert "failed" in message or "Expecting" in message
+
+
+def test_stdlib_binary_bytes_helpers(tmp_path) -> None:
+    target = str(tmp_path / "blob.bin")
+    python = compile_source(
+        "using core.\n"
+        "using stdlib.\n\n"
+        "To bytes demo:\n"
+        "  expect path as string.\n"
+        "  Set blob to bytes from text using \"hi\".\n"
+        "  Set written to write bytes to file using path and blob.\n"
+        "  Set got to read file as bytes using path.\n"
+        "  return hex from bytes using got.\n\n"
+        "To endian demo:\n"
+        "  Set b to little endian bytes using 258 and 2.\n"
+        "  return little endian integer using b.\n\n"
+        "To byte demo:\n"
+        "  expect n as integer.\n"
+        "  return signed byte value using n.\n\n"
+        "To text demo:\n"
+        "  expect s as string.\n"
+        "  Set b to bytes from hex using s.\n"
+        "  return text from bytes using b.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["bytes_demo"](target) == "6869"
+    with open(target, "rb") as fh:
+        assert fh.read() == b"hi"
+    assert namespace["endian_demo"]() == 258
+    assert namespace["byte_demo"](255) == -1
+    assert namespace["byte_demo"](127) == 127
+    assert namespace["text_demo"]("6869") == "hi"

@@ -342,3 +342,116 @@ symbol_name = "stdlib.finish_with_status"
 parameter_types = ["integer"]
 return_type = "unknown"
 python_expression = '(_ for _ in ()).throw(SystemExit(int({arg0})))'
+
+
+# --- CodexOS lane ledger, group 2 (2026-12-18): binary bytes and fixed-width helpers ---
+
+[[functions]]
+source_name = "read file as bytes"
+category = "filesystem"
+concepts = ["binary file input", "byte sequence"]
+keywords = ["read", "file", "bytes", "binary"]
+examples = ["Set blob to read file as bytes using path."]
+symbol_name = "stdlib.read_file_as_bytes"
+parameter_types = ["string"]
+return_type = "iterable[number]"
+python_expression = 'list(pathlib.Path({arg0}).read_bytes())'
+
+[[functions]]
+source_name = "write bytes to file"
+category = "filesystem"
+concepts = ["binary file output", "byte sequence"]
+keywords = ["write", "file", "bytes", "binary"]
+examples = ["Set count to write bytes to file using path and blob."]
+symbol_name = "stdlib.write_bytes_to_file"
+parameter_types = ["string", "iterable[number]"]
+return_type = "integer"
+python_expression = 'pathlib.Path({arg0}).write_bytes(bytes(int(part) & 255 for part in {arg1}))'
+
+[[functions]]
+source_name = "bytes from text"
+category = "filesystem"
+concepts = ["utf-8 encoding", "byte sequence"]
+keywords = ["bytes", "text", "encode", "utf8"]
+examples = ["Set blob to bytes from text using message."]
+symbol_name = "stdlib.bytes_from_text"
+parameter_types = ["string"]
+return_type = "iterable[number]"
+python_expression = 'list({arg0}.encode("utf-8"))'
+
+[[functions]]
+source_name = "text from bytes"
+category = "filesystem"
+concepts = ["utf-8 decoding", "byte sequence"]
+keywords = ["text", "bytes", "decode", "utf8"]
+examples = ["Set message to text from bytes using blob."]
+symbol_name = "stdlib.text_from_bytes"
+parameter_types = ["iterable[number]"]
+return_type = "string"
+python_expression = 'bytes(int(part) & 255 for part in {arg0}).decode("utf-8", errors="replace")'
+
+[[functions]]
+source_name = "hex from bytes"
+category = "filesystem"
+concepts = ["hex encoding", "byte digest"]
+keywords = ["hex", "bytes", "encode", "digest"]
+examples = ["Set shown to hex from bytes using blob."]
+symbol_name = "stdlib.hex_from_bytes"
+parameter_types = ["iterable[number]"]
+return_type = "string"
+python_expression = 'bytes(int(part) & 255 for part in {arg0}).hex()'
+
+[[functions]]
+source_name = "bytes from hex"
+category = "filesystem"
+concepts = ["hex decoding", "byte digest"]
+keywords = ["bytes", "hex", "decode", "parse"]
+examples = ["Set blob to bytes from hex using shown."]
+symbol_name = "stdlib.bytes_from_hex"
+parameter_types = ["string"]
+return_type = "iterable[number]"
+python_expression = 'list(bytes.fromhex({arg0}.strip()))'
+
+[[functions]]
+source_name = "little endian bytes"
+category = "filesystem"
+concepts = ["fixed width encoding", "little endian integer"]
+keywords = ["little", "endian", "bytes", "width"]
+examples = ["Set blob to little endian bytes using value and 4."]
+symbol_name = "stdlib.little_endian_bytes"
+parameter_types = ["integer", "integer"]
+return_type = "iterable[number]"
+python_expression = 'list(int({arg0}).to_bytes(int({arg1}), "little", signed=False))'
+
+[[functions]]
+source_name = "little endian integer"
+category = "filesystem"
+concepts = ["fixed width decoding", "little endian integer"]
+keywords = ["little", "endian", "integer", "bytes"]
+examples = ["Set value to little endian integer using blob."]
+symbol_name = "stdlib.little_endian_integer"
+parameter_types = ["iterable[number]"]
+return_type = "integer"
+python_expression = 'int.from_bytes(bytes(int(part) & 255 for part in {arg0}), "little", signed=False)'
+
+[[functions]]
+source_name = "byte value"
+category = "filesystem"
+concepts = ["unsigned byte", "fixed width"]
+keywords = ["byte", "value", "unsigned", "mask"]
+examples = ["Set low to byte value using n."]
+symbol_name = "stdlib.byte_value"
+parameter_types = ["integer"]
+return_type = "integer"
+python_expression = '(int({arg0}) & 255)'
+
+[[functions]]
+source_name = "signed byte value"
+category = "filesystem"
+concepts = ["signed byte", "fixed width"]
+keywords = ["signed", "byte", "value", "twos complement"]
+examples = ["Set s to signed byte value using n."]
+symbol_name = "stdlib.signed_byte_value"
+parameter_types = ["integer"]
+return_type = "integer"
+python_expression = '((int({arg0}) & 255) - (256 if (int({arg0}) & 128) else 0))'
