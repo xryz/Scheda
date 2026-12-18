@@ -24,6 +24,7 @@ This document defines the Standard ClearText dialect we treat as stable for publ
 - `Try:` with required `Otherwise:`
 - `With expression as name:`
 - `Repeat for each item in collection:`
+- `Repeat while condition:` with `break.` and `continue.` inside any Repeat block
 
 ## Standard expressions
 
