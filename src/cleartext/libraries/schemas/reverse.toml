@@ -479,3 +479,14 @@ symbol_name = "reverse.put_item"
 parameter_types = ["unknown", "number", "unknown"]
 return_type = "unknown"
 python_expression = '[({arg2} if i == {arg1} else v) for i, v in enumerate({arg0})]'
+
+[[functions]]
+source_name = "set cell"
+category = "collections"
+concepts = ["cell mutation", "reference write"]
+keywords = ["cell", "set", "reference", "write"]
+examples = ["Set cell_ref to set cell using cell_ref and 5."]
+symbol_name = "reverse.set_cell"
+parameter_types = ["object", "unknown"]
+return_type = "object"
+python_expression = '({arg0}.__setitem__("v", {arg1}) or {arg0})'
