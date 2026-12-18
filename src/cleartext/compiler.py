@@ -1375,8 +1375,20 @@ class PythonBackend:
         if isinstance(statement, ir.IRFunction):
             parameters = ", ".join(parameter.name for parameter in statement.parameters)
             lines = [f"{prefix}def {statement.symbol_name}({parameters}):"]
+            lines.append(f"{prefix}    try:")
             for child in statement.body:
-                lines.extend(self._compile_statement(child, indent + 4))
+                lines.extend(self._compile_statement(child, indent + 8))
+            lines.append(f"{prefix}    except Exception as __ct_exc:")
+            lines.append(
+                f"{prefix}        if isinstance(__ct_exc, RuntimeError) and "
+                f"str(__ct_exc).startswith(\"ClearText runtime error\"):"
+            )
+            lines.append(f"{prefix}            raise")
+            lines.append(
+                f"{prefix}        raise RuntimeError("
+                f"f\"ClearText runtime error in {statement.symbol_name} at line "
+                f"{statement.span.line}: {{__ct_exc}}\") from __ct_exc"
+            )
             return lines
         if isinstance(statement, ir.IRIf):
             lines = [f"{prefix}if {self._compile_expression(statement.condition)}:"]
@@ -1446,9 +1458,13 @@ class PythonBackend:
             if expression.python_expression:
                 rendered = self._compile_python_expression_template(expression)
                 if self._should_wrap_interop_call(expression):
+                    label = (
+                        f"{expression.target_id} at line "
+                        f"{expression.span.line}:{expression.span.column}"
+                    )
                     return (
                         f"_cleartext_interop_guard("
-                        f"{repr(expression.target_id)}, "
+                        f"{repr(label)}, "
                         f"lambda: {rendered})"
                     )
                 return rendered

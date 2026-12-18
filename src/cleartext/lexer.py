@@ -45,9 +45,29 @@ _WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 
 
+def _strip_comment(raw_line: str) -> str:
+    """Remove a `#` comment outside string literals."""
+    inside = False
+    escaped = False
+    for index, char in enumerate(raw_line):
+        if escaped:
+            escaped = False
+            continue
+        if inside and char == "\\":
+            escaped = True
+            continue
+        if char == '"':
+            inside = not inside
+            continue
+        if char == "#" and not inside:
+            return raw_line[:index]
+    return raw_line
+
+
 def lex_lines(source: str) -> list[LexedLine]:
     lines: list[LexedLine] = []
     for line_no, raw_line in enumerate(source.splitlines(), start=1):
+        raw_line = _strip_comment(raw_line).rstrip()
         if "\t" in raw_line:
             raise syntax_error(
                 "Tabs are not supported for indentation. Use spaces.",

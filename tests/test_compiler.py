@@ -5092,3 +5092,26 @@ def test_stdlib_group4_permissions_locks_tasks_and_sockets(tmp_path) -> None:
         assert namespace["echo_demo"]("127.0.0.1", srv.getsockname()[1]) == "ping"
     finally:
         srv.close()
+
+
+def test_comments_and_runtime_error_spans() -> None:
+    python = compile_source(
+        "# Full-line comment\n"
+        "using core. # inline library comment\n"
+        "using reverse.\n\n"
+        "To greet: # inline\n"
+        "  expect name as string.\n"
+        "  Set tag to \"a#b\". # hash inside string stays\n"
+        "  return tag.\n\n"
+        "To boom:\n"
+        "  Set never to halt using \"bad\".\n"
+        "  return 0.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["greet"]("x") == "a#b"
+    with pytest.raises(RuntimeError) as excinfo:
+        namespace["boom"]()
+    message = str(excinfo.value)
+    assert "ClearText runtime error in boom at line" in message
+    assert "line 10" in message
