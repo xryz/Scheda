@@ -5037,3 +5037,58 @@ def test_stdlib_toml_and_regex_glob_helpers(tmp_path) -> None:
     assert namespace["glob_demo"]("x.txt") == 0
     found = namespace["globlist_demo"](str(tmp_path))
     assert [p.rsplit("/", 1)[-1] for p in found] == ["a.txt"]
+
+
+def test_stdlib_group4_permissions_locks_tasks_and_sockets(tmp_path) -> None:
+    target = tmp_path / "x.txt"
+    target.write_text("a", encoding="utf-8")
+    python = compile_source(
+        "using core.\n"
+        "using stdlib.\n\n"
+        "To mark done:\n"
+        "  return 1.\n\n"
+        "To mode demo:\n"
+        "  expect path as string.\n"
+        "  return change file mode using path and \"600\".\n\n"
+        "To uid demo:\n"
+        "  return user id for name using \"root\".\n\n"
+        "To lock demo:\n"
+        "  expect path as string.\n"
+        "  Set h to lock file using path.\n"
+        "  return unlock file using h.\n\n"
+        "To task demo:\n"
+        "  Set t to start task using callback mark done.\n"
+        "  Set done to wait for task using t.\n"
+        "  return done.\n\n"
+        "To echo demo:\n"
+        "  expect host as string.\n"
+        "  expect port as integer.\n"
+        "  Set conn to connect tcp using host and port.\n"
+        "  Set n to send text on socket using conn and \"ping\".\n"
+        "  Set reply to receive text from socket using conn and 16.\n"
+        "  Set closed to close socket using conn.\n"
+        "  return reply.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["mode_demo"](str(target)) is True
+    assert (target.stat().st_mode & 0o777) == 0o600
+    assert namespace["uid_demo"]() == 0
+    assert namespace["lock_demo"](str(target)) is True
+    assert namespace["task_demo"]() is True
+    import socket
+    import threading
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+
+    def serve() -> None:
+        conn, _ = srv.accept()
+        conn.sendall(conn.recv(16))
+        conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    try:
+        assert namespace["echo_demo"]("127.0.0.1", srv.getsockname()[1]) == "ping"
+    finally:
+        srv.close()

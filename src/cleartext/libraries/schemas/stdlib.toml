@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import csv", "import fnmatch", "import functools", "import glob", "import hashlib", "import json", "import os", "import pathlib", "import re", "import shutil", "import subprocess", "import sys", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import csv", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import shutil", "import signal", "import socket", "import ssl", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 [[functions]]
 source_name = "walk filesystem paths"
@@ -546,3 +546,193 @@ symbol_name = "stdlib.glob_paths_matching"
 parameter_types = ["string", "string"]
 return_type = "iterable[string]"
 python_expression = 'sorted(glob.glob(str(pathlib.Path({arg0}) / {arg1}), recursive=True))'
+
+
+# --- CodexOS lane ledger, group 4 (2026-12-18): permissions, locks, threads, signals, sockets ---
+
+[[functions]]
+source_name = "change file mode"
+category = "filesystem"
+concepts = ["permission change", "file permission"]
+keywords = ["change", "mode", "chmod", "permissions"]
+examples = ["Set ok to change file mode using path and \"644\"."]
+symbol_name = "stdlib.change_file_mode"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = '(os.chmod({arg0}, int(str({arg1}), 8)) or True)'
+
+[[functions]]
+source_name = "change file owner"
+category = "filesystem"
+concepts = ["ownership change", "file ownership"]
+keywords = ["change", "owner", "chown", "uid"]
+examples = ["Set ok to change file owner using path and uid and gid."]
+symbol_name = "stdlib.change_file_owner"
+parameter_types = ["string", "integer", "integer"]
+return_type = "boolean"
+python_expression = '(os.chown({arg0}, int({arg1}), int({arg2})) or True)'
+
+[[functions]]
+source_name = "user id for name"
+category = "filesystem"
+concepts = ["account lookup", "user id"]
+keywords = ["user", "id", "name", "lookup"]
+examples = ["Set uid to user id for name using \"root\"."]
+symbol_name = "stdlib.user_id_for_name"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = 'pwd.getpwnam({arg0}).pw_uid'
+
+[[functions]]
+source_name = "group id for name"
+category = "filesystem"
+concepts = ["account lookup", "group id"]
+keywords = ["group", "id", "name", "lookup"]
+examples = ["Set gid to group id for name using \"root\"."]
+symbol_name = "stdlib.group_id_for_name"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = 'grp.getgrnam({arg0}).gr_gid'
+
+[[functions]]
+source_name = "file owner id"
+category = "filesystem"
+concepts = ["file metadata", "owner id"]
+keywords = ["owner", "uid", "file", "metadata"]
+examples = ["Set uid to file owner id using path."]
+symbol_name = "stdlib.file_owner_id"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = 'pathlib.Path({arg0}).stat().st_uid'
+
+[[functions]]
+source_name = "file group id"
+category = "filesystem"
+concepts = ["file metadata", "group id"]
+keywords = ["group", "gid", "file", "metadata"]
+examples = ["Set gid to file group id using path."]
+symbol_name = "stdlib.file_group_id"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = 'pathlib.Path({arg0}).stat().st_gid'
+
+[[functions]]
+source_name = "lock file"
+category = "concurrency"
+concepts = ["file lock", "exclusive lock"]
+keywords = ["lock", "file", "flock", "exclusive"]
+examples = ["Set lock to lock file using lock_path."]
+symbol_name = "stdlib.lock_file"
+parameter_types = ["string"]
+return_type = "object"
+python_expression = '(lambda f: (fcntl.flock(f.fileno(), fcntl.LOCK_EX), f)[1])(open({arg0}, "a+", encoding="utf-8"))'
+
+[[functions]]
+source_name = "unlock file"
+category = "concurrency"
+concepts = ["file unlock", "release lock"]
+keywords = ["unlock", "release", "file", "flock"]
+examples = ["Set unlocked to unlock file using lock_handle."]
+symbol_name = "stdlib.unlock_file"
+parameter_types = ["object"]
+return_type = "boolean"
+python_expression = '(lambda f: (fcntl.flock(f.fileno(), fcntl.LOCK_UN), f.close(), True)[2])({arg0})'
+
+[[functions]]
+source_name = "start task"
+category = "concurrency"
+concepts = ["thread start", "background task"]
+keywords = ["start", "task", "thread", "background"]
+examples = ["Set task to start task using callback worker."]
+symbol_name = "stdlib.start_task"
+parameter_types = ["object"]
+return_type = "object"
+python_expression = '(lambda t: (t.start(), t)[1])(threading.Thread(target={arg0}, daemon=True))'
+
+[[functions]]
+source_name = "wait for task"
+category = "concurrency"
+concepts = ["thread wait", "task join"]
+keywords = ["wait", "task", "thread", "join"]
+examples = ["Set done to wait for task using task."]
+symbol_name = "stdlib.wait_for_task"
+parameter_types = ["object"]
+return_type = "boolean"
+python_expression = '({arg0}.join() or True)'
+
+[[functions]]
+source_name = "send signal"
+category = "process"
+concepts = ["signal delivery", "process control"]
+keywords = ["send", "signal", "process", "kill"]
+examples = ["Set sent to send signal using pid and \"SIGTERM\"."]
+symbol_name = "stdlib.send_signal"
+parameter_types = ["integer", "string"]
+return_type = "boolean"
+python_expression = '(os.kill(int({arg0}), getattr(signal, str({arg1}).upper())) or True)'
+
+[[functions]]
+source_name = "install signal handler"
+category = "process"
+concepts = ["signal handler", "signal trap"]
+keywords = ["install", "signal", "handler", "trap"]
+examples = ["Set ok to install signal handler using \"SIGTERM\" and callback cleanup."]
+symbol_name = "stdlib.install_signal_handler"
+parameter_types = ["string", "object"]
+return_type = "boolean"
+python_expression = '(signal.signal(getattr(signal, str({arg0}).upper()), lambda *_: {arg1}()) or True)'
+
+[[functions]]
+source_name = "connect tcp"
+category = "network"
+concepts = ["tcp connection", "raw socket"]
+keywords = ["connect", "tcp", "socket", "network"]
+examples = ["Set conn to connect tcp using host and 80."]
+symbol_name = "stdlib.connect_tcp"
+parameter_types = ["string", "integer"]
+return_type = "object"
+python_expression = 'socket.create_connection((str({arg0}), int({arg1})), timeout=10)'
+
+[[functions]]
+source_name = "connect tls"
+category = "network"
+concepts = ["tls connection", "encrypted socket"]
+keywords = ["connect", "tls", "socket", "secure"]
+examples = ["Set conn to connect tls using host and 443."]
+symbol_name = "stdlib.connect_tls"
+parameter_types = ["string", "integer"]
+return_type = "object"
+python_expression = '(lambda s: ssl.create_default_context().wrap_socket(s, server_hostname=str({arg0})))(socket.create_connection((str({arg0}), int({arg1})), timeout=10))'
+
+[[functions]]
+source_name = "send text on socket"
+category = "network"
+concepts = ["socket write", "send text"]
+keywords = ["send", "socket", "write", "text"]
+examples = ["Set count to send text on socket using conn and request_text."]
+symbol_name = "stdlib.send_text_on_socket"
+parameter_types = ["object", "string"]
+return_type = "integer"
+python_expression = '(lambda conn, payload: (conn.sendall(payload), len(payload))[1])({arg0}, str({arg1}).encode("utf-8"))'
+
+[[functions]]
+source_name = "receive text from socket"
+category = "network"
+concepts = ["socket read", "receive text"]
+keywords = ["receive", "socket", "read", "text"]
+examples = ["Set reply to receive text from socket using conn and 4096."]
+symbol_name = "stdlib.receive_text_from_socket"
+parameter_types = ["object", "integer"]
+return_type = "string"
+python_expression = '{arg0}.recv(int({arg1})).decode("utf-8", errors="replace")'
+
+[[functions]]
+source_name = "close socket"
+category = "network"
+concepts = ["socket close", "connection close"]
+keywords = ["close", "socket", "connection", "disconnect"]
+examples = ["Set closed to close socket using conn."]
+symbol_name = "stdlib.close_socket"
+parameter_types = ["object"]
+return_type = "boolean"
+python_expression = '(lambda conn: (conn.close(), True)[1])({arg0})'
