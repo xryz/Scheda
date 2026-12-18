@@ -498,6 +498,17 @@ concepts = ["reference identity", "cell equality"]
 keywords = ["same", "cell", "identity", "equal"]
 examples = ["If same cell using first and second:"]
 symbol_name = "reverse.same_cell"
-parameter_types = ["object", "object"]
+parameter_types = ["unknown", "unknown"]
 return_type = "boolean"
-python_expression = '({arg0} is {arg1})'
+python_expression = '(id({arg0}) == id({arg1}))'
+
+[[functions]]
+source_name = "nil"
+category = "collections"
+concepts = ["null reference", "empty pointer"]
+keywords = ["nil", "null", "pointer"]
+examples = ["Set p to nil."]
+symbol_name = "reverse.nil"
+parameter_types = []
+return_type = "object"
+python_expression = "None"
