@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## Unreleased
+
+- Core language: `Repeat while <condition>:` loops with `break.` and `continue.` (parser, type checker, IR, compiler, and Python-source transpiler mapping of `while`, `break`, `continue`).
+- Library: `reverse` schema added (C integer/bit/width/boolean/text/collection primitives) for the cleartext-re extension; `stdlib` gained `command line arguments` and `write text to file`.
+- README development history corrected (Codex at the start, some Claude Code, now the Hermes cabinet/PKB with DeepSeek running the sessions).
+
 ## v0.7.0-beta.1 - 2026-05-27
 
 Public beta baseline:

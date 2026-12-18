@@ -4,7 +4,7 @@ ClearText is a deterministic controlled-English programming language that compil
 
 It is a compiler project, not an AI prompt interpreter. ClearText only accepts source text that is valid according to its grammar, type system, and loaded library contracts. It does not infer unstated business logic, intentions, safety policies, or edge-case behavior.
 
-This project is being vibe coded with Codex as a compiler engineering copilot.
+Development history: this project started with Codex as a compiler engineering copilot, had some Claude Code work, and now runs inside the Bionic Jarvis cabinet/PKB with DeepSeek running the agent sessions.
 
 Public beta status: `v0.7.0-beta.1` (contributor-first).
 
