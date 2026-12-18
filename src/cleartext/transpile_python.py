@@ -335,6 +335,51 @@ def _render_statement(
             )
         return lines
 
+    if isinstance(statement, ast.While):
+        condition = _render_condition(statement.test, local_function_signatures)
+        if condition is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "While condition is not in the supported Python subset.",
+            )
+            return None
+        if statement.orelse:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "While-loop else blocks are not supported.",
+            )
+            return None
+        lines = [f"{prefix}Repeat while {condition}:"]
+        body_lines: list[str] = []
+        for child in statement.body:
+            rendered_child = _render_statement(
+                statement=child,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if rendered_child is None:
+                continue
+            body_lines.extend(rendered_child)
+        if not body_lines:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "While-loop body did not contain supported statements.",
+            )
+            return None
+        lines.extend(body_lines)
+        return lines
+
+    if isinstance(statement, ast.Break):
+        return [f"{prefix}break."]
+
+    if isinstance(statement, ast.Continue):
+        return [f"{prefix}continue."]
+
     _add_unsupported(
         unsupported,
         statement,

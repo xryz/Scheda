@@ -22,12 +22,30 @@ def test_transpile_python_source_supported_subset() -> None:
 
 def test_transpile_python_source_reports_unsupported() -> None:
     result = transpile_python_source(
-        "while True:\n"
-        "    print('loop')\n"
+        "with open('x') as handle:\n"
+        "    print(handle)\n"
     )
 
     assert result.unsupported
     assert result.unsupported[0].line == 1
+
+
+def test_transpile_python_source_maps_while_break_continue() -> None:
+    result = transpile_python_source(
+        "i = 0\n"
+        "while i < 5:\n"
+        "    i += 1\n"
+        "    if i == 2:\n"
+        "        continue\n"
+        "    if i == 4:\n"
+        "        break\n"
+        "    print(i)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Repeat while i is less than 5:" in result.cleartext
+    assert "continue." in result.cleartext
+    assert "break." in result.cleartext
 
 
 def test_transpile_python_source_maps_supported_imports_to_usings() -> None:
@@ -60,8 +78,8 @@ def test_cli_transpile_python_json_reports_unsupported_when_partial_disallowed(
 ) -> None:
     source_path = tmp_path / "input.py"
     source_path.write_text(
-        "while True:\n"
-        "    print('loop')\n",
+        "with open('x') as handle:\n"
+        "    print(handle)\n",
         encoding="utf-8",
     )
 
