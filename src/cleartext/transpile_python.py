@@ -11,6 +11,9 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "list": "list from",
     "dict": "map from",
     "set": "set from",
+    "sum": "sum numbers",
+    "any": "check any",
+    "all": "check all",
 }
 
 _MODULE_LIBRARY_MAP: dict[str, str] = {
@@ -244,7 +247,7 @@ def _render_statement(
             )
             return None
         name = statement.targets[0].id
-        if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp)):
+        if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
             comprehension = _render_comprehension_statement(
                 statement=statement,
                 expression=statement.value,
@@ -297,7 +300,7 @@ def _render_statement(
             return None
         if statement.value is None:
             return []
-        if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp)):
+        if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
             comprehension = _render_comprehension_statement(
                 statement=statement,
                 expression=statement.value,
@@ -462,7 +465,7 @@ def _render_statement(
                 "Top-level return is not supported.",
             )
             return None
-        if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp)):
+        if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
             comprehension = _render_comprehension_statement(
                 statement=statement,
                 expression=statement.value,
@@ -1137,12 +1140,12 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if isinstance(node, ast.JoinedStr):
             return True
-        if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp)):
+        if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
             return True
         if isinstance(node, ast.Set):
             return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id in {"str", "len", "list", "dict", "set"}:
+            if node.func.id in {"str", "len", "list", "dict", "set", "sum", "any", "all"}:
                 return True
         if isinstance(node, ast.Subscript) and not isinstance(node.ctx, (ast.Store, ast.Del)):
             if not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
@@ -1153,7 +1156,7 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
 def _render_comprehension_statement(
     *,
     statement: ast.stmt,
-    expression: ast.ListComp | ast.DictComp | ast.SetComp,
+    expression: ast.ListComp | ast.DictComp | ast.SetComp | ast.GeneratorExp,
     target_prefix: str,
     suffix: str,
     prefix: str,
@@ -1351,7 +1354,7 @@ def _render_expression_with_prelude(
             *else_prelude,
             f"{branch_pad}Set {temp} to {else_value}.",
         ], temp
-    if isinstance(expression, (ast.ListComp, ast.DictComp, ast.SetComp)):
+    if isinstance(expression, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
         lines = _render_comprehension_statement(
             statement=statement,
             expression=expression,
@@ -1850,6 +1853,15 @@ def _render_condition_with_prelude(
         return prelude, f"{phrase} using {left_temp} and {right_temp}"
     if rendered is not None:
         return [], rendered
+    if isinstance(expression, ast.Call):
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=expression, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        call_prelude, call_text = lowered
+        return call_prelude, call_text
     return None
 
 

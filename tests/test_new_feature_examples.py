@@ -26,6 +26,7 @@ EXAMPLES = (
     "examples/interop/named_method_arguments.ct",
     "examples/literals/arithmetic_helpers.ct",
     "examples/literals/excludes_and_identity.ct",
+    "examples/literals/aggregate_checks.ct",
 )
 
 
@@ -182,3 +183,11 @@ def test_excludes_and_identity_example_demonstrates() -> None:
     with contextlib.redirect_stdout(out):
         namespace["main"]()
     assert out.getvalue() == "True\nTrue\n"
+
+
+def test_aggregate_checks_example_demonstrates() -> None:
+    namespace = _load("examples/literals/aggregate_checks.ct")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        namespace["main"]()
+    assert out.getvalue() == "6\nTrue\nTrue\n"

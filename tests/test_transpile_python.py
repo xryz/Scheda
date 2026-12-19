@@ -730,3 +730,18 @@ def test_transpile_python_source_uses_atomic_temps_in_comprehensions() -> None:
     assert result.unsupported == ()
     assert "Set __ct_atom_2_12 to length of using method strip on x." in result.cleartext
     assert "list with using __ct_comp_2 and __ct_atom_2_12" in result.cleartext
+
+
+def test_transpile_python_source_supports_generators_and_aggregates() -> None:
+    result = transpile_python_source(
+        "def run(items, flags):\n"
+        "    total = sum(x * x for x in items)\n"
+        "    joined = \",\".join(x for x in items if x)\n"
+        "    if any(flag for flag in flags):\n"
+        "        return total\n"
+        "    return len(joined)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "sum numbers using" in result.cleartext
+    assert "check any using" in result.cleartext

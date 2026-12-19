@@ -1,0 +1,13 @@
+using core.
+using io.
+using reverse.
+
+# Numeric total, any-true and all-true helpers over collections.
+To main:
+  Set values to [1, 2, 3].
+  Set total to sum numbers using values.
+  Set has_large to check any using [total is greater than 5, false].
+  Set all_ok to check all using [total is equal to 6, true].
+  Show total.
+  Show has_large.
+  Show all_ok.

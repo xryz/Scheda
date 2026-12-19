@@ -651,3 +651,37 @@ symbol_name = "reverse.different_cell"
 parameter_types = ["unknown", "unknown"]
 return_type = "boolean"
 python_expression = '(id({arg0}) != id({arg1}))'
+
+
+[[functions]]
+source_name = "sum numbers"
+category = "collections"
+concepts = ["numeric total of collection"]
+keywords = ["sum", "total", "add all"]
+examples = ["Set total to sum numbers using items."]
+symbol_name = "reverse.sum_numbers"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'sum({arg0})'
+
+[[functions]]
+source_name = "check any"
+category = "logic"
+concepts = ["true if any item true"]
+keywords = ["any", "some", "exists"]
+examples = ["Set ok to check any using flags."]
+symbol_name = "reverse.check_any"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'any({arg0})'
+
+[[functions]]
+source_name = "check all"
+category = "logic"
+concepts = ["true if every item true"]
+keywords = ["all", "every", "each"]
+examples = ["Set ok to check all using flags."]
+symbol_name = "reverse.check_all"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'all({arg0})'
