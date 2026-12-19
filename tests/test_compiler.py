@@ -5161,3 +5161,20 @@ def test_stdlib_inotify_watch_directory(tmp_path) -> None:
         assert str(target) in events
     finally:
         assert namespace["watch_close"](watch) is True
+
+
+def test_stdlib_run_tasks_together_async_bridge() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using stdlib.\n\n"
+        "To task one:\n"
+        "  return 1.\n\n"
+        "To task two:\n"
+        "  return 2.\n\n"
+        "To both:\n"
+        "  Set results to run tasks together using [callback task one, callback task two].\n"
+        "  return results.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["both"]() == [1, 2]

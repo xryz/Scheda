@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import cleartext.inotify_bridge", "import csv", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import shutil", "import signal", "import socket", "import ssl", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import cleartext.async_bridge", "import cleartext.inotify_bridge", "import csv", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import shutil", "import signal", "import socket", "import ssl", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 [[functions]]
 source_name = "walk filesystem paths"
@@ -852,3 +852,17 @@ symbol_name = "stdlib.close_watch"
 parameter_types = ["object"]
 return_type = "boolean"
 python_expression = '({arg0}.close() or True)'
+
+
+# --- CodexOS ledger, group 4 follow-up (2026-12-18): asyncio task gather ---
+
+[[functions]]
+source_name = "run tasks together"
+category = "concurrency"
+concepts = ["asyncio gather", "concurrent callbacks"]
+keywords = ["run", "tasks", "together", "asyncio"]
+examples = ["Set results to run tasks together using [callback task one, callback task two]."]
+symbol_name = "stdlib.run_tasks_together"
+parameter_types = ["iterable[object]"]
+return_type = "unknown"
+python_expression = 'cleartext.async_bridge.run_tasks_together({arg0})'
