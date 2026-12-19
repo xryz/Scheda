@@ -27,6 +27,7 @@ EXAMPLES = (
     "examples/literals/arithmetic_helpers.ct",
     "examples/literals/excludes_and_identity.ct",
     "examples/literals/aggregate_checks.ct",
+    "examples/literals/spread_collections.ct",
 )
 
 
@@ -191,3 +192,11 @@ def test_aggregate_checks_example_demonstrates() -> None:
     with contextlib.redirect_stdout(out):
         namespace["main"]()
     assert out.getvalue() == "6\nTrue\nTrue\n"
+
+
+def test_spread_collections_example_demonstrates() -> None:
+    namespace = _load("examples/literals/spread_collections.ct")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        namespace["main"]()
+    assert out.getvalue() == "1\n2\n3\n3\n"

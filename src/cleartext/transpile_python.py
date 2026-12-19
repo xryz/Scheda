@@ -1299,6 +1299,12 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
             return True
+        if isinstance(node, ast.Dict) and any(key is None for key in node.keys):
+            return True
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)) and any(
+            isinstance(element, ast.Starred) for element in node.elts
+        ):
+            return True
         if isinstance(node, ast.Set):
             return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
@@ -1780,6 +1786,67 @@ def _render_expression_with_prelude(
         return None
     if isinstance(expression, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
         prelude: list[str] = []
+        if isinstance(expression, ast.Dict) and any(key is None for key in expression.keys):
+            acc = f"__ct_map_{line}_{col}"
+            prelude.append(f"{prefix}Set {acc} to {{}}.")
+            index = 0
+            for key, value in zip(expression.keys, expression.values):
+                el_temp = f"__ct_el_{line}_{col}_{index}"
+                index += 1
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=value, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                el_prelude, el_text = lowered
+                prelude.extend(el_prelude)
+                prelude.append(f"{prefix}Set {el_temp} to {el_text}.")
+                if key is None:
+                    prelude.append(
+                        f"{prefix}Set {acc} to map merge using {acc} and {el_temp}."
+                    )
+                    continue
+                rendered_key = _render_map_key(key)
+                if rendered_key is None:
+                    return None
+                prelude.append(
+                    f"{prefix}Set {acc} to map with using {acc} and {rendered_key} and {el_temp}."
+                )
+            return prelude, acc
+        if isinstance(expression, (ast.List, ast.Tuple, ast.Set)) and any(
+            isinstance(element, ast.Starred) for element in expression.elts
+        ):
+            is_set = isinstance(expression, ast.Set)
+            acc = f"__ct_{'set' if is_set else 'list'}_{line}_{col}"
+            acc_helper = "set union" if is_set else "list join"
+            item_helper = "set with" if is_set else "list with"
+            prelude.append(
+                f"{prefix}Set {acc} to {'set from using []' if is_set else '[]'}."
+            )
+            index = 0
+            for element in expression.elts:
+                el_temp = f"__ct_el_{line}_{col}_{index}"
+                index += 1
+                if isinstance(element, ast.Starred):
+                    operand = element.value
+                    helper = acc_helper
+                else:
+                    operand = element
+                    helper = item_helper
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=operand, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                el_prelude, el_text = lowered
+                prelude.extend(el_prelude)
+                prelude.append(f"{prefix}Set {el_temp} to {el_text}.")
+                prelude.append(
+                    f"{prefix}Set {acc} to {helper} using {acc} and {el_temp}."
+                )
+            return prelude, acc
         if isinstance(expression, ast.Dict):
             entries: list[str] = []
             index = 0

@@ -915,3 +915,17 @@ def test_transpile_python_source_skips_annotation_only_imports() -> None:
     assert result.unsupported == ()
     assert "To run:" in result.cleartext
     assert "expect x as unknown." in result.cleartext
+
+
+def test_transpile_python_source_supports_collection_spreads() -> None:
+    result = transpile_python_source(
+        "def run(base, extra, left, right):\n"
+        "    merged = {**base, \"k\": 1, **extra}\n"
+        "    combined = [*left, 0, *right]\n"
+        "    unioned = {*left, *right}\n"
+        "    return merged, combined, unioned\n"
+    )
+    assert result.unsupported == ()
+    assert "Set __ct_map_2_13 to map merge using __ct_map_2_13 and __ct_el_2_13_0." in result.cleartext
+    assert "Set __ct_list_3_15 to list join using __ct_list_3_15 and __ct_el_3_15_0." in result.cleartext
+    assert "Set __ct_set_4_14 to set union using __ct_set_4_14 and __ct_el_4_14_0." in result.cleartext

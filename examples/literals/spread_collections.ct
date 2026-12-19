@@ -1,0 +1,19 @@
+using core.
+using io.
+using reverse.
+
+# Spread/merge helpers over maps, lists and sets.
+To main:
+  Set first to {"a": 1}.
+  Set second to {"b": 2}.
+  Set merged to map merge using first and second.
+  Set left to [1, 2].
+  Set right to [3].
+  Set combined to list join using left and right.
+  Set s1 to set from using [1, 2].
+  Set s2 to set from using [2, 3].
+  Set unioned to set union using s1 and s2.
+  Show map get using merged and "a" and 0.
+  Show map get using merged and "b" and 0.
+  Show length of using combined.
+  Show length of using unioned.

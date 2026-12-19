@@ -49,7 +49,7 @@ examples = ["Set v to bitwise or using a and b."]
 symbol_name = "reverse.bitwise_or"
 parameter_types = ["integer", "integer"]
 return_type = "integer"
-python_expression = '({arg0}) | ({arg1})'
+python_expression = 'set({arg0}) | set({arg1})'
 
 [[functions]]
 source_name = "bitwise xor"
@@ -324,7 +324,7 @@ examples = ["Set m to map with using m and \"k\" and 1."]
 symbol_name = "reverse.map_with"
 parameter_types = ["object", "string", "unknown"]
 return_type = "object"
-python_expression = '{{**{arg0}, {arg1}: {arg2}}}'
+python_expression = '{**{arg0}, {arg1}: {arg2}}'
 
 [[functions]]
 source_name = "has key"
@@ -685,3 +685,37 @@ symbol_name = "reverse.check_all"
 parameter_types = ["unknown"]
 return_type = "boolean"
 python_expression = 'all({arg0})'
+
+
+[[functions]]
+source_name = "map merge"
+category = "collections"
+concepts = ["combine maps", "merge mappings"]
+keywords = ["merge", "combine", "maps"]
+examples = ["Set merged to map merge using first and second."]
+symbol_name = "reverse.map_merge"
+parameter_types = ["unknown", "unknown"]
+return_type = "object"
+python_expression = '{**{arg0}, **{arg1}}'
+
+[[functions]]
+source_name = "list join"
+category = "collections"
+concepts = ["combine lists", "concatenate sequences"]
+keywords = ["join", "concat", "lists"]
+examples = ["Set combined to list join using left and right."]
+symbol_name = "reverse.list_join"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '({arg0}) + ({arg1})'
+
+[[functions]]
+source_name = "set union"
+category = "collections"
+concepts = ["combine sets", "union collections"]
+keywords = ["union", "combine", "sets"]
+examples = ["Set merged to set union using first and second."]
+symbol_name = "reverse.set_union"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'set({arg0}) | set({arg1})'
