@@ -2016,6 +2016,8 @@ def _render_condition_with_prelude(
             ast.NotEq: (True, "differs"),
             ast.LtE: (True, "at most"),
             ast.GtE: (True, "at least"),
+            ast.Is: (True, "same cell"),
+            ast.IsNot: (True, "different cell"),
         }
         if isinstance(comparator, (ast.In, ast.NotIn)):
             info = (True, "excludes item" if isinstance(comparator, ast.NotIn) else "includes item")
@@ -2054,7 +2056,20 @@ def _render_condition_with_prelude(
             return None
         call_prelude, call_text = lowered
         return call_prelude, call_text
-    return None
+    if isinstance(expression, (ast.UnaryOp, ast.BoolOp, ast.Compare, ast.Call)):
+        return None
+    lowered = _render_expression_with_prelude(
+        statement=statement, expression=expression, prefix=prefix, indent=indent,
+        in_function=in_function, local_function_signatures=local_function_signatures,
+    )
+    if lowered is None:
+        return None
+    expr_prelude, expr_text = lowered
+    if " using " in expr_text:
+        temp_name = f"__ct_cond_{statement.lineno}"
+        expr_prelude = [*expr_prelude, f"{prefix}Set {temp_name} to {expr_text}."]
+        return expr_prelude, temp_name
+    return expr_prelude, expr_text
 
 
 def _bool_is_parts(expression: ast.expr) -> tuple[str, ast.expr, str] | None:
@@ -2138,12 +2153,12 @@ def _render_condition(
         bool_compare = _bool_is_parts(expression)
         if bool_compare is not None:
             kind, other, keyword = bool_compare
-            if kind != "is":
-                return None
             rendered_other = _render_expression(other, local_function_signatures)
             if rendered_other is None:
                 return None
-            return f"{rendered_other} is equal to {keyword}"
+            if kind == "is":
+                return f"{rendered_other} is equal to {keyword}"
+            return f"{rendered_other} is not equal to {keyword}"
         comparator = expression.ops[0]
         if isinstance(comparator, (ast.In, ast.NotIn)):
             rendered_collection = _render_expression(
@@ -2171,6 +2186,10 @@ def _render_condition(
             return f"at most using {left} and {right}"
         if isinstance(comparator, ast.GtE):
             return f"at least using {left} and {right}"
+        if isinstance(comparator, ast.Is):
+            return f"same cell using {left} and {right}"
+        if isinstance(comparator, ast.IsNot):
+            return f"different cell using {left} and {right}"
         return None
     rendered = _render_expression(expression, local_function_signatures)
     if rendered is None:

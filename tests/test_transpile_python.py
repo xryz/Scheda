@@ -809,3 +809,17 @@ def test_transpile_python_source_supports_nested_assignment_targets() -> None:
     assert "Set __ct_target_2_0 to property _sessions on server." in result.cleartext
     assert "map put using __ct_target_2_0 and \"sid\" and session" in result.cleartext
     assert "property load_transcript on __ct_target_3_0" in result.cleartext
+
+
+def test_transpile_python_source_supports_identity_comparisons_and_not_list_conditions() -> None:
+    result = transpile_python_source(
+        "def run(a, b, messages):\n"
+        "    assert a is b\n"
+        "    assert a is not b\n"
+        "    assert not [call for call in messages if call == a]\n"
+    )
+
+    assert result.unsupported == ()
+    assert "same cell using __ct_cmp_2_11_l and __ct_cmp_2_11_r" in result.cleartext
+    assert "different cell using __ct_cmp_3_11_l and __ct_cmp_3_11_r" in result.cleartext
+    assert "If __ct_cond_4:" in result.cleartext
