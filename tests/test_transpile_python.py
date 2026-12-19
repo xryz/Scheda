@@ -626,3 +626,19 @@ def test_transpile_python_source_lowers_container_element_preludes() -> None:
     assert "Set __ct_el_2_20_0" in result.cleartext
     assert "Repeat for each x in items:" in result.cleartext
     assert "return {\"ok\": flag is equal to true}." in result.cleartext
+
+
+def test_transpile_python_source_lowers_boolean_conditions_in_values() -> None:
+    result = transpile_python_source(
+        "def run(value, mapping, ready, active, flag):\n"
+        "    all_ok = ready and active and flag\n"
+        "    present = value is not None\n"
+        "    missing = value not in mapping\n"
+        "    return all_ok\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert "Set __ct_cond_2 to ready." in result.cleartext
+    assert "same cell using value and nil" in result.cleartext
+    assert "includes item using mapping and value" in result.cleartext

@@ -1190,6 +1190,19 @@ def _render_expression_with_prelude(
         if lines is None:
             return None
         return lines, temp
+    if isinstance(expression, (ast.BoolOp, ast.UnaryOp, ast.Compare)):
+        condition_result = _render_condition_with_prelude(
+            statement=statement,
+            expression=expression,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if condition_result is not None:
+            cond_prelude, condition = condition_result
+            return cond_prelude, condition
+        return None
     if isinstance(expression, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
         prelude: list[str] = []
         if isinstance(expression, ast.Dict):
