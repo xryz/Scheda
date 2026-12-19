@@ -349,13 +349,21 @@ def _render_statement(
             )
             return None
         right = _render_expression(statement.value, local_function_signatures)
+        prelude: list[str] = []
         if right is None:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Augmented assignment value is not in the supported Python subset.",
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=statement.value, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
             )
-            return None
+            if lowered is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Augmented assignment value is not in the supported Python subset.",
+                )
+                return None
+            prelude, right = lowered
         operator = _binop_word(statement.op)
         if operator is None:
             _add_unsupported(
@@ -365,7 +373,7 @@ def _render_statement(
             )
             return None
         target_name = statement.target.id
-        return [f"{prefix}Set {target_name} to {target_name} {operator} {right}."]
+        return [*prelude, f"{prefix}Set {target_name} to {target_name} {operator} {right}."]
 
     if isinstance(statement, ast.Expr):
         if isinstance(statement.value, ast.Constant) and isinstance(statement.value.value, str):
@@ -1242,16 +1250,37 @@ def _render_expression_with_prelude(
         if condition_result is None:
             return None
         cond_prelude, condition = condition_result
+        branch_pad = prefix + "  "
         then_value = _render_expression(expression.body, local_function_signatures)
+        then_prelude: list[str] = []
+        if then_value is None:
+            lowered_then = _render_expression_with_prelude(
+                statement=statement, expression=expression.body, prefix=branch_pad,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_then is None:
+                return None
+            then_prelude, then_value = lowered_then
         else_value = _render_expression(expression.orelse, local_function_signatures)
-        if then_value is None or else_value is None:
-            return None
+        else_prelude: list[str] = []
+        if else_value is None:
+            lowered_else = _render_expression_with_prelude(
+                statement=statement, expression=expression.orelse, prefix=branch_pad,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_else is None:
+                return None
+            else_prelude, else_value = lowered_else
         return [
             *cond_prelude,
             f"{prefix}If {condition}:",
-            f"{prefix}  Set {temp} to {then_value}.",
+            *then_prelude,
+            f"{branch_pad}Set {temp} to {then_value}.",
             f"{prefix}Otherwise:",
-            f"{prefix}  Set {temp} to {else_value}.",
+            *else_prelude,
+            f"{branch_pad}Set {temp} to {else_value}.",
         ], temp
     if isinstance(expression, (ast.ListComp, ast.DictComp, ast.SetComp)):
         lines = _render_comprehension_statement(
@@ -1268,6 +1297,45 @@ def _render_expression_with_prelude(
         if lines is None:
             return None
         return lines, temp
+    if isinstance(expression, ast.Attribute):
+        base = _render_expression_with_prelude(
+            statement=statement, expression=expression.value, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if base is None:
+            return None
+        base_prelude, base_text = base
+        base_temp = f"__ct_attr_{line}_{col}"
+        return [
+            *base_prelude,
+            f"{prefix}Set {base_temp} to {base_text}.",
+        ], f"property {expression.attr} on {base_temp}"
+    if isinstance(expression, ast.Subscript):
+        collection = _render_expression_with_prelude(
+            statement=statement, expression=expression.value, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if collection is None:
+            return None
+        coll_prelude, coll_text = collection
+        coll_temp = f"__ct_sub_{line}_{col}_c"
+        lines = [*coll_prelude, f"{prefix}Set {coll_temp} to {coll_text}."]
+        if isinstance(expression.slice, ast.Constant) and isinstance(expression.slice.value, str):
+            key = json.dumps(expression.slice.value, ensure_ascii=False)
+            return lines, f"{coll_temp}[{key}]"
+        if isinstance(expression.slice, ast.Slice):
+            return None
+        index = _render_expression_with_prelude(
+            statement=statement, expression=expression.slice, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if index is None:
+            return None
+        idx_prelude, idx_text = index
+        idx_temp = f"__ct_sub_{line}_{col}_i"
+        lines.extend(idx_prelude)
+        lines.append(f"{prefix}Set {idx_temp} to {idx_text}.")
+        return lines, f"item at using {coll_temp} and {idx_temp}"
     if isinstance(expression, ast.JoinedStr):
         prelude: list[str] = []
         rendered_parts: list[str] = []
