@@ -864,3 +864,15 @@ def test_transpile_python_source_lowers_complex_for_and_with_expressions() -> No
     assert result.unsupported == ()
     assert "Set __ct_arg_2_13_0 to length of using items." in result.cleartext
     assert "With factory using __ct_arg_4_9_0, __ct_arg_4_9_1 as ctx:" in result.cleartext
+
+
+def test_transpile_python_source_supports_simple_raise() -> None:
+    result = transpile_python_source(
+        "def run(x, name):\n"
+        "    if x < 0:\n"
+        "        raise ValueError(f\"bad {name}: {x}\")\n"
+        "    return x\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_raise_3 to halt using join text using" in result.cleartext

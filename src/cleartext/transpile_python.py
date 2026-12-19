@@ -902,6 +902,63 @@ def _render_statement(
     if isinstance(statement, ast.Pass):
         return []
 
+    if isinstance(statement, ast.Raise):
+        if statement.cause is not None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Raise with an explicit cause is not supported in the ClearText subset.",
+            )
+            return None
+        if statement.exc is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Bare raise is not supported in the ClearText subset.",
+            )
+            return None
+        exc = statement.exc
+        allowed_exceptions = {
+            "Exception", "BaseException", "ValueError", "RuntimeError", "TypeError",
+            "KeyError", "AssertionError", "OSError", "FileNotFoundError", "PermissionError",
+            "TimeoutError", "NotImplementedError",
+        }
+        if not (
+            isinstance(exc, ast.Call)
+            and isinstance(exc.func, ast.Name)
+            and exc.func.id in allowed_exceptions
+            and len(exc.args) == 1
+            and not exc.keywords
+        ):
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Raise supports built-in exception calls with one message argument only.",
+            )
+            return None
+        temp = f"__ct_raise_{statement.lineno}"
+        message = _render_expression(exc.args[0], local_function_signatures)
+        if message is not None:
+            return [f"{prefix}Set {temp} to halt using {message}."]
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=exc.args[0], prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Raise message is not in the supported Python subset.",
+            )
+            return None
+        message_prelude, message_text = lowered
+        message_temp = f"__ct_raise_msg_{statement.lineno}"
+        return [
+            *message_prelude,
+            f"{prefix}Set {message_temp} to {message_text}.",
+            f"{prefix}Set {temp} to halt using {message_temp}.",
+        ]
+
     if isinstance(statement, ast.Break):
         return [f"{prefix}break."]
 
