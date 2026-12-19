@@ -612,3 +612,17 @@ def test_transpile_python_source_lowers_call_argument_preludes() -> None:
     assert "Call method executemany on __ct_recv_2_4" in result.cleartext
     assert "with level as __ct_arg_3_4_0" in result.cleartext
     assert "return call using __ct_arg_4_11_0." in result.cleartext
+
+
+def test_transpile_python_source_lowers_container_element_preludes() -> None:
+    result = transpile_python_source(
+        "def run(flag, items):\n"
+        "    messages.append({\"role\": \"user\" if flag else \"assistant\", "
+        "\"vals\": [x * 2 for x in items]})\n"
+        "    return {\"ok\": flag is True}\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_el_2_20_0" in result.cleartext
+    assert "Repeat for each x in items:" in result.cleartext
+    assert "return {\"ok\": flag is equal to true}." in result.cleartext

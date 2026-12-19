@@ -1190,6 +1190,46 @@ def _render_expression_with_prelude(
         if lines is None:
             return None
         return lines, temp
+    if isinstance(expression, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
+        prelude: list[str] = []
+        if isinstance(expression, ast.Dict):
+            entries: list[str] = []
+            index = 0
+            for key, value in zip(expression.keys, expression.values):
+                if key is None:
+                    return None
+                rendered_key = _render_map_key(key)
+                if rendered_key is None:
+                    return None
+                el_temp = f"__ct_el_{line}_{col}_{index}"
+                index += 1
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=value, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                el_prelude, el_text = lowered
+                prelude.extend(el_prelude)
+                prelude.append(f"{prefix}Set {el_temp} to {el_text}.")
+                entries.append(f"{rendered_key}: {el_temp}")
+            return prelude, "{" + ", ".join(entries) + "}"
+        elements: list[str] = []
+        for index, element in enumerate(expression.elts):
+            el_temp = f"__ct_el_{line}_{col}_{index}"
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=element, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            el_prelude, el_text = lowered
+            prelude.extend(el_prelude)
+            prelude.append(f"{prefix}Set {el_temp} to {el_text}.")
+            elements.append(el_temp)
+        if isinstance(expression, ast.Set):
+            return prelude, "set from using [" + ", ".join(elements) + "]"
+        return prelude, "[" + ", ".join(elements) + "]"
     if isinstance(expression, ast.Call):
         prelude: list[str] = []
         if isinstance(expression.func, ast.Name):
