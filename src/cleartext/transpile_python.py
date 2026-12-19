@@ -374,6 +374,132 @@ def _render_statement(
         lines.extend(body_lines)
         return lines
 
+    if isinstance(statement, ast.Try):
+        if len(statement.handlers) != 1:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Try must have exactly one except handler for ClearText Otherwise.",
+            )
+            return None
+        if statement.orelse:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Try-else blocks are not supported in the ClearText subset.",
+            )
+            return None
+        if statement.finalbody:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Try-finally blocks are not supported in the ClearText subset.",
+            )
+            return None
+        handler = statement.handlers[0]
+        if handler.type is not None:
+            handler_name = handler.type.id if isinstance(handler.type, ast.Name) else None
+            if handler_name not in {"Exception", "BaseException"}:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Only bare except or except Exception/BaseException handlers are supported.",
+                )
+                return None
+        lines = [f"{prefix}Try:"]
+        try_lines: list[str] = []
+        for child in statement.body:
+            rendered_child = _render_statement(
+                statement=child,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if rendered_child is None:
+                continue
+            try_lines.extend(rendered_child)
+        if not try_lines:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Try block did not contain supported statements.",
+            )
+            return None
+        lines.extend(try_lines)
+        if handler.name:
+            lines.append(f"{prefix}Otherwise with {handler.name}:")
+        else:
+            lines.append(f"{prefix}Otherwise:")
+        handler_lines: list[str] = []
+        for child in handler.body:
+            rendered_child = _render_statement(
+                statement=child,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if rendered_child is None:
+                continue
+            handler_lines.extend(rendered_child)
+        if not handler_lines:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Except handler did not contain supported statements.",
+            )
+            return None
+        lines.extend(handler_lines)
+        return lines
+
+    if isinstance(statement, ast.With):
+        if len(statement.items) != 1:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "With must have exactly one context item.",
+            )
+            return None
+        item = statement.items[0]
+        if item.optional_vars is None or not isinstance(item.optional_vars, ast.Name):
+            _add_unsupported(
+                unsupported,
+                statement,
+                "With context item must bind a simple name.",
+            )
+            return None
+        manager = _render_expression(item.context_expr, local_function_signatures)
+        if manager is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "With context expression is not in the supported Python subset.",
+            )
+            return None
+        lines = [f"{prefix}With {manager} as {item.optional_vars.id}:"]
+        body_lines: list[str] = []
+        for child in statement.body:
+            rendered_child = _render_statement(
+                statement=child,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if rendered_child is None:
+                continue
+            body_lines.extend(rendered_child)
+        if not body_lines:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "With block did not contain supported statements.",
+            )
+            return None
+        lines.extend(body_lines)
+        return lines
+
     if isinstance(statement, ast.Break):
         return [f"{prefix}break."]
 

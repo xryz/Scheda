@@ -21,6 +21,28 @@ _COMPOSITION_NAME_HINT = (
 )
 
 
+def _statements_contain_return(statements: list[nodes.Statement]) -> bool:
+    for statement in statements:
+        if isinstance(statement, nodes.ReturnStatement):
+            return True
+        if isinstance(statement, nodes.IfStatement):
+            if _statements_contain_return(statement.then_body) or _statements_contain_return(statement.otherwise_body):
+                return True
+        elif isinstance(statement, nodes.RepeatStatement):
+            if _statements_contain_return(statement.body):
+                return True
+        elif isinstance(statement, nodes.WhileStatement):
+            if _statements_contain_return(statement.body):
+                return True
+        elif isinstance(statement, nodes.TryStatement):
+            if _statements_contain_return(statement.try_body) or _statements_contain_return(statement.otherwise_body):
+                return True
+        elif isinstance(statement, nodes.WithStatement):
+            if _statements_contain_return(statement.body):
+                return True
+    return False
+
+
 @dataclass
 class Parser:
     source: str
@@ -288,7 +310,7 @@ class Parser:
                 expects.append(self._parse_expect(self._advance()))
             else:
                 body.append(self._parse_statement(body_indent))
-        if not body or not any(isinstance(statement, nodes.ReturnStatement) for statement in body):
+        if not body or not _statements_contain_return(body):
             raise syntax_error("Function definitions must contain a return statement.", line.span)
         return nodes.FunctionDef(
             name=name,

@@ -22,8 +22,8 @@ def test_transpile_python_source_supported_subset() -> None:
 
 def test_transpile_python_source_reports_unsupported() -> None:
     result = transpile_python_source(
-        "with open('x') as handle:\n"
-        "    print(handle)\n"
+        "async def work():\n"
+        "    return 1\n"
     )
 
     assert result.unsupported
@@ -78,8 +78,8 @@ def test_cli_transpile_python_json_reports_unsupported_when_partial_disallowed(
 ) -> None:
     source_path = tmp_path / "input.py"
     source_path.write_text(
-        "with open('x') as handle:\n"
-        "    print(handle)\n",
+        "async def work():\n"
+        "    return 1\n",
         encoding="utf-8",
     )
 
@@ -273,3 +273,37 @@ def test_cli_transpile_python_writes_output_with_allow_partial(tmp_path: Path) -
     assert output_path.exists()
     output = output_path.read_text(encoding="utf-8")
     assert 'Set name to "Kris".' in output
+
+
+def test_transpile_python_source_supports_try_and_with() -> None:
+    result = transpile_python_source(
+        "def load(handle):\n"
+        "    try:\n"
+        "        with handle as item:\n"
+        "            return item\n"
+        "    except Exception as error:\n"
+        "        return 0\n"
+    )
+
+    assert result.unsupported == ()
+    assert "To load:" in result.cleartext
+    assert "  Try:" in result.cleartext
+    assert "    With handle as item:" in result.cleartext
+    assert "  Otherwise with error:" in result.cleartext
+
+
+def test_transpile_python_source_rejects_try_finally_and_multiple_handlers() -> None:
+    result = transpile_python_source(
+        "try:\n"
+        "    value = 1\n"
+        "except ValueError:\n"
+        "    value = 2\n"
+        "except TypeError:\n"
+        "    value = 3\n"
+        "finally:\n"
+        "    value = 4\n"
+    )
+
+    assert result.unsupported
+    messages = " ".join(item.message for item in result.unsupported)
+    assert "exactly one except handler" in messages
