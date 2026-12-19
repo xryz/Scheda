@@ -584,6 +584,8 @@ def _render_expression(
             return str(expression.value)
         if isinstance(expression.value, float):
             return repr(expression.value)
+        if expression.value is None:
+            return "nil"
         return None
 
     if isinstance(expression, ast.Name):
@@ -599,12 +601,17 @@ def _render_expression(
         rendered_collection = _render_expression(expression.value, local_function_signatures)
         if rendered_collection is None:
             return None
-        if not isinstance(expression.slice, ast.Constant) or not isinstance(
+        if isinstance(expression.slice, ast.Constant) and isinstance(
             expression.slice.value, str
         ):
+            key = json.dumps(expression.slice.value, ensure_ascii=False)
+            return f"{rendered_collection}[{key}]"
+        if isinstance(expression.slice, ast.Slice):
             return None
-        key = json.dumps(expression.slice.value, ensure_ascii=False)
-        return f"{rendered_collection}[{key}]"
+        rendered_index = _render_expression(expression.slice, local_function_signatures)
+        if rendered_index is None:
+            return None
+        return f"item at using {rendered_collection} and {rendered_index}"
 
     if isinstance(expression, ast.List):
         rendered_items: list[str] = []
@@ -648,7 +655,27 @@ def _render_expression(
             return None
         return f"{left} {operator} {right}"
 
+    if isinstance(expression, ast.BoolOp) and len(expression.values) == 2:
+        rendered_values: list[str] = []
+        for value in expression.values:
+            rendered = _render_expression(value, local_function_signatures)
+            if rendered is None or " using " in rendered:
+                return None
+            rendered_values.append(rendered)
+        if isinstance(expression.op, ast.And):
+            return f"conjunction using {rendered_values[0]} and {rendered_values[1]}"
+        if isinstance(expression.op, ast.Or):
+            return f"disjunction using {rendered_values[0]} and {rendered_values[1]}"
+        return None
+
     if isinstance(expression, ast.UnaryOp):
+        if isinstance(expression.op, ast.Not):
+            if isinstance(expression.operand, (ast.Compare, ast.BoolOp)):
+                return None
+            rendered_operand = _render_expression(expression.operand, local_function_signatures)
+            if rendered_operand is None or " using " in rendered_operand:
+                return None
+            return f"negate using {rendered_operand}"
         rendered_operand = _render_expression(expression.operand, local_function_signatures)
         if rendered_operand is None:
             return None
@@ -748,6 +775,11 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if isinstance(node, ast.Compare):
             if any(isinstance(op, (ast.NotEq, ast.LtE, ast.GtE, ast.Is, ast.IsNot)) for op in node.ops):
+                return True
+        if isinstance(node, ast.Constant) and node.value is None:
+            return True
+        if isinstance(node, ast.Subscript) and not isinstance(node.ctx, (ast.Store, ast.Del)):
+            if not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
                 return True
     return False
 

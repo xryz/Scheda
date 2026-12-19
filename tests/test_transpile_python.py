@@ -396,3 +396,19 @@ def test_transpile_python_source_supports_none_checks() -> None:
     assert result.unsupported == ()
     assert "If same cell using value and nil:" in result.cleartext
     assert "same cell using value and nil" in result.cleartext
+
+
+def test_transpile_python_source_supports_none_subscript_and_simple_boolop() -> None:
+    result = transpile_python_source(
+        "def run(items, index, ready, visible):\n"
+        "    source = None\n"
+        "    target = items[index]\n"
+        "    enabled = ready and visible\n"
+        "    return target\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set source to nil." in result.cleartext
+    assert "item at using items and index" in result.cleartext
+    assert "using reverse." in result.cleartext
+    assert "conjunction using ready and visible" in result.cleartext
