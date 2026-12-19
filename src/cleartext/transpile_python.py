@@ -793,24 +793,55 @@ def _render_statement(
             )
             return None
         condition_prelude, condition = condition_result
+        temp = f"__ct_assert_ok_{statement.lineno}"
         if statement.msg is None:
             message = '"assertion failed"'
-        elif isinstance(statement.msg, ast.Constant) and isinstance(statement.msg.value, str):
+            return [
+                *condition_prelude,
+                f"{prefix}If {condition}:",
+                f"{prefix}  Set {temp} to true.",
+                f"{prefix}Otherwise:",
+                f"{prefix}  Set {temp} to halt using {message}.",
+            ]
+        if isinstance(statement.msg, ast.Constant) and isinstance(statement.msg.value, str):
             message = json.dumps(statement.msg.value, ensure_ascii=False)
+            return [
+                *condition_prelude,
+                f"{prefix}If {condition}:",
+                f"{prefix}  Set {temp} to true.",
+                f"{prefix}Otherwise:",
+                f"{prefix}  Set {temp} to halt using {message}.",
+            ]
+        fail_pad = prefix + "  "
+        message_temp = f"__ct_assert_msg_{statement.lineno}"
+        lowered_message = _render_expression_with_prelude(
+            statement=statement, expression=statement.msg, prefix=fail_pad,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_message is not None:
+            message_prelude, message_text = lowered_message
+            fail_lines = [
+                *message_prelude,
+                f"{fail_pad}Set {message_temp} to {message_text}.",
+                f"{fail_pad}Set {temp} to halt using {message_temp}.",
+            ]
         else:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Assert message must be a string literal.",
-            )
-            return None
-        temp = f"__ct_assert_ok_{statement.lineno}"
+            direct_message = _render_expression(statement.msg, local_function_signatures)
+            if direct_message is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Assert message must be a string literal.",
+                )
+                return None
+            fail_lines = [f"{fail_pad}Set {temp} to halt using {direct_message}."]
         return [
             *condition_prelude,
             f"{prefix}If {condition}:",
             f"{prefix}  Set {temp} to true.",
             f"{prefix}Otherwise:",
-            f"{prefix}  Set {temp} to halt using {message}.",
+            *fail_lines,
         ]
 
     if isinstance(statement, ast.Pass):
@@ -2107,6 +2138,8 @@ def _collect_imported_libraries(
         if isinstance(statement, ast.Import):
             for alias in statement.names:
                 root = alias.name.split(".", 1)[0]
+                if root == "__future__":
+                    continue
                 mapped = _MODULE_LIBRARY_MAP.get(root)
                 if mapped is None:
                     _add_unsupported(
@@ -2126,6 +2159,8 @@ def _collect_imported_libraries(
                 )
                 continue
             root = statement.module.split(".", 1)[0]
+            if root == "__future__":
+                continue
             mapped = _MODULE_LIBRARY_MAP.get(root)
             if mapped is None:
                 _add_unsupported(

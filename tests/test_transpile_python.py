@@ -758,3 +758,17 @@ def test_transpile_python_source_supports_chained_comparisons() -> None:
     assert result.unsupported == ()
     assert "Set __ct_chain_2_7 to conjunction using" in result.cleartext
     assert "at most using __ct_cmp_2_7_0 and __ct_cmp_2_7_1" in result.cleartext
+
+
+def test_transpile_python_source_supports_expression_assert_messages_and_future_imports() -> None:
+    result = transpile_python_source(
+        "from __future__ import annotations\n"
+        "def run(x):\n"
+        "    assert x > 0, f\"bad value: {x}\"\n"
+        "    return x\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using core." in result.cleartext
+    assert "Set __ct_assert_msg_3 to" in result.cleartext
+    assert "Set __ct_assert_ok_3 to halt using __ct_assert_msg_3." in result.cleartext
