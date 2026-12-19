@@ -1,0 +1,18 @@
+using core.
+using io.
+using stdlib.
+using reverse.
+
+# Parse TOML, read fields, serialize back to TOML and JSON in one program.
+To config summary:
+  expect config_text as string.
+  Set config to parse toml text using config_text.
+  Set host to config["host"].
+  Set port to config["port"].
+  Set encoded_toml to toml text from value using config.
+  Set payload to {"host": host, "port": port, "toml": encoded_toml}.
+  return json text from value using payload.
+
+To main:
+  Set report to config summary using "host = \"node-1\"\nport = 8080".
+  Show report.

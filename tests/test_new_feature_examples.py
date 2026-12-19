@@ -18,6 +18,9 @@ EXAMPLES = (
     "examples/literals/reverse_collections_and_text.ct",
     "examples/interop/stdlib_new_interop.ct",
     "examples/literals/property_assignment.ct",
+    "examples/showcases/byte_checksum.ct",
+    "examples/showcases/regex_log_summary.ct",
+    "examples/showcases/toml_config_check.ct",
 )
 
 
@@ -111,3 +114,25 @@ def test_examples_have_self_contained_main() -> None:
     assert "[1, 2]" in text
     assert "ok\n" in text
     assert '{"a": 1}' in text
+
+
+def test_showcase_examples_demonstrate() -> None:
+    checksum = _load("examples/showcases/byte_checksum.ct")
+    assert checksum["fnv_checksum"]("clear text") == 9404853
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        checksum["main"]()
+    assert out.getvalue() == (
+        "9404853\n"
+        "d4cb6a46f814661e998235f9ce6070cf64491867d075de9ae5be8a47f29a4e38\n"
+    )
+    logs = _load("examples/showcases/regex_log_summary.ct")
+    assert logs["summarize_logs"]("ERROR a\nWARN b\nINFO c") == '{"errors": 1, "warnings": 1}'
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        logs["main"]()
+    assert out.getvalue() == '{"errors": 2, "warnings": 1}\n'
+    config = _load("examples/showcases/toml_config_check.ct")
+    assert config["config_summary"]('host = "node-1"\nport = 8080') == (
+        '{"host": "node-1", "port": 8080, "toml": "host = \\"node-1\\"\\nport = 8080"}'
+    )

@@ -1,0 +1,23 @@
+using core.
+using io.
+using stdlib.
+using reverse.
+
+# Summarize a multi-line log text with regex extraction, counting and JSON output.
+To summarize logs:
+  expect text as string.
+  Set errors to 0.
+  Set warnings to 0.
+  Set lines to split text using text and "\n".
+  Repeat for each log_line in lines:
+    Set tag to find regular expression using log_line and "ERROR|WARN".
+    If tag is equal to "ERROR":
+      Set errors to errors plus 1.
+    If tag is equal to "WARN":
+      Set warnings to warnings plus 1.
+  Set payload to {"errors": errors, "warnings": warnings}.
+  return json text from value using payload.
+
+To main:
+  Set report to summarize logs using "INFO start\nERROR disk full\nWARN retry\nERROR timeout".
+  Show report.

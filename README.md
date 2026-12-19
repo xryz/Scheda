@@ -244,6 +244,89 @@ Supported expressions:
 - additional legacy composition variants remain accepted for compatibility in beta examples
 - each composition step passes the previous value as a single argument
 
+## Complex examples — beyond toy programs
+
+These are complete, self-contained programs with a `To main:` entrypoint; each is compiled and executed by `tests/test_new_feature_examples.py` (see also `examples/showcases/`). They use typed parameters, reference cells/records, regex extraction, TOML/JSON contracts, byte buffers, width wrapping, and a real SHA-256 digest.
+
+### FNV-1a checksum over UTF-8 bytes (with bitwise/wrap contracts)
+
+```cleartext
+using core.
+using io.
+using stdlib.
+using reverse.
+
+To fnv checksum:
+  expect text as string.
+  Set data to bytes from text using text.
+  Set hash to 2166136261.
+  Repeat for each item in data:
+    Set numeric to integer from number using item.
+    Set value to byte value using numeric.
+    Set xored to bitwise xor using hash and value.
+    Set hash to wrap unsigned using xored and 32.
+    Set product to hash times 16777619.
+    Set hash to wrap unsigned using product and 32.
+  return hash.
+
+To main:
+  Set digest to fnv checksum using "clear text".
+  Show digest.
+  Set sha to sha256 of text using "clear text".
+  Show sha.
+```
+
+Running it prints `9404853` and `d4cb6a46…29a4e38`.
+
+### Log summarizer with regex extraction and JSON output
+
+```cleartext
+using core.
+using io.
+using stdlib.
+using reverse.
+
+To summarize logs:
+  expect text as string.
+  Set errors to 0.
+  Set warnings to 0.
+  Set lines to split text using text and "\n".
+  Repeat for each log_line in lines:
+    Set tag to find regular expression using log_line and "ERROR|WARN".
+    If tag is equal to "ERROR":
+      Set errors to errors plus 1.
+    If tag is equal to "WARN":
+      Set warnings to warnings plus 1.
+  Set payload to {"errors": errors, "warnings": warnings}.
+  return json text from value using payload.
+
+To main:
+  Set report to summarize logs using "INFO start\nERROR disk full\nWARN retry\nERROR timeout".
+  Show report.
+```
+
+### TOML config round-trip
+
+```cleartext
+using core.
+using io.
+using stdlib.
+using reverse.
+
+To config summary:
+  expect config_text as string.
+  Set config to parse toml text using config_text.
+  Set host to config["host"].
+  Set port to config["port"].
+  Set encoded_toml to toml text from value using config.
+  Set payload to {"host": host, "port": port, "toml": encoded_toml}.
+  return json text from value using payload.
+
+To main:
+  Set report to config summary using "host = \"node-1\"\nport = 8080".
+  Show report.
+```
+
 ## Philosophy
 
 ClearText makes only mechanical assumptions defined by the language, such as obvious literal types:

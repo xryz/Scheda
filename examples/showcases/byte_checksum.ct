@@ -1,0 +1,24 @@
+using core.
+using io.
+using stdlib.
+using reverse.
+
+# FNV-1a 32-bit checksum over UTF-8 bytes, plus a stdlib SHA-256 digest.
+To fnv checksum:
+  expect text as string.
+  Set data to bytes from text using text.
+  Set hash to 2166136261.
+  Repeat for each item in data:
+    Set numeric to integer from number using item.
+    Set value to byte value using numeric.
+    Set xored to bitwise xor using hash and value.
+    Set hash to wrap unsigned using xored and 32.
+    Set product to hash times 16777619.
+    Set hash to wrap unsigned using product and 32.
+  return hash.
+
+To main:
+  Set digest to fnv checksum using "clear text".
+  Show digest.
+  Set sha to sha256 of text using "clear text".
+  Show sha.

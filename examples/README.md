@@ -7,6 +7,9 @@ Each `.ct` here defines a self-contained `To main:` that calls its functions wit
 - `foundations/try_otherwise_with_error.ct` — `guarded_parse("42") == 42`, bad text returns `0` and prints the caught error
 - `literals/reverse_collections_and_text.ct` — `build_report([1, 2], 5) == "has=True"`
 - `interop/stdlib_new_interop.ct` — sha256, inotify watch, asyncio gather, timestamp, TOML parse, JSON serialize
+- `showcases/byte_checksum.ct` — FNV-1a 32-bit checksum over UTF-8 bytes + SHA-256 digest
+- `showcases/regex_log_summary.ct` — regex-extract ERROR/WARN from a multi-line log, count, emit JSON
+- `showcases/toml_config_check.ct` — parse TOML, read fields, round-trip TOML and JSON
 - `literals/property_assignment.ct` — `update_property(SimpleNamespace(status='pending')) == 'ready'` (sets `payload.status`)
 
 Run one directly after compiling with `PYTHONPATH=/opt/cleartext-core/src python3 -m cleartext.cli compile <file> --stdout`.
