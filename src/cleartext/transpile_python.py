@@ -890,6 +890,8 @@ def _render_expression(
         right = _render_expression(expression.right, local_function_signatures)
         if left is None or right is None:
             return None
+        if " using " in left or " using " in right:
+            return None
         operator = _binop_word(expression.op)
         if operator is None:
             return None
@@ -987,7 +989,7 @@ def _render_expression(
             rendered_args: list[str] = []
             for arg in expression.args:
                 rendered = _render_expression(arg, local_function_signatures)
-                if rendered is None:
+                if rendered is None or " using " in rendered:
                     return None
                 rendered_args.append(rendered)
             if expression.keywords:
@@ -997,7 +999,7 @@ def _render_expression(
                     if keyword.arg is None:
                         return None
                     rendered = _render_expression(keyword.value, local_function_signatures)
-                    if rendered is None:
+                    if rendered is None or " using " in rendered:
                         return None
                     rendered_args.append(f"{keyword.arg} as {rendered}")
             if function_id == "range":
@@ -1026,14 +1028,14 @@ def _render_expression(
             rendered_args: list[str] = []
             for arg in expression.args:
                 rendered = _render_expression(arg, local_function_signatures)
-                if rendered is None:
+                if rendered is None or " using " in rendered:
                     return None
                 rendered_args.append(rendered)
             for keyword in expression.keywords:
                 if keyword.arg is None:
                     return None
                 rendered = _render_expression(keyword.value, local_function_signatures)
-                if rendered is None:
+                if rendered is None or " using " in rendered:
                     return None
                 rendered_args.append(f"{keyword.arg} as {rendered}")
             if not rendered_args:
@@ -1231,10 +1233,52 @@ def _render_expression_with_prelude(
         if lines is None:
             return None
         return lines, temp
-    if isinstance(expression, ast.BinOp) and not isinstance(
-        expression.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)
-    ):
+    if isinstance(expression, ast.JoinedStr):
+        prelude: list[str] = []
+        rendered_parts: list[str] = []
+        index = 0
+        for part in expression.values:
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                rendered_parts.append(json.dumps(part.value, ensure_ascii=False))
+                continue
+            if not isinstance(part, ast.FormattedValue):
+                return None
+            format_spec = None
+            if part.format_spec is not None:
+                if not isinstance(part.format_spec, ast.JoinedStr):
+                    return None
+                spec_parts: list[str] = []
+                for spec_part in part.format_spec.values:
+                    if not (isinstance(spec_part, ast.Constant)
+                            and isinstance(spec_part.value, str)):
+                        return None
+                    spec_parts.append(spec_part.value)
+                format_spec = "".join(spec_parts)
+            temp_name = f"__ct_fstr_{line}_{col}_{index}"
+            index += 1
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=part.value, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            part_prelude, part_text = lowered
+            prelude.extend(part_prelude)
+            prelude.append(f"{prefix}Set {temp_name} to {part_text}.")
+            if format_spec is not None:
+                rendered_parts.append(
+                    f"format value using {temp_name} and {json.dumps(format_spec, ensure_ascii=False)}"
+                )
+            elif part.conversion == -1 or part.conversion == 115:
+                rendered_parts.append(f"text of using {temp_name}")
+            elif part.conversion == 114:
+                rendered_parts.append(f"representation of using {temp_name}")
+            else:
+                return None
+        return prelude, f"join text using [{', '.join(rendered_parts)}] and \"\""
+    if isinstance(expression, ast.BinOp):
         op_names = {
+            ast.Add: "plus", ast.Sub: "minus", ast.Mult: "times", ast.Div: "divided by",
             ast.Mod: "remainder",
             ast.FloorDiv: "floor divide",
             ast.Pow: "power of",
@@ -1260,9 +1304,14 @@ def _render_expression_with_prelude(
             operand_prelude, operand_text = lowered
             prelude.extend(operand_prelude)
             prelude.append(f"{prefix}Set {temp_name} to {operand_text}.")
-        prelude.append(
-            f"{prefix}Set {temp} to {op_name} using {left_temp} and {right_temp}."
-        )
+        if isinstance(expression.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            prelude.append(
+                f"{prefix}Set {temp} to {left_temp} {op_name} {right_temp}."
+            )
+        else:
+            prelude.append(
+                f"{prefix}Set {temp} to {op_name} using {left_temp} and {right_temp}."
+            )
         return prelude, temp
     if isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.Invert):
         prelude: list[str] = []
@@ -1486,6 +1535,8 @@ def _render_condition_with_prelude(
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> tuple[list[str], str] | None:
+    line = getattr(expression, "lineno", getattr(statement, "lineno", 1))
+    col = getattr(expression, "col_offset", 0)
     bool_compare = _bool_is_parts(expression)
     if bool_compare is not None:
         kind, other, keyword = bool_compare
@@ -1575,9 +1626,46 @@ def _render_condition_with_prelude(
         ]
         return lines, temp
     rendered = _render_condition(expression, local_function_signatures)
-    if rendered is None:
-        return None
-    return [], rendered
+    if rendered is not None and (
+        " using " not in rendered or not isinstance(expression, ast.Compare)
+    ):
+        return [], rendered
+    if isinstance(expression, ast.Compare):
+        if len(expression.ops) != 1 or len(expression.comparators) != 1:
+            return None
+        comparator = expression.ops[0]
+        cmp_map = {
+            ast.Eq: (False, "is equal to"),
+            ast.Gt: (False, "is greater than"),
+            ast.Lt: (False, "is less than"),
+            ast.NotEq: (True, "differs"),
+            ast.LtE: (True, "at most"),
+            ast.GtE: (True, "at least"),
+        }
+        info = cmp_map.get(type(comparator))
+        if info is None:
+            return None
+        prelude: list[str] = []
+        left_temp = f"__ct_cmp_{line}_{col}_l"
+        right_temp = f"__ct_cmp_{line}_{col}_r"
+        for temp_name, operand in ((left_temp, expression.left),
+                                   (right_temp, expression.comparators[0])):
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=operand, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            operand_prelude, operand_text = lowered
+            prelude.extend(operand_prelude)
+            prelude.append(f"{prefix}Set {temp_name} to {operand_text}.")
+        is_call, phrase = info
+        if not is_call:
+            return prelude, f"{left_temp} {phrase} {right_temp}"
+        return prelude, f"{phrase} using {left_temp} and {right_temp}"
+    if rendered is not None:
+        return [], rendered
+    return None
 
 
 def _bool_is_parts(expression: ast.expr) -> tuple[str, ast.expr, str] | None:

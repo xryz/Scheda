@@ -692,3 +692,17 @@ def test_transpile_python_source_supports_nested_not_in_and_is_not_none() -> Non
     assert result.unsupported == ()
     assert "excludes item using mapping and value" in result.cleartext
     assert "different cell using value and nil" in result.cleartext
+
+
+def test_transpile_python_source_lowers_complex_fstring_expressions() -> None:
+    result = transpile_python_source(
+        "def run(targets, value):\n"
+        "    scope = f\"session_id IN ({','.join('?' * len(targets))}) AND value={value:.2f}\"\n"
+        "    return scope\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_recv_2_30" in result.cleartext
+    assert "length of using targets" in result.cleartext
+    assert "text of using __ct_fstr_2_12_0" in result.cleartext
+    assert 'format value using __ct_fstr_2_12_1 and ".2f"' in result.cleartext
