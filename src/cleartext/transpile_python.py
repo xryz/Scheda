@@ -1558,66 +1558,74 @@ def _render_condition_with_prelude(
         rendered_item, rendered_collection = not_in
         if rendered_item is None or rendered_collection is None:
             return None
-        temp = f"__ct_cond_{statement.lineno}"
-        return [
-            f"{prefix}Set {temp} to includes item using {rendered_collection} and {rendered_item}.",
-            f"{prefix}If {temp}:",
-            f"{prefix}  Set {temp} to false.",
-            f"{prefix}Otherwise:",
-            f"{prefix}  Set {temp} to true.",
-        ], temp
+        return [], f"excludes item using {rendered_collection} and {rendered_item}"
     none_compare = _none_compare_parts(expression)
     if none_compare is not None:
         kind, other = none_compare
         rendered_other = _render_expression(other, local_function_signatures)
         if rendered_other is None:
             return None
-        if kind == "is":
-            return [], f"same cell using {rendered_other} and nil"
-        temp = f"__ct_cond_{statement.lineno}"
-        return [
-            f"{prefix}Set {temp} to same cell using {rendered_other} and nil.",
-            f"{prefix}If {temp}:",
-            f"{prefix}  Set {temp} to false.",
-            f"{prefix}Otherwise:",
-            f"{prefix}  Set {temp} to true.",
-        ], temp
+        helper = "same cell" if kind == "is" else "different cell"
+        return [], f"{helper} using {rendered_other} and nil"
     if isinstance(expression, ast.BoolOp):
-        rendered_values: list[str] = []
-        for value in expression.values:
-            if isinstance(value, ast.BoolOp):
-                return None
-            rendered = _render_condition(value, local_function_signatures)
-            if rendered is None:
-                return None
-            rendered_values.append(rendered)
         temp = f"__ct_cond_{statement.lineno}"
-        lines = [f"{prefix}Set {temp} to {rendered_values[0]}."]
+        first = _render_condition_with_prelude(
+            statement=statement, expression=expression.values[0], prefix=prefix,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if first is None:
+            return None
+        first_prelude, first_text = first
+        lines = [*first_prelude, f"{prefix}Set {temp} to {first_text}."]
         unit = "  "
         if isinstance(expression.op, ast.And):
             pad = prefix
-            for value in rendered_values[1:]:
-                lines.append(f"{pad}If {temp}:")
-                lines.append(f"{pad}{unit}Set {temp} to {value}.")
-                pad += unit
+            for value in expression.values[1:]:
+                pad = pad + unit
+                nested = _render_condition_with_prelude(
+                    statement=statement, expression=value, prefix=pad,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if nested is None:
+                    return None
+                nested_prelude, nested_text = nested
+                parent_pad = pad[:-len(unit)]
+                lines.append(f"{parent_pad}If {temp}:")
+                lines.extend(nested_prelude)
+                lines.append(f"{pad}Set {temp} to {nested_text}.")
         elif isinstance(expression.op, ast.Or):
-            for index, value in enumerate(rendered_values[1:], start=0):
+            for index, value in enumerate(expression.values[1:], start=0):
                 pad = prefix + unit * index
+                nested = _render_condition_with_prelude(
+                    statement=statement, expression=value, prefix=pad + unit,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if nested is None:
+                    return None
+                nested_prelude, nested_text = nested
                 lines.append(f"{pad}If {temp}:")
                 lines.append(f"{pad}{unit}Set {temp} to true.")
                 lines.append(f"{pad}Otherwise:")
-                lines.append(f"{pad}{unit}Set {temp} to {value}.")
+                lines.extend(nested_prelude)
+                lines.append(f"{pad}{unit}Set {temp} to {nested_text}.")
         else:
             return None
         return lines, temp
     if isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.Not):
-        if isinstance(expression.operand, ast.BoolOp):
+        operand = _render_condition_with_prelude(
+            statement=statement, expression=expression.operand, prefix=prefix,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if operand is None:
             return None
-        rendered = _render_condition(expression.operand, local_function_signatures)
-        if rendered is None:
-            return None
+        operand_prelude, rendered = operand
         temp = f"__ct_cond_{statement.lineno}"
         lines = [
+            *operand_prelude,
             f"{prefix}Set {temp} to {rendered}.",
             f"{prefix}If {temp}:",
             f"{prefix}  Set {temp} to false.",
@@ -1642,7 +1650,10 @@ def _render_condition_with_prelude(
             ast.LtE: (True, "at most"),
             ast.GtE: (True, "at least"),
         }
-        info = cmp_map.get(type(comparator))
+        if isinstance(comparator, (ast.In, ast.NotIn)):
+            info = (True, "excludes item" if isinstance(comparator, ast.NotIn) else "includes item")
+        else:
+            info = cmp_map.get(type(comparator))
         if info is None:
             return None
         prelude: list[str] = []
@@ -1660,6 +1671,8 @@ def _render_condition_with_prelude(
             prelude.extend(operand_prelude)
             prelude.append(f"{prefix}Set {temp_name} to {operand_text}.")
         is_call, phrase = info
+        if isinstance(comparator, (ast.In, ast.NotIn)):
+            return prelude, f"{phrase} using {right_temp} and {left_temp}"
         if not is_call:
             return prelude, f"{left_temp} {phrase} {right_temp}"
         return prelude, f"{phrase} using {left_temp} and {right_temp}"
