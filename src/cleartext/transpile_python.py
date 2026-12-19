@@ -839,12 +839,30 @@ def _render_expression(
                 rendered_parts.append(json.dumps(part.value, ensure_ascii=False))
                 continue
             if isinstance(part, ast.FormattedValue):
-                if part.conversion != -1 or part.format_spec is not None:
-                    return None
                 inner = _render_expression(part.value, local_function_signatures)
                 if inner is None or " using " in inner:
                     return None
-                rendered_parts.append(f"text of using {inner}")
+                format_spec = None
+                if part.format_spec is not None:
+                    if not isinstance(part.format_spec, ast.JoinedStr):
+                        return None
+                    spec_parts: list[str] = []
+                    for spec_part in part.format_spec.values:
+                        if not (isinstance(spec_part, ast.Constant)
+                                and isinstance(spec_part.value, str)):
+                            return None
+                        spec_parts.append(spec_part.value)
+                    format_spec = "".join(spec_parts)
+                if format_spec is not None:
+                    rendered_parts.append(
+                        f"format value using {inner} and {json.dumps(format_spec, ensure_ascii=False)}"
+                    )
+                elif part.conversion == -1 or part.conversion == 115:
+                    rendered_parts.append(f"text of using {inner}")
+                elif part.conversion == 114:
+                    rendered_parts.append(f"representation of using {inner}")
+                else:
+                    return None
                 continue
             return None
         return f"join text using [{', '.join(rendered_parts)}] and \"\""

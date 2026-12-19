@@ -22,6 +22,7 @@ EXAMPLES = (
     "examples/showcases/regex_log_summary.ct",
     "examples/showcases/toml_config_check.ct",
     "examples/literals/set_collection.ct",
+    "examples/literals/text_formatting.ct",
 )
 
 
@@ -146,3 +147,11 @@ def test_set_collection_example_demonstrates() -> None:
     with contextlib.redirect_stdout(out):
         namespace["main"]()
     assert out.getvalue() == "3\n"
+
+
+def test_text_formatting_example_demonstrates() -> None:
+    namespace = _load("examples/literals/text_formatting.ct")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        namespace["main"]()
+    assert out.getvalue() == "3.14\n'hi'\n"

@@ -1,0 +1,10 @@
+using core.
+using io.
+using reverse.
+
+# Format specs and repr via the reverse text helpers.
+To main:
+  Set rounded to format value using 3.14159 and ".2f".
+  Show rounded.
+  Set shown to representation of using "hi".
+  Show shown.

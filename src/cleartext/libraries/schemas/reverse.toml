@@ -582,3 +582,26 @@ symbol_name = "reverse.set_with"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = '(({arg0}) | set([{arg1}]))'
+
+
+[[functions]]
+source_name = "format value"
+category = "text"
+concepts = ["text formatting", "format spec"]
+keywords = ["format", "spec", "text", "value"]
+examples = ["Set s to format value using 3.14159 and \".2f\"."]
+symbol_name = "reverse.format_value"
+parameter_types = ["unknown", "string"]
+return_type = "string"
+python_expression = 'format({arg0}, {arg1})'
+
+[[functions]]
+source_name = "representation of"
+category = "text"
+concepts = ["value representation", "repr"]
+keywords = ["representation", "text", "value"]
+examples = ["Set s to representation of using value."]
+symbol_name = "reverse.representation_of"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'repr({arg0})'

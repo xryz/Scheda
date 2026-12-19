@@ -572,3 +572,17 @@ def test_transpile_python_source_supports_set_literals_and_set_comprehensions() 
     assert "Set unique to set from using [1, 2, 2]." in result.cleartext
     assert "Set __ct_comp_3 to set from using []." in result.cleartext
     assert "Set __ct_comp_3 to set with using __ct_comp_3 and x." in result.cleartext
+
+
+def test_transpile_python_source_supports_fstring_format_specs_and_repr() -> None:
+    result = transpile_python_source(
+        "def run(value):\n"
+        "    rounded = f\"{value:.2f}\"\n"
+        "    shown = f\"{value!r}\"\n"
+        "    return rounded\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert 'format value using value and ".2f"' in result.cleartext
+    assert "representation of using value" in result.cleartext
