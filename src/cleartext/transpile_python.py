@@ -1460,6 +1460,18 @@ def _render_expression_with_prelude(
     line = getattr(expression, "lineno", getattr(statement, "lineno", 1))
     col = getattr(expression, "col_offset", 0)
     temp = f"__ct_val_{line}_{col}"
+    if isinstance(expression, ast.NamedExpr):
+        if not isinstance(expression.target, ast.Name):
+            return None
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=expression.value, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        named_prelude, named_text = lowered
+        named_prelude.append(f"{prefix}Set {expression.target.id} to {named_text}.")
+        return named_prelude, expression.target.id
     if isinstance(expression, ast.IfExp):
         condition_result = _render_condition_with_prelude(
             statement=statement,
@@ -1862,6 +1874,18 @@ def _render_condition_with_prelude(
 ) -> tuple[list[str], str] | None:
     line = getattr(expression, "lineno", getattr(statement, "lineno", 1))
     col = getattr(expression, "col_offset", 0)
+    if isinstance(expression, ast.NamedExpr):
+        if not isinstance(expression.target, ast.Name):
+            return None
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=expression.value, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        named_prelude, named_text = lowered
+        named_prelude.append(f"{prefix}Set {expression.target.id} to {named_text}.")
+        return named_prelude, expression.target.id
     bool_compare = _bool_is_parts(expression)
     if bool_compare is not None:
         kind, other, keyword = bool_compare

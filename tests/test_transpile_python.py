@@ -823,3 +823,16 @@ def test_transpile_python_source_supports_identity_comparisons_and_not_list_cond
     assert "same cell using __ct_cmp_2_11_l and __ct_cmp_2_11_r" in result.cleartext
     assert "different cell using __ct_cmp_3_11_l and __ct_cmp_3_11_r" in result.cleartext
     assert "If __ct_cond_4:" in result.cleartext
+
+
+def test_transpile_python_source_supports_walrus_expressions() -> None:
+    result = transpile_python_source(
+        "def run(ledger):\n"
+        "    if remote := ledger():\n"
+        "        return remote\n"
+        "    return None\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set remote to ledger." in result.cleartext
+    assert "If remote:" in result.cleartext
