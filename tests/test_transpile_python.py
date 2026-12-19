@@ -850,3 +850,17 @@ def test_transpile_python_source_supports_bytes_literals() -> None:
     assert "using stdlib." in result.cleartext
     assert 'bytes from hex using "00"' in result.cleartext
     assert 'bytes from hex using "616263"' in result.cleartext
+
+
+def test_transpile_python_source_lowers_complex_for_and_with_expressions() -> None:
+    result = transpile_python_source(
+        "def run(items, factory):\n"
+        "    for x in factory(len(items), 2):\n"
+        "        print(x)\n"
+        "    with factory(len(items), 2) as ctx:\n"
+        "        print(ctx)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_arg_2_13_0 to length of using items." in result.cleartext
+    assert "With factory using __ct_arg_4_9_0, __ct_arg_4_9_1 as ctx:" in result.cleartext

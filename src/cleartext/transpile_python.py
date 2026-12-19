@@ -613,14 +613,22 @@ def _render_statement(
             )
             return None
         collection = _render_expression(statement.iter, local_function_signatures)
+        loop_prelude: list[str] = []
         if collection is None:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "For-loop iterable is not in the supported Python subset.",
+            lowered_iter = _render_expression_with_prelude(
+                statement=statement, expression=statement.iter, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
             )
-            return None
+            if lowered_iter is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "For-loop iterable is not in the supported Python subset.",
+                )
+                return None
+            loop_prelude, collection = lowered_iter
         lines = [
+            *loop_prelude,
             f"{prefix}Repeat for each {loop_target} in {collection}:",
         ]
         body_lines: list[str] = []
@@ -765,7 +773,26 @@ def _render_statement(
         lines: list[str] = []
         nested_indent = indent
         for index, item in enumerate(statement.items):
-            manager = _render_expression(item.context_expr, local_function_signatures)
+            manager_lines: list[str] = []
+            if index == 0:
+                manager = _render_expression(item.context_expr, local_function_signatures)
+                if manager is None:
+                    lowered_manager = _render_expression_with_prelude(
+                        statement=statement, expression=item.context_expr,
+                        prefix='  ' * nested_indent, indent=indent,
+                        in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_manager is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "With context expression is not in the supported Python subset.",
+                        )
+                        return None
+                    manager_lines, manager = lowered_manager
+            else:
+                manager = _render_expression(item.context_expr, local_function_signatures)
             if manager is None:
                 _add_unsupported(
                     unsupported,
@@ -784,6 +811,7 @@ def _render_statement(
                     "With context item must bind a simple name.",
                 )
                 return None
+            lines.extend(manager_lines)
             lines.append(f"{'  ' * nested_indent}With {manager} as {binding}:")
             nested_indent += 1
         body_lines: list[str] = []
