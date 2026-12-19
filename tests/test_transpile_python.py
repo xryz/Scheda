@@ -929,3 +929,14 @@ def test_transpile_python_source_supports_collection_spreads() -> None:
     assert "Set __ct_map_2_13 to map merge using __ct_map_2_13 and __ct_el_2_13_0." in result.cleartext
     assert "Set __ct_list_3_15 to list join using __ct_list_3_15 and __ct_el_3_15_0." in result.cleartext
     assert "Set __ct_set_4_14 to set union using __ct_set_4_14 and __ct_el_4_14_0." in result.cleartext
+
+
+def test_transpile_python_source_expands_literal_call_spreads() -> None:
+    result = transpile_python_source(
+        "def run(obj):\n"
+        "    obj.fn(*[1, 2], **{\"k\": 3, \"z\": 4})\n"
+    )
+    assert result.unsupported == ()
+    assert "method fn on __ct_recv_2_4 with" in result.cleartext
+    assert "k as __ct_arg_2_4_2" in result.cleartext
+    assert "z as __ct_arg_2_4_3" in result.cleartext

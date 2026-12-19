@@ -1898,9 +1898,13 @@ def _render_expression_with_prelude(
             function_name = _render_function_name(function_id)
             if expression.keywords and function_id == "range":
                 return None
+            expanded = _expand_call_spreads(expression)
+            if expanded is None:
+                return None
+            expanded_args, expanded_keywords = expanded
             rendered_args: list[str] = []
             arg_index = 0
-            for arg in expression.args:
+            for arg in expanded_args:
                 arg_temp = f"__ct_arg_{line}_{col}_{arg_index}"
                 arg_index += 1
                 lowered = _render_expression_with_prelude(
@@ -1913,9 +1917,7 @@ def _render_expression_with_prelude(
                 prelude.extend(arg_prelude)
                 prelude.append(f"{prefix}Set {arg_temp} to {arg_text}.")
                 rendered_args.append(arg_temp)
-            for keyword in expression.keywords:
-                if keyword.arg is None:
-                    return None
+            for keyword in expanded_keywords:
                 kw_temp = f"__ct_arg_{line}_{col}_{arg_index}"
                 arg_index += 1
                 lowered = _render_expression_with_prelude(
@@ -1956,9 +1958,13 @@ def _render_expression_with_prelude(
             recv_prelude, recv_text = lowered
             prelude.extend(recv_prelude)
             prelude.append(f"{prefix}Set {recv_temp} to {recv_text}.")
+            expanded = _expand_call_spreads(expression)
+            if expanded is None:
+                return None
+            expanded_args, expanded_keywords = expanded
             rendered_args = []
             arg_index = 0
-            for arg in expression.args:
+            for arg in expanded_args:
                 arg_temp = f"__ct_arg_{line}_{col}_{arg_index}"
                 arg_index += 1
                 lowered = _render_expression_with_prelude(
@@ -1971,9 +1977,7 @@ def _render_expression_with_prelude(
                 prelude.extend(arg_prelude)
                 prelude.append(f"{prefix}Set {arg_temp} to {arg_text}.")
                 rendered_args.append(arg_temp)
-            for keyword in expression.keywords:
-                if keyword.arg is None:
-                    return None
+            for keyword in expanded_keywords:
                 kw_temp = f"__ct_arg_{line}_{col}_{arg_index}"
                 arg_index += 1
                 lowered = _render_expression_with_prelude(
@@ -2506,6 +2510,31 @@ def _render_print_lines_with_prelude(
     if destination is None:
         return [*prelude, f"{prefix}Print {printed}."]
     return [*prelude, f"{prefix}Show {printed} in {destination}."]
+
+
+def _expand_call_spreads(
+    call: ast.Call,
+) -> tuple[list[ast.expr], list[ast.keyword]] | None:
+    args: list[ast.expr] = []
+    keywords: list[ast.keyword] = []
+    for arg in call.args:
+        if isinstance(arg, ast.Starred):
+            if not isinstance(arg.value, (ast.List, ast.Tuple)):
+                return None
+            args.extend(arg.value.elts)
+        else:
+            args.append(arg)
+    for keyword in call.keywords:
+        if keyword.arg is None:
+            if not isinstance(keyword.value, ast.Dict):
+                return None
+            for key, value in zip(keyword.value.keys, keyword.value.values):
+                if not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
+                    return None
+                keywords.append(ast.keyword(arg=key.value, value=value))
+        else:
+            keywords.append(keyword)
+    return args, keywords
 
 
 def _render_call_composition(
