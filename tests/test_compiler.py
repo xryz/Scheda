@@ -5134,3 +5134,30 @@ def test_stdlib_directory_snapshot_and_diff(tmp_path) -> None:
     exec(python, namespace)
     changed = namespace["watch_demo"](str(tmp_path), str(tmp_path / "new.txt"))
     assert changed == [str(tmp_path / "new.txt")]
+
+
+def test_stdlib_inotify_watch_directory(tmp_path) -> None:
+    python = compile_source(
+        "using core.\n"
+        "using stdlib.\n\n"
+        "To watch start:\n"
+        "  expect root as string.\n"
+        "  return watch directory using root.\n\n"
+        "To watch poll:\n"
+        "  expect watch as object.\n"
+        "  expect wait_ms as integer.\n"
+        "  return poll watch using watch and wait_ms.\n\n"
+        "To watch close:\n"
+        "  expect watch as object.\n"
+        "  return close watch using watch.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    watch = namespace["watch_start"](str(tmp_path))
+    try:
+        target = tmp_path / "new.txt"
+        target.write_text("hi", encoding="utf-8")
+        events = namespace["watch_poll"](watch, 500)
+        assert str(target) in events
+    finally:
+        assert namespace["watch_close"](watch) is True

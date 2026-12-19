@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import csv", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import shutil", "import signal", "import socket", "import ssl", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import cleartext.inotify_bridge", "import csv", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import shutil", "import signal", "import socket", "import ssl", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 [[functions]]
 source_name = "walk filesystem paths"
@@ -816,3 +816,39 @@ symbol_name = "stdlib.changed_paths_between"
 parameter_types = ["object", "object"]
 return_type = "iterable[string]"
 python_expression = '[k for k in sorted(set({arg0}).union(set({arg1}))) if {arg0}.get(k) != {arg1}.get(k)]'
+
+
+# --- CodexOS ledger, group 4 follow-up (2026-12-18): kernel inotify watch ---
+
+[[functions]]
+source_name = "watch directory"
+category = "filesystem"
+concepts = ["inotify watch", "directory monitoring"]
+keywords = ["watch", "directory", "inotify", "monitor"]
+examples = ["Set watch to watch directory using root."]
+symbol_name = "stdlib.watch_directory"
+parameter_types = ["string"]
+return_type = "object"
+python_expression = 'cleartext.inotify_bridge.InotifyWatcher({arg0})'
+
+[[functions]]
+source_name = "poll watch"
+category = "filesystem"
+concepts = ["watch events", "change notification"]
+keywords = ["poll", "watch", "events", "inotify"]
+examples = ["Set changed to poll watch using watch and 500."]
+symbol_name = "stdlib.poll_watch"
+parameter_types = ["object", "integer"]
+return_type = "iterable[string]"
+python_expression = '{arg0}.poll(int({arg1}))'
+
+[[functions]]
+source_name = "close watch"
+category = "filesystem"
+concepts = ["watch close", "inotify close"]
+keywords = ["close", "watch", "inotify", "stop"]
+examples = ["Set closed to close watch using watch."]
+symbol_name = "stdlib.close_watch"
+parameter_types = ["object"]
+return_type = "boolean"
+python_expression = '({arg0}.close() or True)'
