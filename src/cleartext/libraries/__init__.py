@@ -59,6 +59,7 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
     if any(not MODULE_PATH_RE.fullmatch(module_name) for module_name in requires):
         raise ValueError("`requires` must contain valid Python module paths.")
     python_imports = tuple(_require_string_list(data, "python_imports", required=False))
+    python_helpers = _require_string(data, "python_helpers", required=False)
 
     functions = data.get("functions", [])
     if not isinstance(functions, list):
@@ -81,6 +82,7 @@ def _parse_library_contract(data: dict[str, Any]) -> LibraryContract:
         interop_module=interop_module,
         requires=requires,
         python_imports=python_imports,
+        python_helpers=python_helpers,
         functions=function_contracts,
         required_options=required_options,
     )

@@ -1251,6 +1251,11 @@ class PythonBackend:
         if self._uses_interop_guard(program.statements):
             helper_lines.extend(self._INTEROP_GUARD_HELPER)
             helper_lines.append("")
+        for library_name in program.libraries:
+            library = get_library(library_name)
+            if library is not None and library.python_helpers.strip():
+                helper_lines.extend(library.python_helpers.strip().splitlines())
+                helper_lines.append("")
         return helper_lines
 
     def _collect_used_call_symbols(self, statements: list[IRStatement]) -> set[str]:

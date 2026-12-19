@@ -38,5 +38,6 @@ class LibraryContract:
     interop_module: str = ""
     requires: tuple[str, ...] = ()
     python_imports: tuple[str, ...] = ()
+    python_helpers: str = ""
     functions: tuple[FunctionContract, ...] = ()
     required_options: tuple[RequiredOption, ...] = ()
