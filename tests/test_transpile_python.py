@@ -719,3 +719,14 @@ def test_transpile_python_source_supports_multi_generator_comprehensions() -> No
     assert "Repeat for each y in range numbers using 0, x:" in result.cleartext
     assert "If x is greater than 0:" in result.cleartext
     assert "If x is less than 10:" in result.cleartext
+
+
+def test_transpile_python_source_uses_atomic_temps_in_comprehensions() -> None:
+    result = transpile_python_source(
+        "def run(items):\n"
+        "    return [len(x.strip()) for x in items if x]\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_atom_2_12 to length of using method strip on x." in result.cleartext
+    assert "list with using __ct_comp_2 and __ct_atom_2_12" in result.cleartext

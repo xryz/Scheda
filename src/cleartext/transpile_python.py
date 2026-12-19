@@ -1191,7 +1191,14 @@ def _render_comprehension_statement(
             return False
         collection = _render_expression(generator.iter, local_function_signatures)
         if collection is None:
-            return False
+            collected = _render_expression_with_prelude(
+                statement=statement, expression=generator.iter, prefix=pad, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if collected is None:
+                return False
+            collection_prelude, collection = collected
+            lines.extend(collection_prelude)
         lines.append(f"{pad}Repeat for each {loop_target} in {collection}:")
         body_pad = pad + "  "
         if unpack_names is not None:
@@ -1215,18 +1222,38 @@ def _render_comprehension_statement(
         if index + 1 < len(expression.generators):
             return emit_generator(index + 1, condition_pad)
         if is_dict:
-            key = _render_expression(expression.key, local_function_signatures)
-            value = _render_expression(expression.value, local_function_signatures)
-            if key is None or value is None:
+            lowered_key = _render_atomic_expression_with_prelude(
+                statement=statement, expression=expression.key, prefix=condition_pad,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_key is None:
                 return False
+            key_prelude, key = lowered_key
+            lowered_value = _render_atomic_expression_with_prelude(
+                statement=statement, expression=expression.value, prefix=condition_pad,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_value is None:
+                return False
+            value_prelude, value = lowered_value
+            lines.extend(key_prelude)
+            lines.extend(value_prelude)
             lines.append(
                 f"{condition_pad}Set {acc} to map with using {acc} and {key} and {value}."
             )
         else:
-            item = _render_expression(expression.elt, local_function_signatures)
-            if item is None:
+            lowered_item = _render_atomic_expression_with_prelude(
+                statement=statement, expression=expression.elt, prefix=condition_pad,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_item is None:
                 return False
+            item_prelude, item = lowered_item
             helper = "set with" if is_set else "list with"
+            lines.extend(item_prelude)
             lines.append(
                 f"{condition_pad}Set {acc} to {helper} using {acc} and {item}."
             )
@@ -1236,6 +1263,34 @@ def _render_comprehension_statement(
         return None
     lines.append(f"{prefix}{target_prefix}{acc}{suffix}")
     return lines
+
+def _render_atomic_expression_with_prelude(
+    *,
+    statement: ast.stmt,
+    expression: ast.expr,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> tuple[list[str], str] | None:
+    rendered = _render_expression(expression, local_function_signatures)
+    if rendered is not None and " using " not in rendered:
+        return [], rendered
+    lowered = _render_expression_with_prelude(
+        statement=statement, expression=expression, prefix=prefix, indent=indent,
+        in_function=in_function, local_function_signatures=local_function_signatures,
+    )
+    if lowered is None:
+        return None
+    prelude, text = lowered
+    if " using " not in text and text != f"__ct_val_{getattr(expression, 'lineno', 1)}_{getattr(expression, 'col_offset', 0)}":
+        return prelude, text
+    if " using " not in text:
+        return prelude, text
+    temp = f"__ct_atom_{getattr(expression, 'lineno', 1)}_{getattr(expression, 'col_offset', 0)}"
+    prelude.append(f"{prefix}Set {temp} to {text}.")
+    return prelude, temp
+
 
 def _render_expression_with_prelude(
     *,
