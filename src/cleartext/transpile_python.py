@@ -1162,66 +1162,80 @@ def _render_comprehension_statement(
     local_function_signatures: dict[str, LocalFunctionSignature],
     acc_name: str | None = None,
 ) -> list[str] | None:
-    if len(expression.generators) != 1:
+    if not expression.generators:
         return None
-    generator = expression.generators[0]
-    if generator.is_async or len(generator.ifs) > 1:
-        return None
-    if isinstance(generator.target, ast.Name):
-        loop_target = generator.target.id
-        unpack_names = None
-    elif isinstance(generator.target, (ast.Tuple, ast.List)):
-        unpack_names = []
-        for element in generator.target.elts:
-            if not isinstance(element, ast.Name):
-                return None
-            unpack_names.append(element.id)
-        loop_target = f"__ct_item_{statement.lineno}"
-    else:
-        return None
-    collection = _render_expression(generator.iter, local_function_signatures)
-    if collection is None:
-        return None
+    for generator in expression.generators:
+        if generator.is_async:
+            return None
     acc = acc_name or f"__ct_comp_{statement.lineno}"
     is_dict = isinstance(expression, ast.DictComp)
     is_set = isinstance(expression, ast.SetComp)
     initial = "{}" if is_dict else ("set from using []" if is_set else "[]")
-    lines = [f"{prefix}Set {acc} to {initial}.",
-             f"{prefix}Repeat for each {loop_target} in {collection}:"]
-    body_pad = prefix + "  "
-    if unpack_names is not None:
-        for index, name in enumerate(unpack_names):
-            lines.append(
-                f"{body_pad}Set {name} to item at using {loop_target} and {index}."
+    lines = [f"{prefix}Set {acc} to {initial}."]
+
+    def emit_generator(index: int, pad: str) -> bool:
+        generator = expression.generators[index]
+        if isinstance(generator.target, ast.Name):
+            loop_target = generator.target.id
+            unpack_names = None
+        elif isinstance(generator.target, (ast.Tuple, ast.List)):
+            unpack_names = []
+            for element in generator.target.elts:
+                if not isinstance(element, ast.Name):
+                    return False
+                unpack_names.append(element.id)
+            loop_target = f"__ct_item_{statement.lineno}"
+            if index > 0:
+                loop_target += f"_{index}"
+        else:
+            return False
+        collection = _render_expression(generator.iter, local_function_signatures)
+        if collection is None:
+            return False
+        lines.append(f"{pad}Repeat for each {loop_target} in {collection}:")
+        body_pad = pad + "  "
+        if unpack_names is not None:
+            for item_index, name in enumerate(unpack_names):
+                lines.append(
+                    f"{body_pad}Set {name} to item at using {loop_target} and {item_index}."
+                )
+        condition_pad = body_pad
+        for condition_expression in generator.ifs:
+            condition_result = _render_condition_with_prelude(
+                statement=statement, expression=condition_expression, prefix=condition_pad,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
             )
-    condition = None
-    if generator.ifs:
-        condition = _render_condition(generator.ifs[0], local_function_signatures)
-        if condition is None:
-            return None
-    append_pad = body_pad
-    if condition is not None:
-        lines.append(f"{body_pad}If {condition}:")
-        append_pad = body_pad + "  "
-    if is_dict:
-        key = _render_expression(expression.key, local_function_signatures)
-        value = _render_expression(expression.value, local_function_signatures)
-        if key is None or value is None:
-            return None
-        lines.append(
-            f"{append_pad}Set {acc} to map with using {acc} and {key} and {value}."
-        )
-    else:
-        item = _render_expression(expression.elt, local_function_signatures)
-        if item is None:
-            return None
-        helper = "set with" if is_set else "list with"
-        lines.append(
-            f"{append_pad}Set {acc} to {helper} using {acc} and {item}."
-        )
+            if condition_result is None:
+                return False
+            condition_prelude, condition = condition_result
+            lines.extend(condition_prelude)
+            lines.append(f"{condition_pad}If {condition}:")
+            condition_pad += "  "
+        if index + 1 < len(expression.generators):
+            return emit_generator(index + 1, condition_pad)
+        if is_dict:
+            key = _render_expression(expression.key, local_function_signatures)
+            value = _render_expression(expression.value, local_function_signatures)
+            if key is None or value is None:
+                return False
+            lines.append(
+                f"{condition_pad}Set {acc} to map with using {acc} and {key} and {value}."
+            )
+        else:
+            item = _render_expression(expression.elt, local_function_signatures)
+            if item is None:
+                return False
+            helper = "set with" if is_set else "list with"
+            lines.append(
+                f"{condition_pad}Set {acc} to {helper} using {acc} and {item}."
+            )
+        return True
+
+    if not emit_generator(0, prefix):
+        return None
     lines.append(f"{prefix}{target_prefix}{acc}{suffix}")
     return lines
-
 
 def _render_expression_with_prelude(
     *,

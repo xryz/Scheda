@@ -706,3 +706,16 @@ def test_transpile_python_source_lowers_complex_fstring_expressions() -> None:
     assert "length of using targets" in result.cleartext
     assert "text of using __ct_fstr_2_12_0" in result.cleartext
     assert 'format value using __ct_fstr_2_12_1 and ".2f"' in result.cleartext
+
+
+def test_transpile_python_source_supports_multi_generator_comprehensions() -> None:
+    result = transpile_python_source(
+        "def run(items):\n"
+        "    return [x + y for x in items if x > 0 if x < 10 for y in range(x)]\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Repeat for each x in items:" in result.cleartext
+    assert "Repeat for each y in range numbers using 0, x:" in result.cleartext
+    assert "If x is greater than 0:" in result.cleartext
+    assert "If x is less than 10:" in result.cleartext
