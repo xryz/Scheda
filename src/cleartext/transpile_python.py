@@ -379,7 +379,22 @@ def _render_statement(
         return lines
 
     if isinstance(statement, ast.For):
-        if not isinstance(statement.target, ast.Name):
+        unpack_names: list[str] | None = None
+        if isinstance(statement.target, ast.Name):
+            loop_target = statement.target.id
+        elif isinstance(statement.target, (ast.Tuple, ast.List)):
+            unpack_names = []
+            for element in statement.target.elts:
+                if not isinstance(element, ast.Name):
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Only flat tuple/list for-loop targets of simple names are supported.",
+                    )
+                    return None
+                unpack_names.append(element.id)
+            loop_target = f"__ct_item_{statement.lineno}"
+        else:
             _add_unsupported(
                 unsupported,
                 statement,
@@ -395,9 +410,14 @@ def _render_statement(
             )
             return None
         lines = [
-            f"{prefix}Repeat for each {statement.target.id} in {collection}:",
+            f"{prefix}Repeat for each {loop_target} in {collection}:",
         ]
         body_lines: list[str] = []
+        if unpack_names is not None:
+            for index, name in enumerate(unpack_names):
+                body_lines.append(
+                    f"{prefix}  Set {name} to item at using {loop_target} and {index}."
+                )
         for child in statement.body:
             rendered_child = _render_statement(
                 statement=child,
@@ -524,36 +544,43 @@ def _render_statement(
         return lines
 
     if isinstance(statement, ast.With):
-        if len(statement.items) != 1:
+        if not statement.items:
             _add_unsupported(
                 unsupported,
                 statement,
-                "With must have exactly one context item.",
+                "With must have at least one context item.",
             )
             return None
-        item = statement.items[0]
-        if item.optional_vars is None or not isinstance(item.optional_vars, ast.Name):
-            _add_unsupported(
-                unsupported,
-                statement,
-                "With context item must bind a simple name.",
-            )
-            return None
-        manager = _render_expression(item.context_expr, local_function_signatures)
-        if manager is None:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "With context expression is not in the supported Python subset.",
-            )
-            return None
-        lines = [f"{prefix}With {manager} as {item.optional_vars.id}:"]
+        lines: list[str] = []
+        nested_indent = indent
+        for index, item in enumerate(statement.items):
+            manager = _render_expression(item.context_expr, local_function_signatures)
+            if manager is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "With context expression is not in the supported Python subset.",
+                )
+                return None
+            if item.optional_vars is None:
+                binding = f"__ct_with_{statement.lineno}_{index}"
+            elif isinstance(item.optional_vars, ast.Name):
+                binding = item.optional_vars.id
+            else:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "With context item must bind a simple name.",
+                )
+                return None
+            lines.append(f"{'  ' * nested_indent}With {manager} as {binding}:")
+            nested_indent += 1
         body_lines: list[str] = []
         for child in statement.body:
             rendered_child = _render_statement(
                 statement=child,
                 unsupported=unsupported,
-                indent=indent + 1,
+                indent=nested_indent,
                 in_function=in_function,
                 local_function_signatures=local_function_signatures,
             )
@@ -561,7 +588,7 @@ def _render_statement(
                 continue
             body_lines.extend(rendered_child)
         if not body_lines:
-            body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
+            body_lines.append(f"{'  ' * nested_indent}Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
         return lines
 
@@ -848,6 +875,8 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 return True
             if len(node.targets) == 1 and isinstance(node.targets[0], (ast.Tuple, ast.List)):
                 return True
+        if isinstance(node, ast.For) and isinstance(node.target, (ast.Tuple, ast.List)):
+            return True
         if isinstance(node, ast.Constant) and node.value is None:
             return True
         if isinstance(node, ast.JoinedStr):

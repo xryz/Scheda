@@ -492,3 +492,23 @@ def test_transpile_python_source_handles_empty_blocks_with_noop() -> None:
     assert result.unsupported == ()
     assert "Set __ct_noop_2 to 0." in result.cleartext
     assert "Set __ct_noop_4 to 0." in result.cleartext
+
+
+def test_transpile_python_source_supports_for_unpacking_and_multi_with() -> None:
+    result = transpile_python_source(
+        "def run(pairs, first, second):\n"
+        "    total = 0\n"
+        "    for key, value in pairs:\n"
+        "        total += value\n"
+        "    with first as a, second:\n"
+        "        return a\n"
+        "    return total\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert "Repeat for each __ct_item_3 in pairs:" in result.cleartext
+    assert "Set key to item at using __ct_item_3 and 0." in result.cleartext
+    assert "Set value to item at using __ct_item_3 and 1." in result.cleartext
+    assert "With first as a:" in result.cleartext
+    assert "With second as __ct_with_5_1:" in result.cleartext
