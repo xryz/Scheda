@@ -108,15 +108,23 @@ def _render_statement(
                     return None
                 names.append(element.id)
             expression = _render_expression(statement.value, local_function_signatures)
+            prelude: list[str] = []
             if expression is None:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Assignment value is not in the supported Python subset.",
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=statement.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
                 )
-                return None
+                if lowered is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Assignment value is not in the supported Python subset.",
+                    )
+                    return None
+                prelude, expression = lowered
             temp = f"__ct_unpack_{statement.lineno}"
-            lines = [f"{prefix}Set {temp} to {expression}."]
+            lines = [*prelude, f"{prefix}Set {temp} to {expression}."]
             for index, name in enumerate(names):
                 lines.append(
                     f"{prefix}Set {name} to item at using {temp} and {index}."
@@ -128,17 +136,26 @@ def _render_statement(
             target = statement.targets[0]
             object_name = target.value.id
             expression = _render_expression(statement.value, local_function_signatures)
+            prelude: list[str] = []
             if expression is None:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Assignment value is not in the supported Python subset.",
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=statement.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
                 )
-                return None
+                if lowered is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Assignment value is not in the supported Python subset.",
+                    )
+                    return None
+                prelude, expression = lowered
             attribute = json.dumps(target.attr, ensure_ascii=False)
             return [
+                *prelude,
                 f"{prefix}Set {object_name} to set property using {object_name} "
-                f"and {attribute} and {expression}."
+                f"and {attribute} and {expression}.",
             ]
         if len(statement.targets) == 1 and isinstance(
             statement.targets[0], ast.Subscript
@@ -146,20 +163,29 @@ def _render_statement(
             target = statement.targets[0]
             collection_name = target.value.id
             expression = _render_expression(statement.value, local_function_signatures)
+            prelude: list[str] = []
             if expression is None:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Assignment value is not in the supported Python subset.",
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=statement.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
                 )
-                return None
+                if lowered is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Assignment value is not in the supported Python subset.",
+                    )
+                    return None
+                prelude, expression = lowered
             if isinstance(target.slice, ast.Constant) and isinstance(
                 target.slice.value, str
             ):
                 key = json.dumps(target.slice.value, ensure_ascii=False)
                 return [
+                    *prelude,
                     f"{prefix}Set {collection_name} to map put using {collection_name} "
-                    f"and {key} and {expression}."
+                    f"and {key} and {expression}.",
                 ]
             if isinstance(target.slice, ast.Slice):
                 _add_unsupported(
@@ -177,8 +203,9 @@ def _render_statement(
                 )
                 return None
             return [
+                *prelude,
                 f"{prefix}Set {collection_name} to put item using {collection_name} "
-                f"and {rendered_index} and {expression}."
+                f"and {rendered_index} and {expression}.",
             ]
         if len(statement.targets) > 1:
             if not all(isinstance(target, ast.Name) for target in statement.targets):
@@ -189,15 +216,23 @@ def _render_statement(
                 )
                 return None
             expression = _render_expression(statement.value, local_function_signatures)
+            prelude: list[str] = []
             if expression is None:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Assignment value is not in the supported Python subset.",
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=statement.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
                 )
-                return None
+                if lowered is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Assignment value is not in the supported Python subset.",
+                    )
+                    return None
+                prelude, expression = lowered
             temp = f"__ct_unpack_{statement.lineno}"
-            lines = [f"{prefix}Set {temp} to {expression}."]
+            lines = [*prelude, f"{prefix}Set {temp} to {expression}."]
             for target in statement.targets:
                 lines.append(f"{prefix}Set {target.id} to {temp}.")
             return lines
