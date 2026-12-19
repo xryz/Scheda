@@ -239,6 +239,25 @@ def _render_statement(
             for target in statement.targets:
                 lines.append(f"{prefix}Set {target.id} to {temp}.")
             return lines
+        if (
+            len(statement.targets) == 1
+            and isinstance(statement.targets[0], (ast.Attribute, ast.Subscript))
+            and not (
+                isinstance(statement.targets[0], ast.Attribute)
+                and isinstance(statement.targets[0].value, ast.Name)
+            )
+            and not (
+                isinstance(statement.targets[0], ast.Subscript)
+                and isinstance(statement.targets[0].value, ast.Name)
+            )
+        ):
+            nested = _render_nested_target_assignment(
+                statement=statement, target=statement.targets[0], prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if nested is not None:
+                return nested
         if len(statement.targets) != 1 or not isinstance(statement.targets[0], ast.Name):
             _add_unsupported(
                 unsupported,
@@ -1193,6 +1212,95 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             if not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
                 return True
     return False
+
+
+def _render_nested_target_assignment(
+    *,
+    statement: ast.stmt,
+    target: ast.Attribute | ast.Subscript,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    line = getattr(target, "lineno", getattr(statement, "lineno", 1))
+    counter = [0]
+
+    def resolve_base(expr: ast.expr, lines: list[str]) -> str | None:
+        if isinstance(expr, ast.Name):
+            return expr.id
+        if isinstance(expr, ast.Attribute):
+            base = resolve_base(expr.value, lines)
+            if base is None:
+                return None
+            temp = f"__ct_target_{line}_{counter[0]}"
+            counter[0] += 1
+            lines.append(f"{prefix}Set {temp} to property {expr.attr} on {base}.")
+            return temp
+        if isinstance(expr, ast.Subscript):
+            base = resolve_base(expr.value, lines)
+            if base is None:
+                return None
+            if isinstance(expr.slice, ast.Constant) and isinstance(expr.slice.value, str):
+                key = json.dumps(expr.slice.value, ensure_ascii=False)
+                temp = f"__ct_target_{line}_{counter[0]}"
+                counter[0] += 1
+                lines.append(f"{prefix}Set {temp} to {base}[{key}].")
+                return temp
+            if isinstance(expr.slice, ast.Slice):
+                return None
+            lowered_index = _render_expression_with_prelude(
+                statement=statement, expression=expr.slice, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered_index is None:
+                return None
+            index_prelude, index_text = lowered_index
+            lines.extend(index_prelude)
+            temp = f"__ct_target_{line}_{counter[0]}"
+            counter[0] += 1
+            lines.append(f"{prefix}Set {temp} to item at using {base} and {index_text}.")
+            return temp
+        return None
+
+    lines: list[str] = []
+    base = resolve_base(target.value, lines)
+    if base is None:
+        return None
+    lowered_value = _render_expression_with_prelude(
+        statement=statement, expression=statement.value, prefix=prefix, indent=indent,
+        in_function=in_function, local_function_signatures=local_function_signatures,
+    )
+    if lowered_value is None:
+        return None
+    value_prelude, value_text = lowered_value
+    lines.extend(value_prelude)
+    if isinstance(target, ast.Attribute):
+        attribute = json.dumps(target.attr, ensure_ascii=False)
+        lines.append(
+            f"{prefix}Set {base} to set property using {base} and {attribute} and {value_text}."
+        )
+        return lines
+    if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
+        key = json.dumps(target.slice.value, ensure_ascii=False)
+        lines.append(
+            f"{prefix}Set {base} to map put using {base} and {key} and {value_text}."
+        )
+        return lines
+    if isinstance(target.slice, ast.Slice):
+        return None
+    lowered_index = _render_expression_with_prelude(
+        statement=statement, expression=target.slice, prefix=prefix, indent=indent,
+        in_function=in_function, local_function_signatures=local_function_signatures,
+    )
+    if lowered_index is None:
+        return None
+    index_prelude, index_text = lowered_index
+    lines.extend(index_prelude)
+    lines.append(
+        f"{prefix}Set {base} to put item using {base} and {index_text} and {value_text}."
+    )
+    return lines
 
 
 def _render_comprehension_statement(

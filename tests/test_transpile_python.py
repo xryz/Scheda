@@ -796,3 +796,16 @@ def test_transpile_python_source_lowers_complex_print_arguments_in_prelude() -> 
     assert result.unsupported == ()
     assert "Set __ct_print_2_0 to length of using items." in result.cleartext
     assert 'Print join text using [text of using __ct_print_2_0, " ", text of using __ct_print_2_1] and "".' in result.cleartext
+
+
+def test_transpile_python_source_supports_nested_assignment_targets() -> None:
+    result = transpile_python_source(
+        "def run(server, runner, session):\n"
+        "    server._sessions[\"sid\"] = session\n"
+        "    runner.session_store.load_transcript.return_value = []\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_target_2_0 to property _sessions on server." in result.cleartext
+    assert "map put using __ct_target_2_0 and \"sid\" and session" in result.cleartext
+    assert "property load_transcript on __ct_target_3_0" in result.cleartext
