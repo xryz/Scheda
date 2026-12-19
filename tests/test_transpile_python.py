@@ -640,8 +640,8 @@ def test_transpile_python_source_lowers_boolean_conditions_in_values() -> None:
     assert result.unsupported == ()
     assert "using reverse." in result.cleartext
     assert "Set __ct_cond_2 to ready." in result.cleartext
-    assert "same cell using value and nil" in result.cleartext
-    assert "includes item using mapping and value" in result.cleartext
+    assert "different cell using value and nil" in result.cleartext
+    assert "excludes item using mapping and value" in result.cleartext
 
 
 def test_transpile_python_source_supports_closed_lambdas_as_callbacks() -> None:
@@ -677,3 +677,18 @@ def test_transpile_python_source_supports_extra_binary_operators() -> None:
     assert "power of using" in result.cleartext
     assert "bitwise and using" in result.cleartext
     assert "bitwise not using" in result.cleartext
+
+
+def test_transpile_python_source_supports_nested_not_in_and_is_not_none() -> None:
+    result = transpile_python_source(
+        "def run(value, mapping, ok):\n"
+        "    if ok and value not in mapping:\n"
+        "        return 1\n"
+        "    if value is not None or ok:\n"
+        "        return 2\n"
+        "    return 0\n"
+    )
+
+    assert result.unsupported == ()
+    assert "excludes item using mapping and value" in result.cleartext
+    assert "different cell using value and nil" in result.cleartext

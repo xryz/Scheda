@@ -628,3 +628,26 @@ symbol_name = "reverse.power_of"
 parameter_types = ["number", "number"]
 return_type = "unknown"
 python_expression = '({arg0}) ** ({arg1})'
+
+
+[[functions]]
+source_name = "excludes item"
+category = "collections"
+concepts = ["membership absence", "item not in collection"]
+keywords = ["excludes", "missing", "absent", "not in"]
+examples = ["Set ok to excludes item using items and value."]
+symbol_name = "reverse.excludes_item"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = '({arg1}) not in ({arg0})'
+
+[[functions]]
+source_name = "different cell"
+category = "identity"
+concepts = ["reference inequality", "distinct references"]
+keywords = ["different", "cell", "identity", "distinct"]
+examples = ["Set ok to different cell using a and b."]
+symbol_name = "reverse.different_cell"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = '(id({arg0}) != id({arg1}))'

@@ -1653,12 +1653,11 @@ def _render_condition(
         none_compare = _none_compare_parts(expression)
         if none_compare is not None:
             kind, other = none_compare
-            if kind != "is":
-                return None
             rendered_other = _render_expression(other, local_function_signatures)
             if rendered_other is None:
                 return None
-            return f"same cell using {rendered_other} and nil"
+            helper = "same cell" if kind == "is" else "different cell"
+            return f"{helper} using {rendered_other} and nil"
         bool_compare = _bool_is_parts(expression)
         if bool_compare is not None:
             kind, other, keyword = bool_compare
@@ -1670,15 +1669,14 @@ def _render_condition(
             return f"{rendered_other} is equal to {keyword}"
         comparator = expression.ops[0]
         if isinstance(comparator, (ast.In, ast.NotIn)):
-            if isinstance(comparator, ast.NotIn):
-                return None
             rendered_collection = _render_expression(
                 expression.comparators[0], local_function_signatures
             )
             rendered_item = _render_expression(expression.left, local_function_signatures)
             if rendered_collection is None or rendered_item is None:
                 return None
-            return f"includes item using {rendered_collection} and {rendered_item}"
+            helper = "excludes item" if isinstance(comparator, ast.NotIn) else "includes item"
+            return f"{helper} using {rendered_collection} and {rendered_item}"
         left = _render_expression(expression.left, local_function_signatures)
         right = _render_expression(expression.comparators[0], local_function_signatures)
         if left is None or right is None:

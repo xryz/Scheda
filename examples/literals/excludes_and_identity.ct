@@ -1,0 +1,11 @@
+using core.
+using io.
+using reverse.
+
+# Membership absence and reference inequality helpers.
+To main:
+  Set items to [1, 2].
+  Set missing to excludes item using items and 3.
+  Show missing.
+  Set other to different cell using items and nil.
+  Show other.
