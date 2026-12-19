@@ -2483,14 +2483,18 @@ def _collect_imported_libraries(
     unsupported: list[UnsupportedPattern],
 ) -> tuple[str, ...]:
     imported: set[str] = set()
+    used_names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
     for statement in tree.body:
         if isinstance(statement, ast.Import):
             for alias in statement.names:
                 root = alias.name.split(".", 1)[0]
                 if root == "__future__":
                     continue
+                bound_name = alias.asname or root
                 mapped = _MODULE_LIBRARY_MAP.get(root)
                 if mapped is None:
+                    if bound_name not in used_names:
+                        continue
                     _add_unsupported(
                         unsupported,
                         statement,
@@ -2511,16 +2515,28 @@ def _collect_imported_libraries(
             if root == "__future__":
                 continue
             mapped = _MODULE_LIBRARY_MAP.get(root)
-            if mapped is None:
+            if mapped is not None:
+                imported.add(mapped)
+                continue
+            if any(alias.name == "*" for alias in statement.names):
                 _add_unsupported(
                     unsupported,
                     statement,
                     f"Unsupported import module: {statement.module}.",
                 )
                 continue
-            imported.add(mapped)
+            used_aliases = [
+                alias for alias in statement.names
+                if (alias.asname or alias.name) in used_names
+            ]
+            if not used_aliases:
+                continue
+            _add_unsupported(
+                unsupported,
+                statement,
+                f"Unsupported import module: {statement.module}.",
+            )
     return tuple(sorted(imported))
-
 
 def _build_using_lines(imported_libraries: tuple[str, ...]) -> tuple[str, ...]:
     base = ("core", "io")

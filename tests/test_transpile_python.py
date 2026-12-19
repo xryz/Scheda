@@ -65,6 +65,7 @@ def test_transpile_python_source_reports_unknown_import_module() -> None:
     result = transpile_python_source(
         "import not_real_package\n"
         "count = 3\n"
+        "used = not_real_package.value\n"
     )
 
     assert result.unsupported
@@ -883,3 +884,13 @@ def test_transpile_python_source_supports_empty_set_constructor() -> None:
     assert result.unsupported == ()
     assert "using reverse." in result.cleartext
     assert "Set seen to set from using []." in result.cleartext
+
+
+def test_transpile_python_source_skips_unused_unsupported_imports() -> None:
+    result = transpile_python_source(
+        "import os\n"
+        "from typing import List\n"
+        "value = 1\n"
+    )
+    assert result.unsupported == ()
+    assert "Set value to 1." in result.cleartext
