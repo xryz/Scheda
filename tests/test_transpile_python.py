@@ -772,3 +772,16 @@ def test_transpile_python_source_supports_expression_assert_messages_and_future_
     assert "using core." in result.cleartext
     assert "Set __ct_assert_msg_3 to" in result.cleartext
     assert "Set __ct_assert_ok_3 to halt using __ct_assert_msg_3." in result.cleartext
+
+
+def test_transpile_python_source_supports_multi_argument_print() -> None:
+    result = transpile_python_source(
+        "def run(x):\n"
+        "    print()\n"
+        "    print(x, x + 1, sep=\"|\")\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert 'Print "".' in result.cleartext
+    assert 'Print join text using [text of using x, "|", text of using x plus 1] and "".' in result.cleartext

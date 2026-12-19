@@ -1176,6 +1176,11 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
         if isinstance(node, ast.Set):
             return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id == "print" and (
+                len(node.args) > 1
+                or any(keyword.arg in {"sep", "end"} for keyword in node.keywords)
+            ):
+                return True
             if node.func.id in {"str", "len", "list", "dict", "set", "sum", "any", "all"}:
                 return True
         if isinstance(node, ast.Subscript) and not isinstance(node.ctx, (ast.Store, ast.Del)):
@@ -2068,25 +2073,48 @@ def _render_print_statement(
     call: ast.Call,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> str | None:
-    if len(call.args) != 1:
-        return None
-    rendered_value = _render_expression(call.args[0], local_function_signatures)
-    if rendered_value is None:
-        return None
-    if not call.keywords:
+    destination = None
+    separator = " "
+    for keyword in call.keywords:
+        if keyword.arg == "file":
+            rendered_destination = _render_expression(keyword.value, local_function_signatures)
+            if rendered_destination is None:
+                return None
+            if rendered_destination not in {"console", "terminal", '"console"', '"terminal"'}:
+                destination = rendered_destination
+        elif keyword.arg == "sep":
+            if not (isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)):
+                return None
+            separator = keyword.value.value
+        elif keyword.arg == "end":
+            if not (isinstance(keyword.value, ast.Constant) and keyword.value.value == "\n"):
+                return None
+        else:
+            return None
+    if not call.args:
+        rendered_value = '""'
+    elif len(call.args) == 1:
+        rendered_value = _render_expression(call.args[0], local_function_signatures)
+        if rendered_value is None:
+            return None
+    else:
+        parts: list[str] = []
+        for arg in call.args:
+            rendered = _render_expression(arg, local_function_signatures)
+            if rendered is None or " using " in rendered:
+                return None
+            parts.append(f"text of using {rendered}")
+        separator_literal = json.dumps(separator, ensure_ascii=False)
+        rendered_value = (
+            "join text using [" + (f", {separator_literal}, ").join(parts) + '] and ""'
+        )
+    if destination is None:
+        if len(call.args) <= 1:
+            return f"Print {rendered_value}."
         return f"Print {rendered_value}."
-    if len(call.keywords) != 1:
+    if len(call.args) > 1:
         return None
-    keyword = call.keywords[0]
-    if keyword.arg != "file":
-        return None
-    rendered_destination = _render_expression(keyword.value, local_function_signatures)
-    if rendered_destination is None:
-        return None
-    if rendered_destination in {"console", "terminal", '"console"', '"terminal"'}:
-        return f"Print {rendered_value}."
-    return f"Show {rendered_value} in {rendered_destination}."
-
+    return f"Show {rendered_value} in {destination}."
 
 def _render_call_composition(
     call: ast.Call,
