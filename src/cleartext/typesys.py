@@ -25,6 +25,7 @@ from cleartext.libraries.contracts import LibraryContract
 
 TypeName = Literal[
     "integer",
+    "byte",
     "float",
     "number",
     "string",
@@ -49,6 +50,7 @@ TypeName = Literal[
 ]
 SUPPORTED_TYPE_NAMES = {
     "integer",
+    "byte",
     "float",
     "number",
     "string",
@@ -205,6 +207,10 @@ class TypeChecker:
         loaded_libraries: set[str],
     ) -> str | None:
         if isinstance(statement, nodes.SetStatement):
+            if env.get(statement.name) == "byte":
+                actual = self._check_expression(statement.expression, env, functions)
+                self._ensure_assignable("byte", actual, statement.expression.span)
+                return None
             env[statement.name] = self._check_expression(statement.expression, env, functions)
             return None
         if isinstance(statement, nodes.ShowStatement):
@@ -520,6 +526,8 @@ class TypeChecker:
                     resolved = "number"
                 elif "float" in {resolved, current}:
                     resolved = "float"
+                elif "byte" in {resolved, current}:
+                    resolved = "integer" if resolved != current else "byte"
                 elif resolved == "unknown":
                     resolved = current
                 continue
@@ -615,7 +623,7 @@ def check_program(program: nodes.Program) -> TypeCheckResult:
 
 
 def _is_number(type_name: str) -> bool:
-    return type_name in {"integer", "float", "number", "unknown"}
+    return type_name in {"integer", "byte", "float", "number", "unknown"}
 
 
 def _is_iterable(type_name: str) -> bool:
@@ -649,6 +657,10 @@ def _is_assignable(expected: str, actual: str) -> bool:
     if expected == actual:
         return True
     if expected == "number" and _is_number(actual):
+        return True
+    if expected == "byte" and actual in {"byte", "integer"}:
+        return True
+    if expected == "integer" and actual == "byte":
         return True
     if expected == "string" and actual in STRING_LIKE_TYPE_NAMES:
         return True

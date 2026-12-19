@@ -5178,3 +5178,21 @@ def test_stdlib_run_tasks_together_async_bridge() -> None:
     namespace: dict = {}
     exec(python, namespace)
     assert namespace["both"]() == [1, 2]
+
+
+def test_byte_type_checked_range() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "To add byte:\n"
+        "  expect b as byte.\n"
+        "  Set b to b plus 10.\n"
+        "  return b.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["add_byte"](10) == 20
+    with pytest.raises(RuntimeError, match="line 5.*not a byte"):
+        namespace["add_byte"](250)
+    with pytest.raises(RuntimeError, match="line 4.*not a byte"):
+        namespace["add_byte"](300)

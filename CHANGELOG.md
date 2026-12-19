@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file.
 - Library: `stdlib` group 4 - change file mode/owner, user/group id lookup, file owner/group id, lock file/unlock file (flock), start task/wait for task (threading with callback references), send signal, install signal handler, connect tcp/tls, send/receive text on socket, close socket.
 - Core language: `#` comments in core syntax (full-line and inline, quote-aware so `#` inside strings is kept). Generated Python wraps function bodies so runtime errors name the function and ClearText line, and interop-call errors include the call line:column.\r\n- Library: `stdlib` - listen tcp, accept connection, socket local port, set socket timeout, peer address; directory snapshot and changed paths between (watch-tick helpers).\r\n- Library: `stdlib` - kernel inotify watch bridge (`watch directory`, `poll watch`, `close watch`) via embedded library `python_helpers` (ctypes inotify_init1/add_watch, select with timeout; generated output stays standalone).\r\n- Library: `stdlib` - `run tasks together` (asyncio.gather over callback references running in worker threads via embedded library `python_helpers`; generated output stays standalone).
 \r\n- Library schema: optional `python_helpers` code emitted into generated Python when the library is used (keeps `.ct` output standalone).
-
+- Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
 ## Unreleased

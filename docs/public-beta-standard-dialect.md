@@ -62,3 +62,6 @@ The following are intentionally not part of the public beta language contract:
 - speech/dictation interaction layers
 - reverse transpilation as a required user path
 - automatic dialect detection
+
+
+**Checked byte type.** `expect b as byte.` declares a 0..255 value. Arithmetic on a byte promotes to `integer`; storing a value outside 0..255 back into a byte raises a runtime error naming the function and line. Functions whose returns are all byte-typed return `byte`.

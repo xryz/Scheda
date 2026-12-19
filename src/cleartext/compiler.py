@@ -1189,6 +1189,15 @@ class PythonBackend:
             "    return range(int(start), int(end) + 1)",
         ],
     }
+    _BYTE_CHECK_HELPER: list[str] = [
+        "def _ct_byte(value, name, function_name, line):",
+        "    if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 255:",
+        "        raise RuntimeError(",
+        '            f"ClearText runtime error in {function_name} at line {line}: "',
+        '            f"`{name}` value {value!r} is not a byte (0..255)"',
+        "        )",
+        "    return value",
+    ]
     _INTEROP_GUARD_HELPER: list[str] = [
         "def _cleartext_interop_guard(label, thunk):",
         "    try:",
@@ -1210,6 +1219,9 @@ class PythonBackend:
             "",
         ]
         lines.extend(self._emit_library_imports(program))
+        self._byte_vars: set[str] = set()
+        self._current_function = ""
+        self._returns_byte = False
         lines.extend(self._emit_library_helpers(program))
         for statement in program.statements:
             lines.extend(self._compile_statement(statement, indent=0))
@@ -1248,6 +1260,9 @@ class PythonBackend:
                     continue
                 helper_lines.extend(helper)
                 helper_lines.append("")
+        if "core" in program.libraries:
+            helper_lines.extend(self._BYTE_CHECK_HELPER)
+            helper_lines.append("")
         if self._uses_interop_guard(program.statements):
             helper_lines.extend(self._INTEROP_GUARD_HELPER)
             helper_lines.append("")
@@ -1257,6 +1272,32 @@ class PythonBackend:
                 helper_lines.extend(library.python_helpers.strip().splitlines())
                 helper_lines.append("")
         return helper_lines
+
+    def _body_returns_byte(self, body: list[IRStatement]) -> bool:
+        returns: list = []
+
+        def walk(statements) -> None:
+            for statement in statements:
+                if isinstance(statement, ir.IRReturn):
+                    returns.append(statement)
+                elif isinstance(statement, ir.IRIf):
+                    walk(statement.then_body)
+                    walk(statement.otherwise_body)
+                elif isinstance(statement, (ir.IRWhileLoop,)):
+                    walk(statement.body)
+                elif isinstance(statement, ir.IRRepeat):
+                    walk(statement.body)
+                elif isinstance(statement, ir.IRTry):
+                    walk(statement.try_body)
+                    walk(statement.otherwise_body)
+                elif isinstance(statement, ir.IRWith):
+                    walk(statement.body)
+
+        walk(body)
+        return bool(returns) and all(
+            getattr(return_statement.expression, "resolved_type", "") == "byte"
+            for return_statement in returns
+        )
 
     def _collect_used_call_symbols(self, statements: list[IRStatement]) -> set[str]:
         used: set[str] = set()
@@ -1361,7 +1402,15 @@ class PythonBackend:
     def _compile_statement(self, statement: IRStatement, indent: int) -> list[str]:
         prefix = " " * indent
         if isinstance(statement, ir.IRAssign):
-            return [f"{prefix}{statement.name} = {self._compile_expression(statement.expression)}"]
+            value = self._compile_expression(statement.expression)
+            if statement.name in self._byte_vars or getattr(
+                    statement.expression, "resolved_type", "") == "byte":
+                self._byte_vars.add(statement.name)
+                return [
+                    f"{prefix}{statement.name} = _ct_byte({value}, {statement.name!r}, "
+                    f"{self._current_function!r}, {statement.span.line})"
+                ]
+            return [f"{prefix}{statement.name} = {value}"]
         if isinstance(statement, ir.IRShow):
             if (
                 statement.destination is not None
@@ -1376,11 +1425,29 @@ class PythonBackend:
         if isinstance(statement, ir.IRCallStatement):
             return [f"{prefix}{self._compile_expression(statement.expression)}"]
         if isinstance(statement, ir.IRReturn):
-            return [f"{prefix}return {self._compile_expression(statement.expression)}"]
+            value = self._compile_expression(statement.expression)
+            if self._returns_byte:
+                value = (f"_ct_byte({value}, \"return\", {self._current_function!r}, "
+                         f"{statement.span.line})")
+            return [f"{prefix}return {value}"]
         if isinstance(statement, ir.IRFunction):
+            saved_state = (self._byte_vars, self._current_function, self._returns_byte)
+            self._byte_vars = {
+                parameter.name for parameter in statement.parameters
+                if parameter.type_name == "byte"
+            }
+            self._current_function = statement.symbol_name
+            self._returns_byte = self._body_returns_byte(statement.body)
             parameters = ", ".join(parameter.name for parameter in statement.parameters)
             lines = [f"{prefix}def {statement.symbol_name}({parameters}):"]
             lines.append(f"{prefix}    try:")
+            for parameter in statement.parameters:
+                if parameter.type_name == "byte":
+                    lines.append(
+                        f"{prefix}        {parameter.name} = _ct_byte("
+                        f"{parameter.name}, {parameter.name!r}, "
+                        f"{statement.symbol_name!r}, {parameter.span.line})"
+                    )
             for child in statement.body:
                 lines.extend(self._compile_statement(child, indent + 8))
             lines.append(f"{prefix}    except Exception as __ct_exc:")
@@ -1394,6 +1461,7 @@ class PythonBackend:
                 f"f\"ClearText runtime error in {statement.symbol_name} at line "
                 f"{statement.span.line}: {{__ct_exc}}\") from __ct_exc"
             )
+            self._byte_vars, self._current_function, self._returns_byte = saved_state
             return lines
         if isinstance(statement, ir.IRIf):
             lines = [f"{prefix}if {self._compile_expression(statement.condition)}:"]
