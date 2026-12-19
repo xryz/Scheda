@@ -26,6 +26,10 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 }
 
 
+_LAMBDA_HELPERS: list[str] = []
+_LAMBDA_COUNTER = 0
+
+
 @dataclass(frozen=True)
 class UnsupportedPattern:
     line: int
@@ -47,6 +51,9 @@ class LocalFunctionSignature:
 
 def transpile_python_source(source: str) -> TranspileResult:
     tree = ast.parse(source)
+    _LAMBDA_HELPERS.clear()
+    global _LAMBDA_COUNTER
+    _LAMBDA_COUNTER = 0
     unsupported: list[UnsupportedPattern] = []
     local_function_signatures = _collect_local_function_signatures(tree)
     imported_libraries = _collect_imported_libraries(tree, unsupported)
@@ -67,6 +74,9 @@ def transpile_python_source(source: str) -> TranspileResult:
             continue
         lines.extend(rendered)
 
+    if _LAMBDA_HELPERS:
+        lines.append("")
+        lines.extend(_LAMBDA_HELPERS)
     cleartext = "\n".join(lines).rstrip() + "\n"
     return TranspileResult(cleartext=cleartext, unsupported=tuple(unsupported))
 
@@ -780,6 +790,31 @@ def _render_expression(
 ) -> str | None:
     if expression is None:
         return None
+    if isinstance(expression, ast.Lambda):
+        arguments = expression.args
+        if (arguments.vararg is not None or arguments.kwarg is not None
+                or arguments.kwonlyargs or arguments.defaults
+                or arguments.posonlyargs):
+            return None
+        parameter_names = [argument.arg for argument in arguments.args]
+        parameter_set = set(parameter_names)
+        allowed = parameter_set | set(local_function_signatures) | {"str", "len", "list", "dict", "set"}
+        for node in ast.walk(expression.body):
+            if isinstance(node, ast.Name) and node.id not in allowed:
+                return None
+        body = _render_expression(expression.body, local_function_signatures)
+        if body is None:
+            return None
+        global _LAMBDA_COUNTER
+        _LAMBDA_COUNTER += 1
+        name = f"__ctlambda{_LAMBDA_COUNTER}"
+        helper_lines = [f"To {name}:"]
+        for parameter_name in parameter_names:
+            helper_lines.append(f"  expect {parameter_name} as unknown.")
+        helper_lines.append(f"  return {body}.")
+        _LAMBDA_HELPERS.extend(helper_lines)
+        return f"callback {name}"
+
     if isinstance(expression, ast.Constant):
         if isinstance(expression.value, str):
             return json.dumps(expression.value, ensure_ascii=False)

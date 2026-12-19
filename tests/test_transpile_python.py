@@ -642,3 +642,18 @@ def test_transpile_python_source_lowers_boolean_conditions_in_values() -> None:
     assert "Set __ct_cond_2 to ready." in result.cleartext
     assert "same cell using value and nil" in result.cleartext
     assert "includes item using mapping and value" in result.cleartext
+
+
+def test_transpile_python_source_supports_closed_lambdas_as_callbacks() -> None:
+    result = transpile_python_source(
+        "def run(items):\n"
+        "    ordered = sorted(items, key=lambda x: x)\n"
+        "    logger.info(\"ok\", filter=lambda item: item)\n"
+        "    return ordered\n"
+    )
+
+    assert result.unsupported == ()
+    assert "callback __ctlambda1" in result.cleartext
+    assert "To __ctlambda1:" in result.cleartext
+    assert "expect x as unknown." in result.cleartext
+    assert "To __ctlambda2:" in result.cleartext
