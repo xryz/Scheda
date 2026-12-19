@@ -1,7 +1,6 @@
 # New-feature examples
 
-Each `.ct` here is both compiled and executed by `tests/test_new_feature_examples.py`;
-the test carries the expected outputs, so `uv run --python 3.12 --with pytest python -m pytest -q tests/test_new_feature_examples.py` demonstrates them.
+Each `.ct` here defines a self-contained `To main:` that calls its functions with fixed inputs, and is both compiled and executed by `tests/test_new_feature_examples.py`; the test runs each `main` and carries the expected outputs, so `uv run --python 3.12 --with pytest python -m pytest -q tests/test_new_feature_examples.py` demonstrates them.
 
 - `foundations/repeat_while_break_continue.ct` — `sum_until_limit(6) == 8`
 - `foundations/checked_byte.ct` — `add_byte(10) == 20`, `add_byte(250)` raises, `show_byte()` prints `20`

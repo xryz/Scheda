@@ -1,4 +1,5 @@
 using core.
+using io.
 
 # Repeat while with break. and continue. (core additions for the harness port).
 To sum until limit:
@@ -13,3 +14,7 @@ To sum until limit:
       break.
     Set total to total plus n.
   return total.
+
+To main:
+  Set answer to sum until limit using 6.
+  Show answer.

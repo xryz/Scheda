@@ -7,5 +7,6 @@ To add byte:
   Set value to value plus 10.
   return value.
 
-To show byte:
-  Show add byte using 10.
+To main:
+  Set answer to add byte using 10.
+  Show answer.

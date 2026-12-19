@@ -11,3 +11,9 @@ To guarded parse:
   Otherwise with problem:
     Show problem.
     return 0.
+
+To main:
+  Set good to guarded parse using "42".
+  Show good.
+  Set bad to guarded parse using "bad".
+  Show bad.

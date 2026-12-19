@@ -1,4 +1,6 @@
 using core.
+using io.
+using stdlib.
 using reverse.
 
 # Attribute assignment through the set property helper.
@@ -6,3 +8,10 @@ To update property:
   expect payload as object.
   Set payload to set property using payload and "status" and "ready".
   return property status on payload.
+
+To main:
+  Set watch to watch directory using ".".
+  Set watch to set property using watch and "label" and "demo".
+  Set label to property label on watch.
+  Show label.
+  Set closed to close watch using watch.

@@ -1,4 +1,5 @@
 using core.
+using io.
 using stdlib.
 
 # Interop helpers added for the CodexOS ledger tools.
@@ -25,17 +26,27 @@ To task one:
 To task two:
   return 2.
 
-To both tasks:
+To both:
   Set results to run tasks together using [callback task one, callback task two].
   return results.
 
 To now:
   return timestamp.
 
-To toml probe:
+To tomlprobe:
   Set data to parse toml text using "name = \"ok\"".
   return data["name"].
 
-To json probe:
+To jsonprobe:
   Set payload to {"a": 1}.
   return json text from value using payload.
+
+To main:
+  Set digest to digest text using "hi".
+  Show digest.
+  Set results to both.
+  Show results.
+  Set parsed to tomlprobe.
+  Show parsed.
+  Set encoded to jsonprobe.
+  Show encoded.
