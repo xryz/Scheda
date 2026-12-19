@@ -23,6 +23,7 @@ EXAMPLES = (
     "examples/showcases/toml_config_check.ct",
     "examples/literals/set_collection.ct",
     "examples/literals/text_formatting.ct",
+    "examples/interop/named_method_arguments.ct",
 )
 
 
@@ -155,3 +156,11 @@ def test_text_formatting_example_demonstrates() -> None:
     with contextlib.redirect_stdout(out):
         namespace["main"]()
     assert out.getvalue() == "3.14\n'hi'\n"
+
+
+def test_named_method_arguments_example_demonstrates() -> None:
+    namespace = _load("examples/interop/named_method_arguments.ct")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        namespace["main"]()
+    assert out.getvalue() == "[]\nTrue\n"

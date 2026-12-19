@@ -955,8 +955,6 @@ def _render_expression(
                 return function_name
             return function_name + " using " + _join_call_arguments(rendered_args)
         if isinstance(expression.func, ast.Attribute):
-            if expression.keywords:
-                return None
             rendered_collection = _render_expression(
                 expression.func.value, local_function_signatures
             )
@@ -968,6 +966,13 @@ def _render_expression(
                 if rendered is None:
                     return None
                 rendered_args.append(rendered)
+            for keyword in expression.keywords:
+                if keyword.arg is None:
+                    return None
+                rendered = _render_expression(keyword.value, local_function_signatures)
+                if rendered is None:
+                    return None
+                rendered_args.append(f"{keyword.arg} as {rendered}")
             if not rendered_args:
                 return f"method {expression.func.attr} on {rendered_collection}"
             return (

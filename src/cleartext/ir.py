@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Union
 
 from cleartext import ast_nodes as ast
@@ -207,6 +207,7 @@ class IRMethodCall(IRNode):
     method_name: str
     arguments: list[IRExpression]
     resolved_type: str
+    argument_names: list[str | None] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -565,6 +566,7 @@ class IRLowerer:
                     self._lower_expression(argument) for argument in expression.arguments
                 ],
                 resolved_type=self._resolved_type(expression, "unknown"),
+                argument_names=list(expression.argument_names),
                 span=expression.span,
                 node_id=self._new_node_id("method_call", expression.span),
             )
@@ -801,6 +803,8 @@ def _serialize_expression(expression: IRExpression) -> dict:
         payload["arguments"] = [
             _serialize_expression(argument) for argument in expression.arguments
         ]
+        if expression.argument_names:
+            payload["argument_names"] = list(expression.argument_names)
         return payload
     if isinstance(expression, IRCall):
         payload["kind"] = "call"

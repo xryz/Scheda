@@ -197,6 +197,7 @@ class MethodCall(Node):
     collection: Expression
     method_name: str
     arguments: list[Expression]
+    argument_names: list[str | None] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

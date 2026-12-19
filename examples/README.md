@@ -6,6 +6,7 @@ Each `.ct` here defines a self-contained `To main:` that calls its functions wit
 - `foundations/checked_byte.ct` — `add_byte(10) == 20`, `add_byte(250)` raises, `show_byte()` prints `20`
 - `foundations/try_otherwise_with_error.ct` — `guarded_parse("42") == 42`, bad text returns `0` and prints the caught error
 - `literals/reverse_collections_and_text.ct` — `build_report([1, 2], 5) == "has=True"`
+- `interop/named_method_arguments.ct` — `method poll on watch with timeout_ms as 500`, prints `[]` and `True`
 - `interop/stdlib_new_interop.ct` — sha256, inotify watch, asyncio gather, timestamp, TOML parse, JSON serialize
 - `showcases/byte_checksum.ct` — FNV-1a 32-bit checksum over UTF-8 bytes + SHA-256 digest
 - `showcases/regex_log_summary.ct` — regex-extract ERROR/WARN from a multi-line log, count, emit JSON

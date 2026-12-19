@@ -561,13 +561,21 @@ class Parser:
                 collection_text, argument_text = split_method_args
             collection_offset = text.index(collection_text)
             arguments: list[nodes.Expression] = []
+            argument_names: list[str | None] = []
             if argument_text is not None:
                 search_start = collection_offset + len(collection_text)
                 for raw_argument in _split_arguments(argument_text):
                     argument = raw_argument.strip()
                     offset = text.index(argument, search_start)
                     argument_span = _offset_span(span, offset)
-                    arguments.append(self._parse_expression(argument, argument_span))
+                    named = _split_named_argument(argument)
+                    if named is None:
+                        arguments.append(self._parse_expression(argument, argument_span))
+                        argument_names.append(None)
+                    else:
+                        arg_name, arg_value = named
+                        arguments.append(self._parse_expression(arg_value, argument_span))
+                        argument_names.append(arg_name)
                     search_start = offset + len(argument)
             return nodes.MethodCall(
                 collection=self._parse_expression(
@@ -576,6 +584,7 @@ class Parser:
                 ),
                 method_name=method_name,
                 arguments=arguments,
+                argument_names=argument_names,
                 span=span,
             )
         call = _split_last_outside_string(text, " using ")

@@ -586,3 +586,14 @@ def test_transpile_python_source_supports_fstring_format_specs_and_repr() -> Non
     assert "using reverse." in result.cleartext
     assert 'format value using value and ".2f"' in result.cleartext
     assert "representation of using value" in result.cleartext
+
+
+def test_transpile_python_source_supports_method_keyword_arguments() -> None:
+    result = transpile_python_source(
+        "def run(logger, message):\n"
+        "    logger.debug(message, exc_info=True)\n"
+        "    return 0\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Call method debug on logger with message, exc_info as true." in result.cleartext

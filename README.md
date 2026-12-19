@@ -227,7 +227,7 @@ Supported expressions:
 - record-style map literals with identifier keys (for example `{line: "A1", stable: true}`)
 - map field access with bracket syntax (for example `payload["name"]`)
 - property access on object values (for example `property keys on payload`)
-- method calls on object values (for example `method get on payload with "name"`)
+- method calls on object values (for example `method get on payload with "name"`); named method arguments use `name as value` (`method poll on watch with timeout_ms as 500`)
 - callback references (for example `callback render status`)
 - identifiers
 - `plus`, `minus`, `times`, `divided by`

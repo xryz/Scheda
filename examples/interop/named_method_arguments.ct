@@ -1,0 +1,11 @@
+using core.
+using io.
+using stdlib.
+
+# Named arguments on method calls (matches function-call `name as value` syntax).
+To main:
+  Set watch to watch directory using ".".
+  Set events to method poll on watch with timeout_ms as 500.
+  Show events.
+  Set closed to method close on watch.
+  Show closed.

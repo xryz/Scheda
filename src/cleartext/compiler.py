@@ -1175,6 +1175,7 @@ def _rewrite_expression_call_names(
                 _rewrite_expression_call_names(argument, rewrite_map, local_function_names)
                 for argument in expression.arguments
             ],
+            argument_names=list(expression.argument_names),
             span=expression.span,
         )
     if isinstance(expression, nodes.FunctionReference):
@@ -1567,7 +1568,13 @@ class PythonBackend:
                 f".{expression.property_name}"
             )
         if isinstance(expression, ir.IRMethodCall):
-            args = ", ".join(self._compile_expression(arg) for arg in expression.arguments)
+            names = expression.argument_names or [None] * len(expression.arguments)
+            pieces: list[str] = []
+            for index, argument in enumerate(expression.arguments):
+                rendered = self._compile_expression(argument)
+                name = names[index] if index < len(names) else None
+                pieces.append(f"{name}={rendered}" if name else rendered)
+            args = ", ".join(pieces)
             return (
                 f"{self._compile_expression(expression.collection)}"
                 f".{expression.method_name}({args})"
