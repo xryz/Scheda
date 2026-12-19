@@ -11,6 +11,7 @@ Each `.ct` here defines a self-contained `To main:` that calls its functions wit
 - `showcases/byte_checksum.ct` — FNV-1a 32-bit checksum over UTF-8 bytes + SHA-256 digest
 - `showcases/regex_log_summary.ct` — regex-extract ERROR/WARN from a multi-line log, count, emit JSON
 - `showcases/toml_config_check.ct` — parse TOML, read fields, round-trip TOML and JSON
+- `literals/arithmetic_helpers.ct` — floor divide / power / remainder helpers; `main` prints `3`, `32`, `1`
 - `literals/text_formatting.ct` — `format value` (`.2f`) and `representation of` (repr), `main` prints `3.14` and `'hi'`
 - `literals/set_collection.ct` — deduplicating `set from` / `set with`, `main` prints `3`
 - `literals/property_assignment.ct` — `update_property(SimpleNamespace(status='pending')) == 'ready'` (sets `payload.status`)

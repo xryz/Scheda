@@ -605,3 +605,26 @@ symbol_name = "reverse.representation_of"
 parameter_types = ["unknown"]
 return_type = "string"
 python_expression = 'repr({arg0})'
+
+
+[[functions]]
+source_name = "floor divide"
+category = "arithmetic"
+concepts = ["floor division", "integer quotient"]
+keywords = ["floor", "divide", "division", "quotient"]
+examples = ["Set q to floor divide using 7 and 2."]
+symbol_name = "reverse.floor_divide"
+parameter_types = ["number", "number"]
+return_type = "unknown"
+python_expression = '({arg0}) // ({arg1})'
+
+[[functions]]
+source_name = "power of"
+category = "arithmetic"
+concepts = ["exponentiation", "power"]
+keywords = ["exponent", "raise", "squared"]
+examples = ["Set p to power of using 2 and 5."]
+symbol_name = "reverse.power_of"
+parameter_types = ["number", "number"]
+return_type = "unknown"
+python_expression = '({arg0}) ** ({arg1})'

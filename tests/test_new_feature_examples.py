@@ -24,6 +24,7 @@ EXAMPLES = (
     "examples/literals/set_collection.ct",
     "examples/literals/text_formatting.ct",
     "examples/interop/named_method_arguments.ct",
+    "examples/literals/arithmetic_helpers.ct",
 )
 
 
@@ -164,3 +165,11 @@ def test_named_method_arguments_example_demonstrates() -> None:
     with contextlib.redirect_stdout(out):
         namespace["main"]()
     assert out.getvalue() == "[]\nTrue\n"
+
+
+def test_arithmetic_helpers_example_demonstrates() -> None:
+    namespace = _load("examples/literals/arithmetic_helpers.ct")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        namespace["main"]()
+    assert out.getvalue() == "3\n32\n1\n"

@@ -1,0 +1,12 @@
+using core.
+using io.
+using reverse.
+
+# Floor division, remainder and exponentiation helpers.
+To main:
+  Set quotient to floor divide using 7 and 2.
+  Show quotient.
+  Set power to power of using 2 and 5.
+  Show power.
+  Set rest to remainder using 7 and 3.
+  Show rest.

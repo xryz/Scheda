@@ -1084,6 +1084,12 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if isinstance(node, ast.Constant) and node.value is None:
             return True
+        if isinstance(node, ast.BinOp) and not isinstance(
+            node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)
+        ):
+            return True
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Invert):
+            return True
         if isinstance(node, ast.JoinedStr):
             return True
         if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp)):
@@ -1225,6 +1231,53 @@ def _render_expression_with_prelude(
         if lines is None:
             return None
         return lines, temp
+    if isinstance(expression, ast.BinOp) and not isinstance(
+        expression.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)
+    ):
+        op_names = {
+            ast.Mod: "remainder",
+            ast.FloorDiv: "floor divide",
+            ast.Pow: "power of",
+            ast.BitAnd: "bitwise and",
+            ast.BitOr: "bitwise or",
+            ast.BitXor: "bitwise xor",
+            ast.LShift: "shift left",
+            ast.RShift: "shift right",
+        }
+        op_name = op_names.get(type(expression.op))
+        if op_name is None:
+            return None
+        prelude: list[str] = []
+        left_temp = f"__ct_op_{line}_{col}_l"
+        right_temp = f"__ct_op_{line}_{col}_r"
+        for temp_name, operand in ((left_temp, expression.left), (right_temp, expression.right)):
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=operand, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            operand_prelude, operand_text = lowered
+            prelude.extend(operand_prelude)
+            prelude.append(f"{prefix}Set {temp_name} to {operand_text}.")
+        prelude.append(
+            f"{prefix}Set {temp} to {op_name} using {left_temp} and {right_temp}."
+        )
+        return prelude, temp
+    if isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.Invert):
+        prelude: list[str] = []
+        operand_temp = f"__ct_op_{line}_{col}_x"
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=expression.operand, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        operand_prelude, operand_text = lowered
+        prelude.extend(operand_prelude)
+        prelude.append(f"{prefix}Set {operand_temp} to {operand_text}.")
+        prelude.append(f"{prefix}Set {temp} to bitwise not using {operand_temp}.")
+        return prelude, temp
     if isinstance(expression, (ast.BoolOp, ast.UnaryOp, ast.Compare)):
         condition_result = _render_condition_with_prelude(
             statement=statement,

@@ -657,3 +657,23 @@ def test_transpile_python_source_supports_closed_lambdas_as_callbacks() -> None:
     assert "To __ctlambda1:" in result.cleartext
     assert "expect x as unknown." in result.cleartext
     assert "To __ctlambda2:" in result.cleartext
+
+
+def test_transpile_python_source_supports_extra_binary_operators() -> None:
+    result = transpile_python_source(
+        "def run(a, b):\n"
+        "    q = a // b\n"
+        "    r = a % b\n"
+        "    p = a ** b\n"
+        "    bits = a & b | (a ^ b)\n"
+        "    inv = ~a\n"
+        "    return q\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert "floor divide using" in result.cleartext
+    assert "remainder using" in result.cleartext
+    assert "power of using" in result.cleartext
+    assert "bitwise and using" in result.cleartext
+    assert "bitwise not using" in result.cleartext
