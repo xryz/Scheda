@@ -5196,3 +5196,15 @@ def test_byte_type_checked_range() -> None:
         namespace["add_byte"](250)
     with pytest.raises(RuntimeError, match="line 4.*not a byte"):
         namespace["add_byte"](300)
+
+
+def test_function_without_return_is_a_procedure() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "To announce:\n"
+        "  Show \"hi\".\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["announce"]() is None

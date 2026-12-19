@@ -183,7 +183,6 @@ def _render_statement(
             lines.append(f"{prefix}  expect {argument.arg} as unknown.")
 
         body_lines: list[str] = []
-        has_return = False
         for child in statement.body:
             rendered_child = _render_statement(
                 statement=child,
@@ -194,21 +193,12 @@ def _render_statement(
             )
             if rendered_child is None:
                 continue
-            if _statement_contains_return(child):
-                has_return = True
             body_lines.extend(rendered_child)
         if not body_lines:
             _add_unsupported(
                 unsupported,
                 statement,
                 "Function body did not produce supported ClearText statements.",
-            )
-            return None
-        if not has_return:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Function must contain at least one return statement.",
             )
             return None
         lines.extend(body_lines)
@@ -534,6 +524,23 @@ def _render_expression(
     if isinstance(expression, ast.Name):
         return expression.id
 
+    if isinstance(expression, ast.Attribute):
+        rendered_collection = _render_expression(expression.value, local_function_signatures)
+        if rendered_collection is None:
+            return None
+        return f"property {expression.attr} on {rendered_collection}"
+
+    if isinstance(expression, ast.Subscript):
+        rendered_collection = _render_expression(expression.value, local_function_signatures)
+        if rendered_collection is None:
+            return None
+        if not isinstance(expression.slice, ast.Constant) or not isinstance(
+            expression.slice.value, str
+        ):
+            return None
+        key = json.dumps(expression.slice.value, ensure_ascii=False)
+        return f"{rendered_collection}[{key}]"
+
     if isinstance(expression, ast.List):
         rendered_items: list[str] = []
         for item in expression.elts:
@@ -628,6 +635,26 @@ def _render_expression(
             if not rendered_args:
                 return function_name
             return function_name + " using " + _join_call_arguments(rendered_args)
+        if isinstance(expression.func, ast.Attribute):
+            if expression.keywords:
+                return None
+            rendered_collection = _render_expression(
+                expression.func.value, local_function_signatures
+            )
+            if rendered_collection is None:
+                return None
+            rendered_args: list[str] = []
+            for arg in expression.args:
+                rendered = _render_expression(arg, local_function_signatures)
+                if rendered is None:
+                    return None
+                rendered_args.append(rendered)
+            if not rendered_args:
+                return f"method {expression.func.attr} on {rendered_collection}"
+            return (
+                f"method {expression.func.attr} on {rendered_collection} with "
+                + _join_call_arguments(rendered_args)
+            )
         return None
 
     if isinstance(expression, ast.Compare):

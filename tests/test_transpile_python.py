@@ -307,3 +307,31 @@ def test_transpile_python_source_rejects_try_finally_and_multiple_handlers() -> 
     assert result.unsupported
     messages = " ".join(item.message for item in result.unsupported)
     assert "exactly one except handler" in messages
+
+
+def test_transpile_python_source_supports_procedure_without_return() -> None:
+    result = transpile_python_source(
+        "def greet(name):\n"
+        "    print(name)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "To greet:" in result.cleartext
+    assert "Print name." in result.cleartext
+
+
+def test_transpile_python_source_supports_method_property_and_map_access() -> None:
+    result = transpile_python_source(
+        "def run(obj, payload):\n"
+        "    status = obj.get('status')\n"
+        "    label = payload['name']\n"
+        "    size = len(obj.items)\n"
+        "    obj.close()\n"
+        "    return status\n"
+    )
+
+    assert result.unsupported == ()
+    assert 'Set status to method get on obj with "status".' in result.cleartext
+    assert 'Set label to payload["name"].' in result.cleartext
+    assert "Set size to len using property items on obj." in result.cleartext
+    assert "Call method close on obj." in result.cleartext
