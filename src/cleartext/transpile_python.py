@@ -112,6 +112,46 @@ def _render_statement(
                     f"{prefix}Set {name} to item at using {temp} and {index}."
                 )
             return lines
+        if len(statement.targets) == 1 and isinstance(
+            statement.targets[0], ast.Subscript
+        ) and isinstance(statement.targets[0].value, ast.Name):
+            target = statement.targets[0]
+            collection_name = target.value.id
+            expression = _render_expression(statement.value, local_function_signatures)
+            if expression is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Assignment value is not in the supported Python subset.",
+                )
+                return None
+            if isinstance(target.slice, ast.Constant) and isinstance(
+                target.slice.value, str
+            ):
+                key = json.dumps(target.slice.value, ensure_ascii=False)
+                return [
+                    f"{prefix}Set {collection_name} to map put using {collection_name} "
+                    f"and {key} and {expression}."
+                ]
+            if isinstance(target.slice, ast.Slice):
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Slice assignment targets are not supported in the ClearText subset.",
+                )
+                return None
+            rendered_index = _render_expression(target.slice, local_function_signatures)
+            if rendered_index is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Assignment index is not in the supported Python subset.",
+                )
+                return None
+            return [
+                f"{prefix}Set {collection_name} to put item using {collection_name} "
+                f"and {rendered_index} and {expression}."
+            ]
         if len(statement.targets) > 1:
             if not all(isinstance(target, ast.Name) for target in statement.targets):
                 _add_unsupported(
@@ -922,6 +962,8 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             if len(node.targets) > 1:
                 return True
             if len(node.targets) == 1 and isinstance(node.targets[0], (ast.Tuple, ast.List)):
+                return True
+            if len(node.targets) == 1 and isinstance(node.targets[0], ast.Subscript):
                 return True
         if isinstance(node, ast.For) and isinstance(node.target, (ast.Tuple, ast.List)):
             return True

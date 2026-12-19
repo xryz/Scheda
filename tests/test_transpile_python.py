@@ -531,3 +531,17 @@ def test_transpile_python_source_supports_simple_comprehensions_and_builtins() -
     assert "If x is greater than 0:" in result.cleartext
     assert "Set copy to list from using items." in result.cleartext
     assert "return __ct_comp_5." in result.cleartext
+
+
+def test_transpile_python_source_supports_subscript_assignment() -> None:
+    result = transpile_python_source(
+        "def run(mapping, items):\n"
+        "    mapping[\"k\"] = 3\n"
+        "    items[0] = 7\n"
+        "    return mapping\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert 'Set mapping to map put using mapping and "k" and 3.' in result.cleartext
+    assert "Set items to put item using items and 0 and 7." in result.cleartext
