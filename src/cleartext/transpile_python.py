@@ -227,6 +227,13 @@ def _render_statement(
                 return conditional
         expression = _render_expression(statement.value, local_function_signatures)
         if expression is None:
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=statement.value, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is not None:
+                prelude, expression = lowered
+                return [*prelude, f"{prefix}Set {name} to {expression}."]
             _add_unsupported(
                 unsupported,
                 statement,
@@ -273,6 +280,13 @@ def _render_statement(
                 return conditional
         expression = _render_expression(statement.value, local_function_signatures)
         if expression is None:
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=statement.value, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is not None:
+                prelude, expression = lowered
+                return [*prelude, f"{prefix}Set {statement.target.id} to {expression}."]
             _add_unsupported(
                 unsupported,
                 statement,
@@ -327,6 +341,13 @@ def _render_statement(
         if isinstance(statement.value, ast.Call):
             rendered = _render_expression(statement.value, local_function_signatures)
             if rendered is None:
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=statement.value, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered is not None:
+                    prelude, rendered = lowered
+                    return [*prelude, f"{prefix}Call {rendered}."]
                 _add_unsupported(
                     unsupported,
                     statement,
@@ -416,6 +437,13 @@ def _render_statement(
                 return conditional
         rendered = _render_expression(statement.value, local_function_signatures)
         if rendered is None:
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=statement.value, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is not None:
+                prelude, rendered = lowered
+                return [*prelude, f"{prefix}return {rendered}."]
             _add_unsupported(
                 unsupported,
                 statement,
@@ -1046,6 +1074,7 @@ def _render_comprehension_statement(
     indent: int,
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
+    acc_name: str | None = None,
 ) -> list[str] | None:
     if len(expression.generators) != 1:
         return None
@@ -1067,7 +1096,7 @@ def _render_comprehension_statement(
     collection = _render_expression(generator.iter, local_function_signatures)
     if collection is None:
         return None
-    acc = f"__ct_comp_{statement.lineno}"
+    acc = acc_name or f"__ct_comp_{statement.lineno}"
     is_dict = isinstance(expression, ast.DictComp)
     is_set = isinstance(expression, ast.SetComp)
     initial = "{}" if is_dict else ("set from using []" if is_set else "[]")
@@ -1106,6 +1135,170 @@ def _render_comprehension_statement(
         )
     lines.append(f"{prefix}{target_prefix}{acc}{suffix}")
     return lines
+
+
+def _render_expression_with_prelude(
+    *,
+    statement: ast.stmt,
+    expression: ast.expr,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> tuple[list[str], str] | None:
+    rendered = _render_expression(expression, local_function_signatures)
+    if rendered is not None:
+        return [], rendered
+    line = getattr(expression, "lineno", getattr(statement, "lineno", 1))
+    col = getattr(expression, "col_offset", 0)
+    temp = f"__ct_val_{line}_{col}"
+    if isinstance(expression, ast.IfExp):
+        condition_result = _render_condition_with_prelude(
+            statement=statement,
+            expression=expression.test,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if condition_result is None:
+            return None
+        cond_prelude, condition = condition_result
+        then_value = _render_expression(expression.body, local_function_signatures)
+        else_value = _render_expression(expression.orelse, local_function_signatures)
+        if then_value is None or else_value is None:
+            return None
+        return [
+            *cond_prelude,
+            f"{prefix}If {condition}:",
+            f"{prefix}  Set {temp} to {then_value}.",
+            f"{prefix}Otherwise:",
+            f"{prefix}  Set {temp} to {else_value}.",
+        ], temp
+    if isinstance(expression, (ast.ListComp, ast.DictComp, ast.SetComp)):
+        lines = _render_comprehension_statement(
+            statement=statement,
+            expression=expression,
+            target_prefix=f"Set {temp} to ",
+            suffix=".",
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+            acc_name=temp,
+        )
+        if lines is None:
+            return None
+        return lines, temp
+    if isinstance(expression, ast.Call):
+        prelude: list[str] = []
+        if isinstance(expression.func, ast.Name):
+            function_id = expression.func.id
+            if function_id in {"list", "dict", "set"} and not expression.args and not expression.keywords:
+                if function_id == "list":
+                    return [], "[]"
+                if function_id == "dict":
+                    return [], "{}"
+                return None
+            function_name = _render_function_name(function_id)
+            if expression.keywords and function_id == "range":
+                return None
+            rendered_args: list[str] = []
+            arg_index = 0
+            for arg in expression.args:
+                arg_temp = f"__ct_arg_{line}_{col}_{arg_index}"
+                arg_index += 1
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=arg, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                arg_prelude, arg_text = lowered
+                prelude.extend(arg_prelude)
+                prelude.append(f"{prefix}Set {arg_temp} to {arg_text}.")
+                rendered_args.append(arg_temp)
+            for keyword in expression.keywords:
+                if keyword.arg is None:
+                    return None
+                kw_temp = f"__ct_arg_{line}_{col}_{arg_index}"
+                arg_index += 1
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=keyword.value, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                kw_prelude, kw_text = lowered
+                prelude.extend(kw_prelude)
+                prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
+                rendered_args.append(f"{keyword.arg} as {kw_temp}")
+            if function_id == "range":
+                if len(rendered_args) == 1:
+                    rendered_args = ["0", rendered_args[0]]
+                elif len(rendered_args) != 2:
+                    return None
+            signature = local_function_signatures.get(function_id)
+            if signature is not None and not expression.keywords:
+                rendered_args = _apply_local_function_defaults(
+                    signature=signature,
+                    rendered_args=rendered_args,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_args is None:
+                    return None
+            if not rendered_args:
+                return prelude, function_name
+            return prelude, function_name + " using " + _join_call_arguments(rendered_args)
+        if isinstance(expression.func, ast.Attribute):
+            recv_temp = f"__ct_recv_{line}_{col}"
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=expression.func.value, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            recv_prelude, recv_text = lowered
+            prelude.extend(recv_prelude)
+            prelude.append(f"{prefix}Set {recv_temp} to {recv_text}.")
+            rendered_args = []
+            arg_index = 0
+            for arg in expression.args:
+                arg_temp = f"__ct_arg_{line}_{col}_{arg_index}"
+                arg_index += 1
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=arg, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                arg_prelude, arg_text = lowered
+                prelude.extend(arg_prelude)
+                prelude.append(f"{prefix}Set {arg_temp} to {arg_text}.")
+                rendered_args.append(arg_temp)
+            for keyword in expression.keywords:
+                if keyword.arg is None:
+                    return None
+                kw_temp = f"__ct_arg_{line}_{col}_{arg_index}"
+                arg_index += 1
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=keyword.value, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                kw_prelude, kw_text = lowered
+                prelude.extend(kw_prelude)
+                prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
+                rendered_args.append(f"{keyword.arg} as {kw_temp}")
+            if not rendered_args:
+                return prelude, f"method {expression.func.attr} on {recv_temp}"
+            return prelude, (
+                f"method {expression.func.attr} on {recv_temp} with "
+                + _join_call_arguments(rendered_args)
+            )
+        return None
+    return None
 
 
 def _render_ifexp_statement(

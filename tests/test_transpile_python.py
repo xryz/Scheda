@@ -597,3 +597,18 @@ def test_transpile_python_source_supports_method_keyword_arguments() -> None:
 
     assert result.unsupported == ()
     assert "Call method debug on logger with message, exc_info as true." in result.cleartext
+
+
+def test_transpile_python_source_lowers_call_argument_preludes() -> None:
+    result = transpile_python_source(
+        "def run(conn, targets, flag):\n"
+        "    conn.executemany(\"DELETE\", [(sid,) for sid in targets])\n"
+        "    logging.basicConfig(level=logging.DEBUG if flag else logging.INFO)\n"
+        "    return call(3 if flag else 4)\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Repeat for each sid in targets:" in result.cleartext
+    assert "Call method executemany on __ct_recv_2_4" in result.cleartext
+    assert "with level as __ct_arg_3_4_0" in result.cleartext
+    assert "return call using __ct_arg_4_11_0." in result.cleartext
