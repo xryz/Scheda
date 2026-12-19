@@ -876,3 +876,10 @@ def test_transpile_python_source_supports_simple_raise() -> None:
 
     assert result.unsupported == ()
     assert "Set __ct_raise_3 to halt using join text using" in result.cleartext
+
+
+def test_transpile_python_source_supports_empty_set_constructor() -> None:
+    result = transpile_python_source("seen = set()\n")
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert "Set seen to set from using []." in result.cleartext

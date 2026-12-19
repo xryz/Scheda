@@ -1176,7 +1176,7 @@ def _render_expression(
                     return "[]"
                 if function_id == "dict":
                     return "{}"
-                return None
+                return "set from using []"
             function_name = _render_function_name(function_id)
             rendered_args: list[str] = []
             for arg in expression.args:
@@ -1823,7 +1823,7 @@ def _render_expression_with_prelude(
                     return [], "[]"
                 if function_id == "dict":
                     return [], "{}"
-                return None
+                return [], "set from using []"
             function_name = _render_function_name(function_id)
             if expression.keywords and function_id == "range":
                 return None
