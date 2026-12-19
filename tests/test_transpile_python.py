@@ -459,3 +459,36 @@ def test_transpile_python_source_supports_fstrings_and_text_helpers() -> None:
     assert "Set label to text of using value." in result.cleartext
     assert "Set count to length of using items." in result.cleartext
     assert 'join text using ["value: ", text of using value, "!"] and "".' in result.cleartext
+
+
+def test_transpile_python_source_supports_tuple_unpacking_and_chained_assignment() -> None:
+    result = transpile_python_source(
+        "def split(pair):\n"
+        "    left, right = pair\n"
+        "    first = second = 0\n"
+        "    return left\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert "Set __ct_unpack_2 to pair." in result.cleartext
+    assert "Set left to item at using __ct_unpack_2 and 0." in result.cleartext
+    assert "Set right to item at using __ct_unpack_2 and 1." in result.cleartext
+    assert "Set __ct_unpack_3 to 0." in result.cleartext
+    assert "Set first to __ct_unpack_3." in result.cleartext
+    assert "Set second to __ct_unpack_3." in result.cleartext
+
+
+def test_transpile_python_source_handles_empty_blocks_with_noop() -> None:
+    result = transpile_python_source(
+        "def run(flag):\n"
+        "    if flag:\n"
+        "        pass\n"
+        "    while False:\n"
+        "        pass\n"
+        "    return 0\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_noop_2 to 0." in result.cleartext
+    assert "Set __ct_noop_4 to 0." in result.cleartext

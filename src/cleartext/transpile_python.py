@@ -81,6 +81,55 @@ def _render_statement(
         return []
 
     if isinstance(statement, ast.Assign):
+        if len(statement.targets) == 1 and isinstance(
+            statement.targets[0], (ast.Tuple, ast.List)
+        ):
+            names: list[str] = []
+            for element in statement.targets[0].elts:
+                if not isinstance(element, ast.Name):
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Only flat tuple/list assignment targets of simple names are supported.",
+                    )
+                    return None
+                names.append(element.id)
+            expression = _render_expression(statement.value, local_function_signatures)
+            if expression is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Assignment value is not in the supported Python subset.",
+                )
+                return None
+            temp = f"__ct_unpack_{statement.lineno}"
+            lines = [f"{prefix}Set {temp} to {expression}."]
+            for index, name in enumerate(names):
+                lines.append(
+                    f"{prefix}Set {name} to item at using {temp} and {index}."
+                )
+            return lines
+        if len(statement.targets) > 1:
+            if not all(isinstance(target, ast.Name) for target in statement.targets):
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Multiple assignment targets must all be simple names.",
+                )
+                return None
+            expression = _render_expression(statement.value, local_function_signatures)
+            if expression is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Assignment value is not in the supported Python subset.",
+                )
+                return None
+            temp = f"__ct_unpack_{statement.lineno}"
+            lines = [f"{prefix}Set {temp} to {expression}."]
+            for target in statement.targets:
+                lines.append(f"{prefix}Set {target.id} to {temp}.")
+            return lines
         if len(statement.targets) != 1 or not isinstance(statement.targets[0], ast.Name):
             _add_unsupported(
                 unsupported,
@@ -240,12 +289,7 @@ def _render_statement(
                 continue
             body_lines.extend(rendered_child)
         if not body_lines:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Function body did not produce supported ClearText statements.",
-            )
-            return None
+            body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
         return lines
 
@@ -312,12 +356,7 @@ def _render_statement(
                 continue
             then_lines.extend(rendered_child)
         if not then_lines:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "If block did not contain supported statements.",
-            )
-            return None
+            then_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(then_lines)
 
         if statement.orelse:
@@ -335,12 +374,7 @@ def _render_statement(
                     continue
                 else_lines.extend(rendered_child)
             if not else_lines:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Otherwise block did not contain supported statements.",
-                )
-                return None
+                else_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
             lines.extend(else_lines)
         return lines
 
@@ -376,12 +410,7 @@ def _render_statement(
                 continue
             body_lines.extend(rendered_child)
         if not body_lines:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "For-loop body did not contain supported statements.",
-            )
-            return None
+            body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
         if statement.orelse:
             _add_unsupported(
@@ -421,12 +450,7 @@ def _render_statement(
                 continue
             body_lines.extend(rendered_child)
         if not body_lines:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "While-loop body did not contain supported statements.",
-            )
-            return None
+            body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
         return lines
 
@@ -476,12 +500,7 @@ def _render_statement(
                 continue
             try_lines.extend(rendered_child)
         if not try_lines:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Try block did not contain supported statements.",
-            )
-            return None
+            try_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(try_lines)
         if handler.name:
             lines.append(f"{prefix}Otherwise with {handler.name}:")
@@ -500,12 +519,7 @@ def _render_statement(
                 continue
             handler_lines.extend(rendered_child)
         if not handler_lines:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Except handler did not contain supported statements.",
-            )
-            return None
+            handler_lines.append(f"{prefix}  Set __ct_noop_{handler.lineno} to 0.")
         lines.extend(handler_lines)
         return lines
 
@@ -547,12 +561,7 @@ def _render_statement(
                 continue
             body_lines.extend(rendered_child)
         if not body_lines:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "With block did not contain supported statements.",
-            )
-            return None
+            body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
         return lines
 
@@ -833,6 +842,11 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if isinstance(node, ast.Compare):
             if any(isinstance(op, (ast.NotEq, ast.LtE, ast.GtE, ast.Is, ast.IsNot, ast.In, ast.NotIn)) for op in node.ops):
+                return True
+        if isinstance(node, ast.Assign):
+            if len(node.targets) > 1:
+                return True
+            if len(node.targets) == 1 and isinstance(node.targets[0], (ast.Tuple, ast.List)):
                 return True
         if isinstance(node, ast.Constant) and node.value is None:
             return True
