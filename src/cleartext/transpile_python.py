@@ -199,7 +199,7 @@ def _render_statement(
             )
             return None
         name = statement.targets[0].id
-        if isinstance(statement.value, (ast.ListComp, ast.DictComp)):
+        if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp)):
             comprehension = _render_comprehension_statement(
                 statement=statement,
                 expression=statement.value,
@@ -245,7 +245,7 @@ def _render_statement(
             return None
         if statement.value is None:
             return []
-        if isinstance(statement.value, (ast.ListComp, ast.DictComp)):
+        if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp)):
             comprehension = _render_comprehension_statement(
                 statement=statement,
                 expression=statement.value,
@@ -388,7 +388,7 @@ def _render_statement(
                 "Top-level return is not supported.",
             )
             return None
-        if isinstance(statement.value, (ast.ListComp, ast.DictComp)):
+        if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp)):
             comprehension = _render_comprehension_statement(
                 statement=statement,
                 expression=statement.value,
@@ -849,6 +849,15 @@ def _render_expression(
             return None
         return f"join text using [{', '.join(rendered_parts)}] and \"\""
 
+    if isinstance(expression, ast.Set):
+        rendered_items: list[str] = []
+        for item in expression.elts:
+            rendered = _render_expression(item, local_function_signatures)
+            if rendered is None:
+                return None
+            rendered_items.append(rendered)
+        return f"set from using [{', '.join(rendered_items)}]"
+
     if isinstance(expression, ast.BoolOp) and len(expression.values) == 2:
         rendered_values: list[str] = []
         for value in expression.values:
@@ -991,7 +1000,9 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if isinstance(node, ast.JoinedStr):
             return True
-        if isinstance(node, (ast.ListComp, ast.DictComp)):
+        if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp)):
+            return True
+        if isinstance(node, ast.Set):
             return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             if node.func.id in {"str", "len", "list", "dict", "set"}:
@@ -1005,7 +1016,7 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
 def _render_comprehension_statement(
     *,
     statement: ast.stmt,
-    expression: ast.ListComp | ast.DictComp,
+    expression: ast.ListComp | ast.DictComp | ast.SetComp,
     target_prefix: str,
     suffix: str,
     prefix: str,
@@ -1035,7 +1046,9 @@ def _render_comprehension_statement(
         return None
     acc = f"__ct_comp_{statement.lineno}"
     is_dict = isinstance(expression, ast.DictComp)
-    lines = [f"{prefix}Set {acc} to {'{}' if is_dict else '[]'}.",
+    is_set = isinstance(expression, ast.SetComp)
+    initial = "{}" if is_dict else ("set from using []" if is_set else "[]")
+    lines = [f"{prefix}Set {acc} to {initial}.",
              f"{prefix}Repeat for each {loop_target} in {collection}:"]
     body_pad = prefix + "  "
     if unpack_names is not None:
@@ -1064,8 +1077,9 @@ def _render_comprehension_statement(
         item = _render_expression(expression.elt, local_function_signatures)
         if item is None:
             return None
+        helper = "set with" if is_set else "list with"
         lines.append(
-            f"{append_pad}Set {acc} to list with using {acc} and {item}."
+            f"{append_pad}Set {acc} to {helper} using {acc} and {item}."
         )
     lines.append(f"{prefix}{target_prefix}{acc}{suffix}")
     return lines

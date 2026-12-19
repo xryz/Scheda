@@ -557,3 +557,18 @@ def test_transpile_python_source_supports_attribute_assignment() -> None:
     assert result.unsupported == ()
     assert "using reverse." in result.cleartext
     assert 'Set payload to set property using payload and "status" and "ready".' in result.cleartext
+
+
+def test_transpile_python_source_supports_set_literals_and_set_comprehensions() -> None:
+    result = transpile_python_source(
+        "def run(items):\n"
+        "    unique = {1, 2, 2}\n"
+        "    chosen = {x for x in items if x > 0}\n"
+        "    return chosen\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert "Set unique to set from using [1, 2, 2]." in result.cleartext
+    assert "Set __ct_comp_3 to set from using []." in result.cleartext
+    assert "Set __ct_comp_3 to set with using __ct_comp_3 and x." in result.cleartext

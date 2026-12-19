@@ -21,6 +21,7 @@ EXAMPLES = (
     "examples/showcases/byte_checksum.ct",
     "examples/showcases/regex_log_summary.ct",
     "examples/showcases/toml_config_check.ct",
+    "examples/literals/set_collection.ct",
 )
 
 
@@ -136,3 +137,12 @@ def test_showcase_examples_demonstrate() -> None:
     assert config["config_summary"]('host = "node-1"\nport = 8080') == (
         '{"host": "node-1", "port": 8080, "toml": "host = \\"node-1\\"\\nport = 8080"}'
     )
+
+
+def test_set_collection_example_demonstrates() -> None:
+    namespace = _load("examples/literals/set_collection.ct")
+    assert namespace["build_set"]([1, 2, 2, 3]) == {1, 2, 3}
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        namespace["main"]()
+    assert out.getvalue() == "3\n"

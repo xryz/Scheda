@@ -1,0 +1,16 @@
+using core.
+using io.
+using reverse.
+
+# Set helpers: deduplicating set from a list, adding an item, then measuring size.
+To build set:
+  expect values as iterable[number].
+  Set unique to set from using values.
+  Set unique to set with using unique and 3.
+  return unique.
+
+To main:
+  Set values to [1, 2, 2, 3].
+  Set unique to build set using values.
+  Set count to length of using unique.
+  Show count.
