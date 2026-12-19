@@ -335,3 +335,64 @@ def test_transpile_python_source_supports_method_property_and_map_access() -> No
     assert 'Set label to payload["name"].' in result.cleartext
     assert "Set size to len using property items on obj." in result.cleartext
     assert "Call method close on obj." in result.cleartext
+
+
+def test_transpile_python_source_skips_docstrings_pass_and_supports_annotations() -> None:
+    result = transpile_python_source(
+        "\"\"\"Module docstring.\"\"\"\n"
+        "def run(value: int) -> int:\n"
+        "    \"\"\"Doc.\"\"\"\n"
+        "    pass\n"
+        "    total: int = value\n"
+        "    return total\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Doc." not in result.cleartext
+    assert "Set total to value." in result.cleartext
+
+
+def test_transpile_python_source_supports_keyword_only_arguments() -> None:
+    result = transpile_python_source(
+        "def run(value, *, flag):\n"
+        "    return flag\n"
+    )
+
+    assert result.unsupported == ()
+    assert "expect value as unknown." in result.cleartext
+    assert "expect flag as unknown." in result.cleartext
+
+
+def test_transpile_python_source_supports_boolean_conditions_and_comparators() -> None:
+    result = transpile_python_source(
+        "def run(a, b, c):\n"
+        "    if a and b and c != 0:\n"
+        "        return 1\n"
+        "    if not a or b >= 2:\n"
+        "        return 2\n"
+        "    assert a <= 3, \"a too large\"\n"
+        "    return 0\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert "__ct_cond_2" in result.cleartext
+    assert "differs using c and 0" in result.cleartext
+    assert "at least using b and 2" in result.cleartext
+    assert "Set __ct_assert_ok_6 to halt using \"a too large\"." in result.cleartext
+
+
+def test_transpile_python_source_supports_none_checks() -> None:
+    result = transpile_python_source(
+        "def run(value):\n"
+        "    if value is None:\n"
+        "        return 0\n"
+        "    if value is not None:\n"
+        "        assert value is not None\n"
+        "        return 1\n"
+        "    return 2\n"
+    )
+
+    assert result.unsupported == ()
+    assert "If same cell using value and nil:" in result.cleartext
+    assert "same cell using value and nil" in result.cleartext

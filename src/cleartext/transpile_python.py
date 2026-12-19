@@ -45,6 +45,8 @@ def transpile_python_source(source: str) -> TranspileResult:
     unsupported: list[UnsupportedPattern] = []
     local_function_signatures = _collect_local_function_signatures(tree)
     imported_libraries = _collect_imported_libraries(tree, unsupported)
+    if _needs_reverse_library(tree):
+        imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
     using_lines = _build_using_lines(imported_libraries)
     lines: list[str] = [*using_lines, ""]
 
@@ -95,6 +97,26 @@ def _render_statement(
             return None
         return [f"{prefix}Set {name} to {expression}."]
 
+    if isinstance(statement, ast.AnnAssign):
+        if not isinstance(statement.target, ast.Name):
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Only single-name annotated assignment targets are supported.",
+            )
+            return None
+        if statement.value is None:
+            return []
+        expression = _render_expression(statement.value, local_function_signatures)
+        if expression is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Annotated assignment value is not in the supported Python subset.",
+            )
+            return None
+        return [f"{prefix}Set {statement.target.id} to {expression}."]
+
     if isinstance(statement, ast.AugAssign):
         if not isinstance(statement.target, ast.Name):
             _add_unsupported(
@@ -123,6 +145,8 @@ def _render_statement(
         return [f"{prefix}Set {target_name} to {target_name} {operator} {right}."]
 
     if isinstance(statement, ast.Expr):
+        if isinstance(statement.value, ast.Constant) and isinstance(statement.value.value, str):
+            return []
         if isinstance(statement.value, ast.Call) and _is_print_call(statement.value):
             print_line = _render_print_statement(
                 call=statement.value,
@@ -169,17 +193,10 @@ def _render_statement(
                 "Variadic function arguments are not supported.",
             )
             return None
-        if statement.args.kwonlyargs:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Keyword-only function arguments are not supported.",
-            )
-            return None
-
         function_name = statement.name.replace("_", " ")
         lines: list[str] = [f"{prefix}To {function_name}:"]
-        for argument in statement.args.args:
+        for argument in [*statement.args.posonlyargs, *statement.args.args,
+                         *statement.args.kwonlyargs]:
             lines.append(f"{prefix}  expect {argument.arg} as unknown.")
 
         body_lines: list[str] = []
@@ -223,16 +240,24 @@ def _render_statement(
         return [f"{prefix}return {rendered}."]
 
     if isinstance(statement, ast.If):
-        condition = _render_condition(statement.test, local_function_signatures)
-        if condition is None:
+        condition_result = _render_condition_with_prelude(
+            statement=statement,
+            expression=statement.test,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if condition_result is None:
             _add_unsupported(
                 unsupported,
                 statement,
                 "If condition is not in the supported Python subset.",
             )
             return None
+        condition_prelude, condition = condition_result
 
-        lines = [f"{prefix}If {condition}:"]
+        lines = [*condition_prelude, f"{prefix}If {condition}:"]
         then_lines: list[str] = []
         for child in statement.body:
             rendered_child = _render_statement(
@@ -490,6 +515,46 @@ def _render_statement(
         lines.extend(body_lines)
         return lines
 
+    if isinstance(statement, ast.Assert):
+        condition_result = _render_condition_with_prelude(
+            statement=statement,
+            expression=statement.test,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if condition_result is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Assert condition is not in the supported Python subset.",
+            )
+            return None
+        condition_prelude, condition = condition_result
+        if statement.msg is None:
+            message = '"assertion failed"'
+        elif isinstance(statement.msg, ast.Constant) and isinstance(statement.msg.value, str):
+            message = json.dumps(statement.msg.value, ensure_ascii=False)
+        else:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Assert message must be a string literal.",
+            )
+            return None
+        temp = f"__ct_assert_ok_{statement.lineno}"
+        return [
+            *condition_prelude,
+            f"{prefix}If {condition}:",
+            f"{prefix}  Set {temp} to true.",
+            f"{prefix}Otherwise:",
+            f"{prefix}  Set {temp} to halt using {message}.",
+        ]
+
+    if isinstance(statement, ast.Pass):
+        return []
+
     if isinstance(statement, ast.Break):
         return [f"{prefix}break."]
 
@@ -675,13 +740,136 @@ def _binop_word(operator: ast.operator) -> str | None:
     return None
 
 
+def _needs_reverse_library(tree: ast.Module) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assert, ast.BoolOp)):
+            return True
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            return True
+        if isinstance(node, ast.Compare):
+            if any(isinstance(op, (ast.NotEq, ast.LtE, ast.GtE, ast.Is, ast.IsNot)) for op in node.ops):
+                return True
+    return False
+
+
+def _render_condition_with_prelude(
+    *,
+    statement: ast.stmt,
+    expression: ast.expr,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> tuple[list[str], str] | None:
+    none_compare = _none_compare_parts(expression)
+    if none_compare is not None:
+        kind, other = none_compare
+        rendered_other = _render_expression(other, local_function_signatures)
+        if rendered_other is None:
+            return None
+        if kind == "is":
+            return [], f"same cell using {rendered_other} and nil"
+        temp = f"__ct_cond_{statement.lineno}"
+        return [
+            f"{prefix}Set {temp} to same cell using {rendered_other} and nil.",
+            f"{prefix}If {temp}:",
+            f"{prefix}  Set {temp} to false.",
+            f"{prefix}Otherwise:",
+            f"{prefix}  Set {temp} to true.",
+        ], temp
+    if isinstance(expression, ast.BoolOp):
+        rendered_values: list[str] = []
+        for value in expression.values:
+            if isinstance(value, ast.BoolOp):
+                return None
+            rendered = _render_condition(value, local_function_signatures)
+            if rendered is None:
+                return None
+            rendered_values.append(rendered)
+        temp = f"__ct_cond_{statement.lineno}"
+        lines = [f"{prefix}Set {temp} to {rendered_values[0]}."]
+        unit = "  "
+        if isinstance(expression.op, ast.And):
+            pad = prefix
+            for value in rendered_values[1:]:
+                lines.append(f"{pad}If {temp}:")
+                lines.append(f"{pad}{unit}Set {temp} to {value}.")
+                pad += unit
+        elif isinstance(expression.op, ast.Or):
+            for index, value in enumerate(rendered_values[1:], start=0):
+                pad = prefix + unit * index
+                lines.append(f"{pad}If {temp}:")
+                lines.append(f"{pad}{unit}Set {temp} to true.")
+                lines.append(f"{pad}Otherwise:")
+                lines.append(f"{pad}{unit}Set {temp} to {value}.")
+        else:
+            return None
+        return lines, temp
+    if isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.Not):
+        if isinstance(expression.operand, ast.BoolOp):
+            return None
+        rendered = _render_condition(expression.operand, local_function_signatures)
+        if rendered is None:
+            return None
+        temp = f"__ct_cond_{statement.lineno}"
+        lines = [
+            f"{prefix}Set {temp} to {rendered}.",
+            f"{prefix}If {temp}:",
+            f"{prefix}  Set {temp} to false.",
+            f"{prefix}Otherwise:",
+            f"{prefix}  Set {temp} to true.",
+        ]
+        return lines, temp
+    rendered = _render_condition(expression, local_function_signatures)
+    if rendered is None:
+        return None
+    return [], rendered
+
+
+def _none_compare_parts(expression: ast.expr) -> tuple[str, ast.expr] | None:
+    if not isinstance(expression, ast.Compare):
+        return None
+    if len(expression.ops) != 1 or len(expression.comparators) != 1:
+        return None
+    comparator = expression.ops[0]
+    if not isinstance(comparator, (ast.Is, ast.IsNot)):
+        return None
+    left = expression.left
+    right = expression.comparators[0]
+    left_none = isinstance(left, ast.Constant) and left.value is None
+    right_none = isinstance(right, ast.Constant) and right.value is None
+    if left_none and not right_none:
+        other = right
+    elif right_none and not left_none:
+        other = left
+    else:
+        return None
+    return ("is" if isinstance(comparator, ast.Is) else "is not", other)
+
+
 def _render_condition(
     expression: ast.expr,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> str | None:
+    if isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.Not):
+        if isinstance(expression.operand, (ast.Compare, ast.BoolOp)):
+            return None
+        operand = _render_expression(expression.operand, local_function_signatures)
+        if operand is None:
+            return None
+        return f"negate using {operand}"
     if isinstance(expression, ast.Compare):
         if len(expression.ops) != 1 or len(expression.comparators) != 1:
             return None
+        none_compare = _none_compare_parts(expression)
+        if none_compare is not None:
+            kind, other = none_compare
+            if kind != "is":
+                return None
+            rendered_other = _render_expression(other, local_function_signatures)
+            if rendered_other is None:
+                return None
+            return f"same cell using {rendered_other} and nil"
         left = _render_expression(expression.left, local_function_signatures)
         right = _render_expression(expression.comparators[0], local_function_signatures)
         if left is None or right is None:
@@ -693,6 +881,12 @@ def _render_condition(
             return f"{left} is greater than {right}"
         if isinstance(comparator, ast.Lt):
             return f"{left} is less than {right}"
+        if isinstance(comparator, ast.NotEq):
+            return f"differs using {left} and {right}"
+        if isinstance(comparator, ast.LtE):
+            return f"at most using {left} and {right}"
+        if isinstance(comparator, ast.GtE):
+            return f"at least using {left} and {right}"
         return None
     rendered = _render_expression(expression, local_function_signatures)
     if rendered is None:
@@ -826,11 +1020,14 @@ def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunct
             continue
         if statement.args.vararg is not None or statement.args.kwarg is not None:
             continue
-        if statement.args.kwonlyargs:
-            continue
-        parameter_names = tuple(argument.arg for argument in statement.args.args)
+        parameter_names = tuple(
+            argument.arg for argument in
+            [*statement.args.posonlyargs, *statement.args.args, *statement.args.kwonlyargs]
+        )
         default_values = tuple(statement.args.defaults)
-        required_count = len(parameter_names) - len(default_values)
+        positional_count = len(statement.args.posonlyargs) + len(statement.args.args)
+        required_kwonly = sum(1 for default in statement.args.kw_defaults if default is None)
+        required_count = positional_count - len(default_values) + required_kwonly
         signatures[statement.name] = LocalFunctionSignature(
             parameter_names=parameter_names,
             required_parameter_count=required_count,
