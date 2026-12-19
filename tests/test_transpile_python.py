@@ -426,3 +426,20 @@ def test_transpile_python_source_supports_conditional_expressions() -> None:
     assert 'Set label to "high".' in result.cleartext
     assert 'Set label to "low".' in result.cleartext
     assert 'return "none".' in result.cleartext
+
+
+def test_transpile_python_source_supports_membership_and_boolean_identity() -> None:
+    result = transpile_python_source(
+        "def run(items, item, flag):\n"
+        "    if item in items and flag is True:\n"
+        "        return 1\n"
+        "    if item not in items:\n"
+        "        assert flag is not False\n"
+        "        return 2\n"
+        "    return 0\n"
+    )
+
+    assert result.unsupported == ()
+    assert "includes item using items and item" in result.cleartext
+    assert "flag is equal to true" in result.cleartext
+    assert "using reverse." in result.cleartext

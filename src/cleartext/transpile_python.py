@@ -813,7 +813,7 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return True
         if isinstance(node, ast.Compare):
-            if any(isinstance(op, (ast.NotEq, ast.LtE, ast.GtE, ast.Is, ast.IsNot)) for op in node.ops):
+            if any(isinstance(op, (ast.NotEq, ast.LtE, ast.GtE, ast.Is, ast.IsNot, ast.In, ast.NotIn)) for op in node.ops):
                 return True
         if isinstance(node, ast.Constant) and node.value is None:
             return True
@@ -867,6 +867,35 @@ def _render_condition_with_prelude(
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> tuple[list[str], str] | None:
+    bool_compare = _bool_is_parts(expression)
+    if bool_compare is not None:
+        kind, other, keyword = bool_compare
+        rendered_other = _render_expression(other, local_function_signatures)
+        if rendered_other is None:
+            return None
+        if kind == "is":
+            return [], f"{rendered_other} is equal to {keyword}"
+        temp = f"__ct_cond_{statement.lineno}"
+        return [
+            f"{prefix}Set {temp} to {rendered_other} is equal to {keyword}.",
+            f"{prefix}If {temp}:",
+            f"{prefix}  Set {temp} to false.",
+            f"{prefix}Otherwise:",
+            f"{prefix}  Set {temp} to true.",
+        ], temp
+    not_in = _not_in_parts(expression, local_function_signatures)
+    if not_in is not None:
+        rendered_item, rendered_collection = not_in
+        if rendered_item is None or rendered_collection is None:
+            return None
+        temp = f"__ct_cond_{statement.lineno}"
+        return [
+            f"{prefix}Set {temp} to includes item using {rendered_collection} and {rendered_item}.",
+            f"{prefix}If {temp}:",
+            f"{prefix}  Set {temp} to false.",
+            f"{prefix}Otherwise:",
+            f"{prefix}  Set {temp} to true.",
+        ], temp
     none_compare = _none_compare_parts(expression)
     if none_compare is not None:
         kind, other = none_compare
@@ -932,6 +961,41 @@ def _render_condition_with_prelude(
     return [], rendered
 
 
+def _bool_is_parts(expression: ast.expr) -> tuple[str, ast.expr, str] | None:
+    if not isinstance(expression, ast.Compare):
+        return None
+    if len(expression.ops) != 1 or len(expression.comparators) != 1:
+        return None
+    comparator = expression.ops[0]
+    if not isinstance(comparator, (ast.Is, ast.IsNot)):
+        return None
+    left = expression.left
+    right = expression.comparators[0]
+    other = None
+    keyword = None
+    if isinstance(left, ast.Constant) and isinstance(left.value, bool):
+        other, keyword = right, ("true" if left.value else "false")
+    elif isinstance(right, ast.Constant) and isinstance(right.value, bool):
+        other, keyword = left, ("true" if right.value else "false")
+    if other is None:
+        return None
+    return ("is" if isinstance(comparator, ast.Is) else "is not", other, keyword)
+
+
+def _not_in_parts(
+    expression: ast.expr,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> tuple[str | None, str | None] | None:
+    if not isinstance(expression, ast.Compare):
+        return None
+    if len(expression.ops) != 1 or len(expression.comparators) != 1:
+        return None
+    if not isinstance(expression.ops[0], ast.NotIn):
+        return None
+    return (_render_expression(expression.left, local_function_signatures),
+            _render_expression(expression.comparators[0], local_function_signatures))
+
+
 def _none_compare_parts(expression: ast.expr) -> tuple[str, ast.expr] | None:
     if not isinstance(expression, ast.Compare):
         return None
@@ -976,6 +1040,26 @@ def _render_condition(
             if rendered_other is None:
                 return None
             return f"same cell using {rendered_other} and nil"
+        bool_compare = _bool_is_parts(expression)
+        if bool_compare is not None:
+            kind, other, keyword = bool_compare
+            if kind != "is":
+                return None
+            rendered_other = _render_expression(other, local_function_signatures)
+            if rendered_other is None:
+                return None
+            return f"{rendered_other} is equal to {keyword}"
+        comparator = expression.ops[0]
+        if isinstance(comparator, (ast.In, ast.NotIn)):
+            if isinstance(comparator, ast.NotIn):
+                return None
+            rendered_collection = _render_expression(
+                expression.comparators[0], local_function_signatures
+            )
+            rendered_item = _render_expression(expression.left, local_function_signatures)
+            if rendered_collection is None or rendered_item is None:
+                return None
+            return f"includes item using {rendered_collection} and {rendered_item}"
         left = _render_expression(expression.left, local_function_signatures)
         right = _render_expression(expression.comparators[0], local_function_signatures)
         if left is None or right is None:

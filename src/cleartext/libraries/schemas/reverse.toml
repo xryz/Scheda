@@ -512,3 +512,15 @@ symbol_name = "reverse.nil"
 parameter_types = []
 return_type = "object"
 python_expression = "None"
+
+
+[[functions]]
+source_name = "includes item"
+category = "collections"
+concepts = ["membership test", "item in collection"]
+keywords = ["includes", "contains", "member", "in"]
+examples = ["Set ok to includes item using items and value."]
+symbol_name = "reverse.includes_item"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = '({arg1} in {arg0})'
