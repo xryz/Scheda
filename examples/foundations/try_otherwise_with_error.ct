@@ -1,0 +1,13 @@
+using core.
+using io.
+using reverse.
+
+# Try/Otherwise with a named caught error.
+To guarded parse:
+  expect text as string.
+  Try:
+    Set n to integer of text using text.
+    return n.
+  Otherwise with problem:
+    Show problem.
+    return 0.

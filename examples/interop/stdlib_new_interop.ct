@@ -1,0 +1,41 @@
+using core.
+using stdlib.
+
+# Interop helpers added for the CodexOS ledger tools.
+To digest text:
+  expect text as string.
+  return sha256 of text using text.
+
+To start watch:
+  expect root as string.
+  return watch directory using root.
+
+To poll watch:
+  expect watch as object.
+  expect wait_ms as integer.
+  return poll watch using watch and wait_ms.
+
+To stop watch:
+  expect watch as object.
+  return close watch using watch.
+
+To task one:
+  return 1.
+
+To task two:
+  return 2.
+
+To both tasks:
+  Set results to run tasks together using [callback task one, callback task two].
+  return results.
+
+To now:
+  return timestamp.
+
+To toml probe:
+  Set data to parse toml text using "name = \"ok\"".
+  return data["name"].
+
+To json probe:
+  Set payload to {"a": 1}.
+  return json text from value using payload.

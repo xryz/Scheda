@@ -1,0 +1,18 @@
+using core.
+using reverse.
+
+# Collection, text and identity helpers used by the harness transpiler.
+To build report:
+  expect items as iterable[number].
+  expect item as number.
+  Set copy to list from using items.
+  Set extended to list with using copy and item.
+  Set updated to put item using extended and 0 and item.
+  Set mapping to map from using {"key": item}.
+  Set mapping to map put using mapping and "other" and item.
+  Set has_item to includes item using updated and item.
+  Set same_cell to same cell using mapping and nil.
+  Set has_text to text of using has_item.
+  Set label to text together using "has=" and has_text.
+  Set joined to join text using ["has=", text of using has_item] and "".
+  return joined.

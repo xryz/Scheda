@@ -1,0 +1,11 @@
+using core.
+using io.
+
+# Checked byte values (0..255); byte arithmetic promotes to integer and stores are checked.
+To add byte:
+  expect value as byte.
+  Set value to value plus 10.
+  return value.
+
+To show byte:
+  Show add byte using 10.
