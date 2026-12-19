@@ -904,3 +904,14 @@ def test_transpile_python_source_supports_custom_exception_raise() -> None:
     assert result.unsupported == ()
     assert "using reverse." in result.cleartext
     assert 'Set __ct_raise_2 to halt using "invalid_params".' in result.cleartext
+
+
+def test_transpile_python_source_skips_annotation_only_imports() -> None:
+    result = transpile_python_source(
+        "from typing import List\n"
+        "def run(x: List[int]) -> List[int]:\n"
+        "    return x\n"
+    )
+    assert result.unsupported == ()
+    assert "To run:" in result.cleartext
+    assert "expect x as unknown." in result.cleartext

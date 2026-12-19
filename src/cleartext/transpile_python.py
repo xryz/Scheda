@@ -2482,12 +2482,44 @@ def _render_function_name(name: str) -> str:
     return name.replace("_", " ")
 
 
+def _runtime_used_names(tree: ast.Module) -> set[str]:
+    used: set[str] = set()
+
+    def walk(node: ast.AST) -> None:
+        if isinstance(node, ast.Name):
+            if isinstance(node.ctx, ast.Load):
+                used.add(node.id)
+            return
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for decorator in node.decorator_list:
+                walk(decorator)
+            for default in node.args.defaults:
+                walk(default)
+            for default in node.args.kw_defaults:
+                if default is not None:
+                    walk(default)
+            for child in node.body:
+                walk(child)
+            return
+        if isinstance(node, ast.AnnAssign):
+            if node.value is not None:
+                walk(node.value)
+            return
+        if isinstance(node, ast.arg):
+            return
+        for child in ast.iter_child_nodes(node):
+            walk(child)
+
+    walk(tree)
+    return used
+
+
 def _collect_imported_libraries(
     tree: ast.Module,
     unsupported: list[UnsupportedPattern],
 ) -> tuple[str, ...]:
     imported: set[str] = set()
-    used_names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    used_names = _runtime_used_names(tree)
     for statement in tree.body:
         if isinstance(statement, ast.Import):
             for alias in statement.names:
