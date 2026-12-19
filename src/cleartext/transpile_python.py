@@ -387,12 +387,18 @@ def _render_statement(
                 local_function_signatures=local_function_signatures,
             )
             if print_line is None:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "print(...) supports one value argument and optional file destination.",
+                fallback_lines = _render_print_lines_with_prelude(
+                    statement=statement, call=statement.value, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
                 )
-                return None
+                if fallback_lines is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "print(...) arguments/destinations are not in the supported Python subset.",
+                    )
+                    return None
+                return fallback_lines
             return [f"{prefix}{print_line}"]
         if isinstance(statement.value, ast.Call):
             rendered = _render_expression(statement.value, local_function_signatures)
@@ -2115,6 +2121,73 @@ def _render_print_statement(
     if len(call.args) > 1:
         return None
     return f"Show {rendered_value} in {destination}."
+
+def _render_print_lines_with_prelude(
+    *,
+    statement: ast.stmt,
+    call: ast.Call,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    destination = None
+    separator = " "
+    for keyword in call.keywords:
+        if keyword.arg == "file":
+            lowered_dest = _render_expression_with_prelude(
+                statement=statement, expression=keyword.value, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered_dest is None:
+                return None
+            dest_prelude, dest_text = lowered_dest
+            if dest_prelude or dest_text not in {"console", "terminal", '"console"', '"terminal"'}:
+                if dest_prelude:
+                    return None
+                destination = dest_text
+            if destination in {'"console"', '"terminal"'}:
+                destination = None
+        elif keyword.arg == "sep":
+            if not (isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)):
+                return None
+            separator = keyword.value.value
+        elif keyword.arg == "end":
+            if not (isinstance(keyword.value, ast.Constant) and keyword.value.value == "\n"):
+                return None
+        else:
+            return None
+    prelude: list[str] = []
+    temps: list[str] = []
+    for index, arg in enumerate(call.args):
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=arg, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        arg_prelude, arg_text = lowered
+        prelude.extend(arg_prelude)
+        temp = f"__ct_print_{statement.lineno}_{index}"
+        prelude.append(f"{prefix}Set {temp} to {arg_text}.")
+        temps.append(temp)
+    if not temps:
+        printed = '""'
+    elif len(temps) == 1:
+        printed = temps[0]
+    else:
+        if destination is not None:
+            return None
+        sep_literal = json.dumps(separator, ensure_ascii=False)
+        printed = (
+            "join text using ["
+            + (f", {sep_literal}, ").join(f"text of using {temp}" for temp in temps)
+            + '] and ""'
+        )
+    if destination is None:
+        return [*prelude, f"{prefix}Print {printed}."]
+    return [*prelude, f"{prefix}Show {printed} in {destination}."]
+
 
 def _render_call_composition(
     call: ast.Call,

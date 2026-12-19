@@ -785,3 +785,14 @@ def test_transpile_python_source_supports_multi_argument_print() -> None:
     assert "using reverse." in result.cleartext
     assert 'Print "".' in result.cleartext
     assert 'Print join text using [text of using x, "|", text of using x plus 1] and "".' in result.cleartext
+
+
+def test_transpile_python_source_lowers_complex_print_arguments_in_prelude() -> None:
+    result = transpile_python_source(
+        "def run(items):\n"
+        "    print(len(items), \"!\")\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_print_2_0 to length of using items." in result.cleartext
+    assert 'Print join text using [text of using __ct_print_2_0, " ", text of using __ct_print_2_1] and "".' in result.cleartext
