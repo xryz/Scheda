@@ -8,6 +8,9 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "range": "range numbers",
     "str": "text of",
     "len": "length of",
+    "list": "list from",
+    "dict": "map from",
+    "set": "set from",
 }
 
 _MODULE_LIBRARY_MAP: dict[str, str] = {
@@ -138,6 +141,19 @@ def _render_statement(
             )
             return None
         name = statement.targets[0].id
+        if isinstance(statement.value, (ast.ListComp, ast.DictComp)):
+            comprehension = _render_comprehension_statement(
+                statement=statement,
+                expression=statement.value,
+                target_prefix=f"Set {name} to ",
+                suffix=".",
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if comprehension is not None:
+                return comprehension
         if isinstance(statement.value, ast.IfExp):
             conditional = _render_ifexp_statement(
                 statement=statement,
@@ -171,6 +187,19 @@ def _render_statement(
             return None
         if statement.value is None:
             return []
+        if isinstance(statement.value, (ast.ListComp, ast.DictComp)):
+            comprehension = _render_comprehension_statement(
+                statement=statement,
+                expression=statement.value,
+                target_prefix=f"Set {statement.target.id} to ",
+                suffix=".",
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if comprehension is not None:
+                return comprehension
         if isinstance(statement.value, ast.IfExp):
             conditional = _render_ifexp_statement(
                 statement=statement,
@@ -301,6 +330,19 @@ def _render_statement(
                 "Top-level return is not supported.",
             )
             return None
+        if isinstance(statement.value, (ast.ListComp, ast.DictComp)):
+            comprehension = _render_comprehension_statement(
+                statement=statement,
+                expression=statement.value,
+                target_prefix="return ",
+                suffix=".",
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if comprehension is not None:
+                return comprehension
         if isinstance(statement.value, ast.IfExp):
             conditional = _render_ifexp_statement(
                 statement=statement,
@@ -787,6 +829,12 @@ def _render_expression(
             return composition
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
+            if function_id in {"list", "dict", "set"} and not expression.args and not expression.keywords:
+                if function_id == "list":
+                    return "[]"
+                if function_id == "dict":
+                    return "{}"
+                return None
             function_name = _render_function_name(function_id)
             rendered_args: list[str] = []
             for arg in expression.args:
@@ -881,13 +929,84 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if isinstance(node, ast.JoinedStr):
             return True
+        if isinstance(node, (ast.ListComp, ast.DictComp)):
+            return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id in {"str", "len"}:
+            if node.func.id in {"str", "len", "list", "dict", "set"}:
                 return True
         if isinstance(node, ast.Subscript) and not isinstance(node.ctx, (ast.Store, ast.Del)):
             if not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
                 return True
     return False
+
+
+def _render_comprehension_statement(
+    *,
+    statement: ast.stmt,
+    expression: ast.ListComp | ast.DictComp,
+    target_prefix: str,
+    suffix: str,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    if len(expression.generators) != 1:
+        return None
+    generator = expression.generators[0]
+    if generator.is_async or len(generator.ifs) > 1:
+        return None
+    if isinstance(generator.target, ast.Name):
+        loop_target = generator.target.id
+        unpack_names = None
+    elif isinstance(generator.target, (ast.Tuple, ast.List)):
+        unpack_names = []
+        for element in generator.target.elts:
+            if not isinstance(element, ast.Name):
+                return None
+            unpack_names.append(element.id)
+        loop_target = f"__ct_item_{statement.lineno}"
+    else:
+        return None
+    collection = _render_expression(generator.iter, local_function_signatures)
+    if collection is None:
+        return None
+    acc = f"__ct_comp_{statement.lineno}"
+    is_dict = isinstance(expression, ast.DictComp)
+    lines = [f"{prefix}Set {acc} to {'{}' if is_dict else '[]'}.",
+             f"{prefix}Repeat for each {loop_target} in {collection}:"]
+    body_pad = prefix + "  "
+    if unpack_names is not None:
+        for index, name in enumerate(unpack_names):
+            lines.append(
+                f"{body_pad}Set {name} to item at using {loop_target} and {index}."
+            )
+    condition = None
+    if generator.ifs:
+        condition = _render_condition(generator.ifs[0], local_function_signatures)
+        if condition is None:
+            return None
+    append_pad = body_pad
+    if condition is not None:
+        lines.append(f"{body_pad}If {condition}:")
+        append_pad = body_pad + "  "
+    if is_dict:
+        key = _render_expression(expression.key, local_function_signatures)
+        value = _render_expression(expression.value, local_function_signatures)
+        if key is None or value is None:
+            return None
+        lines.append(
+            f"{append_pad}Set {acc} to map with using {acc} and {key} and {value}."
+        )
+    else:
+        item = _render_expression(expression.elt, local_function_signatures)
+        if item is None:
+            return None
+        lines.append(
+            f"{append_pad}Set {acc} to list with using {acc} and {item}."
+        )
+    lines.append(f"{prefix}{target_prefix}{acc}{suffix}")
+    return lines
 
 
 def _render_ifexp_statement(

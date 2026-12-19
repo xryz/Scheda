@@ -512,3 +512,22 @@ def test_transpile_python_source_supports_for_unpacking_and_multi_with() -> None
     assert "Set value to item at using __ct_item_3 and 1." in result.cleartext
     assert "With first as a:" in result.cleartext
     assert "With second as __ct_with_5_1:" in result.cleartext
+
+
+def test_transpile_python_source_supports_simple_comprehensions_and_builtins() -> None:
+    result = transpile_python_source(
+        "def run(items):\n"
+        "    doubled = [x * 2 for x in items]\n"
+        "    positive = {x: x for x in items if x > 0}\n"
+        "    copy = list(items)\n"
+        "    return [x + 1 for x in items]\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert "Repeat for each x in items:" in result.cleartext
+    assert "Set __ct_comp_2 to list with using __ct_comp_2 and x times 2." in result.cleartext
+    assert "Set __ct_comp_3 to map with using __ct_comp_3 and x and x." in result.cleartext
+    assert "If x is greater than 0:" in result.cleartext
+    assert "Set copy to list from using items." in result.cleartext
+    assert "return __ct_comp_5." in result.cleartext

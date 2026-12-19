@@ -524,3 +524,37 @@ symbol_name = "reverse.includes_item"
 parameter_types = ["unknown", "unknown"]
 return_type = "boolean"
 python_expression = '({arg1} in {arg0})'
+
+
+[[functions]]
+source_name = "list from"
+category = "collections"
+concepts = ["list conversion"]
+keywords = ["list", "from", "convert"]
+examples = ["Set xs to list from using source."]
+symbol_name = "reverse.list_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'list({arg0})'
+
+[[functions]]
+source_name = "map from"
+category = "collections"
+concepts = ["map conversion"]
+keywords = ["map", "dict", "from", "convert"]
+examples = ["Set m to map from using source."]
+symbol_name = "reverse.map_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'dict({arg0})'
+
+[[functions]]
+source_name = "set from"
+category = "collections"
+concepts = ["set conversion"]
+keywords = ["set", "from", "convert"]
+examples = ["Set s to set from using source."]
+symbol_name = "reverse.set_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'set({arg0})'
