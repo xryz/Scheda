@@ -716,16 +716,29 @@ def _render_statement(
             )
             return None
         handler = statement.handlers[0]
+        handler_comment: str | None = None
         if handler.type is not None:
-            handler_name = handler.type.id if isinstance(handler.type, ast.Name) else None
-            if handler_name not in {"Exception", "BaseException"}:
+            if isinstance(handler.type, ast.Name):
+                type_name = handler.type.id
+            elif isinstance(handler.type, ast.Tuple) and all(
+                isinstance(element, ast.Name) for element in handler.type.elts
+            ):
+                type_name = ", ".join(element.id for element in handler.type.elts)
+            else:
                 _add_unsupported(
                     unsupported,
                     statement,
-                    "Only bare except or except Exception/BaseException handlers are supported.",
+                    "Only simple exception type names are supported in except handlers.",
                 )
                 return None
-        lines = [f"{prefix}Try:"]
+            if type_name not in {"Exception", "BaseException"}:
+                handler_comment = (
+                    f"{prefix}# ClearText Try catches any error; handler type {type_name} "
+                    "is not enforced."
+                )
+        lines = ([handler_comment] if handler_comment is not None else []) + [
+            f"{prefix}Try:"
+        ]
         try_lines: list[str] = []
         for child in statement.body:
             rendered_child = _render_statement(

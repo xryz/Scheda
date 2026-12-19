@@ -940,3 +940,16 @@ def test_transpile_python_source_expands_literal_call_spreads() -> None:
     assert "method fn on __ct_recv_2_4 with" in result.cleartext
     assert "k as __ct_arg_2_4_2" in result.cleartext
     assert "z as __ct_arg_2_4_3" in result.cleartext
+
+
+def test_transpile_python_source_lowers_single_typed_except_with_comment() -> None:
+    result = transpile_python_source(
+        "def run(value):\n"
+        "    try:\n"
+        "        return int(value)\n"
+        "    except ValueError as exc:\n"
+        "        return 0\n"
+    )
+    assert result.unsupported == ()
+    assert "handler type ValueError is not enforced" in result.cleartext
+    assert "Otherwise with exc:" in result.cleartext
