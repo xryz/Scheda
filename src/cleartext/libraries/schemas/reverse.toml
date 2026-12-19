@@ -558,3 +558,15 @@ symbol_name = "reverse.set_from"
 parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = 'set({arg0})'
+
+
+[[functions]]
+source_name = "set property"
+category = "objects"
+concepts = ["attribute assignment"]
+keywords = ["property", "set", "attribute", "object"]
+examples = ["Set payload to set property using payload and \"status\" and \"ready\"."]
+symbol_name = "reverse.set_property"
+parameter_types = ["object", "string", "unknown"]
+return_type = "object"
+python_expression = '(setattr({arg0}, {arg1}, {arg2}) or {arg0})'

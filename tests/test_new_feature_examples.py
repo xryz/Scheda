@@ -17,6 +17,7 @@ EXAMPLES = (
     "examples/foundations/try_otherwise_with_error.ct",
     "examples/literals/reverse_collections_and_text.ct",
     "examples/interop/stdlib_new_interop.ct",
+    "examples/literals/property_assignment.ct",
 )
 
 
@@ -70,3 +71,12 @@ def test_new_feature_examples_demonstrate() -> None:
         events = stdlib["poll_changes"](watch, 500)
         assert target in events
         assert stdlib["stop_changes"](watch) is True
+
+
+def test_property_assignment_example_demonstrates() -> None:
+    import types
+    namespace = _load("examples/literals/property_assignment.ct")
+    payload = types.SimpleNamespace(status="pending")
+    result = namespace["update_property"](payload)
+    assert result == "ready"
+    assert payload.status == "ready"

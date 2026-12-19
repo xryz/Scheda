@@ -1,0 +1,8 @@
+using core.
+using reverse.
+
+# Attribute assignment through the set property helper.
+To update property:
+  expect payload as object.
+  Set payload to set property using payload and "status" and "ready".
+  return property status on payload.

@@ -8,5 +8,6 @@ the test carries the expected outputs, so `uv run --python 3.12 --with pytest py
 - `foundations/try_otherwise_with_error.ct` — `guarded_parse("42") == 42`, bad text returns `0` and prints the caught error
 - `literals/reverse_collections_and_text.ct` — `build_report([1, 2], 5) == "has=True"`
 - `interop/stdlib_new_interop.ct` — sha256, inotify watch, asyncio gather, timestamp, TOML parse, JSON serialize
+- `literals/property_assignment.ct` — `update_property(SimpleNamespace(status='pending')) == 'ready'` (sets `payload.status`)
 
 Run one directly after compiling with `PYTHONPATH=/opt/cleartext-core/src python3 -m cleartext.cli compile <file> --stdout`.

@@ -113,6 +113,24 @@ def _render_statement(
                 )
             return lines
         if len(statement.targets) == 1 and isinstance(
+            statement.targets[0], ast.Attribute
+        ) and isinstance(statement.targets[0].value, ast.Name):
+            target = statement.targets[0]
+            object_name = target.value.id
+            expression = _render_expression(statement.value, local_function_signatures)
+            if expression is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Assignment value is not in the supported Python subset.",
+                )
+                return None
+            attribute = json.dumps(target.attr, ensure_ascii=False)
+            return [
+                f"{prefix}Set {object_name} to set property using {object_name} "
+                f"and {attribute} and {expression}."
+            ]
+        if len(statement.targets) == 1 and isinstance(
             statement.targets[0], ast.Subscript
         ) and isinstance(statement.targets[0].value, ast.Name):
             target = statement.targets[0]
@@ -964,6 +982,8 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             if len(node.targets) == 1 and isinstance(node.targets[0], (ast.Tuple, ast.List)):
                 return True
             if len(node.targets) == 1 and isinstance(node.targets[0], ast.Subscript):
+                return True
+            if len(node.targets) == 1 and isinstance(node.targets[0], ast.Attribute):
                 return True
         if isinstance(node, ast.For) and isinstance(node.target, (ast.Tuple, ast.List)):
             return True
