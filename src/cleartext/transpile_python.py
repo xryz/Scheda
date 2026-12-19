@@ -62,6 +62,8 @@ def transpile_python_source(source: str) -> TranspileResult:
     imported_libraries = _collect_imported_libraries(tree, unsupported)
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
+    if _needs_bytes_literals(tree):
+        imported_libraries = tuple(sorted(set(imported_libraries) | {"stdlib"}))
     using_lines = _build_using_lines(imported_libraries)
     lines: list[str] = [*using_lines, ""]
 
@@ -918,6 +920,9 @@ def _render_expression(
         return f"callback {name}"
 
     if isinstance(expression, ast.Constant):
+        if isinstance(expression.value, (bytes, bytearray)):
+            hex_text = bytes(expression.value).hex()
+            return f'bytes from hex using "{hex_text}"'
         if isinstance(expression.value, str):
             return json.dumps(expression.value, ensure_ascii=False)
         if isinstance(expression.value, bool):
@@ -1164,6 +1169,13 @@ def _binop_word(operator: ast.operator) -> str | None:
     if isinstance(operator, ast.Div):
         return "divided by"
     return None
+
+
+def _needs_bytes_literals(tree: ast.Module) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (bytes, bytearray)):
+            return True
+    return False
 
 
 def _needs_reverse_library(tree: ast.Module) -> bool:

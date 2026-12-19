@@ -836,3 +836,17 @@ def test_transpile_python_source_supports_walrus_expressions() -> None:
     assert result.unsupported == ()
     assert "Set remote to ledger." in result.cleartext
     assert "If remote:" in result.cleartext
+
+
+def test_transpile_python_source_supports_bytes_literals() -> None:
+    result = transpile_python_source(
+        "def run(data):\n"
+        "    if data == b\"\\x00\":\n"
+        "        return True\n"
+        "    return len(b\"abc\")\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using stdlib." in result.cleartext
+    assert 'bytes from hex using "00"' in result.cleartext
+    assert 'bytes from hex using "616263"' in result.cleartext
