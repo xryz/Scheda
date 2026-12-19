@@ -894,3 +894,13 @@ def test_transpile_python_source_skips_unused_unsupported_imports() -> None:
     )
     assert result.unsupported == ()
     assert "Set value to 1." in result.cleartext
+
+
+def test_transpile_python_source_supports_custom_exception_raise() -> None:
+    result = transpile_python_source(
+        "def run():\n"
+        "    raise RuntimeStoreError(\"invalid_params\")\n"
+    )
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert 'Set __ct_raise_2 to halt using "invalid_params".' in result.cleartext

@@ -918,25 +918,29 @@ def _render_statement(
             )
             return None
         exc = statement.exc
-        allowed_exceptions = {
-            "Exception", "BaseException", "ValueError", "RuntimeError", "TypeError",
-            "KeyError", "AssertionError", "OSError", "FileNotFoundError", "PermissionError",
-            "TimeoutError", "NotImplementedError",
-        }
+        if isinstance(exc, ast.Name):
+            temp = f"__ct_raise_{statement.lineno}"
+            message_temp = f"__ct_raise_msg_{statement.lineno}"
+            return [
+                f"{prefix}Set {message_temp} to text of using {exc.id}.",
+                f"{prefix}Set {temp} to halt using {message_temp}.",
+            ]
         if not (
             isinstance(exc, ast.Call)
             and isinstance(exc.func, ast.Name)
-            and exc.func.id in allowed_exceptions
-            and len(exc.args) == 1
+            and exc.func.id not in {"SystemExit", "KeyboardInterrupt", "GeneratorExit"}
+            and len(exc.args) <= 1
             and not exc.keywords
         ):
             _add_unsupported(
                 unsupported,
                 statement,
-                "Raise supports built-in exception calls with one message argument only.",
+                "Raise supports exception calls with at most one message argument only.",
             )
             return None
         temp = f"__ct_raise_{statement.lineno}"
+        if not exc.args:
+            return [f"{prefix}Set {temp} to halt using {json.dumps(exc.func.id)}."]
         message = _render_expression(exc.args[0], local_function_signatures)
         if message is not None:
             return [f"{prefix}Set {temp} to halt using {message}."]
@@ -1265,7 +1269,7 @@ def _needs_bytes_literals(tree: ast.Module) -> bool:
 
 def _needs_reverse_library(tree: ast.Module) -> bool:
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Assert, ast.BoolOp)):
+        if isinstance(node, (ast.Assert, ast.BoolOp, ast.Raise)):
             return True
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return True
