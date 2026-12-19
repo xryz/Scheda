@@ -745,3 +745,16 @@ def test_transpile_python_source_supports_generators_and_aggregates() -> None:
     assert result.unsupported == ()
     assert "sum numbers using" in result.cleartext
     assert "check any using" in result.cleartext
+
+
+def test_transpile_python_source_supports_chained_comparisons() -> None:
+    result = transpile_python_source(
+        "def run(x, items):\n"
+        "    if 0 <= x < len(items):\n"
+        "        return True\n"
+        "    return False\n"
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_chain_2_7 to conjunction using" in result.cleartext
+    assert "at most using __ct_cmp_2_7_0 and __ct_cmp_2_7_1" in result.cleartext

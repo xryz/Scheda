@@ -1814,6 +1814,48 @@ def _render_condition_with_prelude(
     ):
         return [], rendered
     if isinstance(expression, ast.Compare):
+        if len(expression.ops) > 1 and len(expression.comparators) == len(expression.ops):
+            phrase_map = {
+                ast.Eq: (False, "is equal to"),
+                ast.Gt: (False, "is greater than"),
+                ast.Lt: (False, "is less than"),
+                ast.NotEq: (True, "differs"),
+                ast.LtE: (True, "at most"),
+                ast.GtE: (True, "at least"),
+            }
+            if any(type(op) not in phrase_map for op in expression.ops):
+                return None
+            operands = [expression.left, *expression.comparators]
+            temps: list[str] = []
+            prelude: list[str] = []
+            for index, operand in enumerate(operands):
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=operand, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                operand_prelude, operand_text = lowered
+                prelude.extend(operand_prelude)
+                operand_temp = f"__ct_cmp_{line}_{col}_{index}"
+                prelude.append(f"{prefix}Set {operand_temp} to {operand_text}.")
+                temps.append(operand_temp)
+            chain_temp = f"__ct_chain_{line}_{col}"
+            for index, comparator in enumerate(expression.ops):
+                is_call, phrase = phrase_map[type(comparator)]
+                if is_call:
+                    condition_text = f"{phrase} using {temps[index]} and {temps[index + 1]}"
+                else:
+                    condition_text = f"{temps[index]} {phrase} {temps[index + 1]}"
+                part_temp = f"__ct_cmp_{line}_{col}_p{index}"
+                prelude.append(f"{prefix}Set {part_temp} to {condition_text}.")
+                if index == 0:
+                    prelude.append(f"{prefix}Set {chain_temp} to {part_temp}.")
+                else:
+                    prelude.append(
+                        f"{prefix}Set {chain_temp} to conjunction using {chain_temp} and {part_temp}."
+                    )
+            return prelude, chain_temp
         if len(expression.ops) != 1 or len(expression.comparators) != 1:
             return None
         comparator = expression.ops[0]
