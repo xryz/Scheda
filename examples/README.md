@@ -1,20 +1,12 @@
-# ClearText Examples
+# New-feature examples
 
-Examples are organized by purpose so language features and interop workflows stay readable as the set grows.
+Each `.ct` here is both compiled and executed by `tests/test_new_feature_examples.py`;
+the test carries the expected outputs, so `uv run --python 3.12 --with pytest python -m pytest -q tests/test_new_feature_examples.py` demonstrates them.
 
-## Folders
+- `foundations/repeat_while_break_continue.ct` — `sum_until_limit(6) == 8`
+- `foundations/checked_byte.ct` — `add_byte(10) == 20`, `add_byte(250)` raises, `show_byte()` prints `20`
+- `foundations/try_otherwise_with_error.ct` — `guarded_parse("42") == 42`, bad text returns `0` and prints the caught error
+- `literals/reverse_collections_and_text.ct` — `build_report([1, 2], 5) == "has=True"`
+- `interop/stdlib_new_interop.ct` — sha256, inotify watch, asyncio gather, timestamp, TOML parse, JSON serialize
 
-- `foundations/`: minimal language basics (`hello`, variables, functions, control flow, repeat).
-- `composition/`: composition syntax variants and pipeline-style examples.
-- `literals/`: list/map/object literals, named arguments, optional defaults.
-- `versioning/`: `using library@version` and namespace/version resolution examples.
-- `interop/`: schema-driven interop with stdlib and external Python libraries.
-- `showcases/`: richer end-to-end business-style workflows.
-- `projects/`: multi-file project layouts (module `use` + `Export` patterns).
-- `data/`: shared data files used by examples.
-
-Run all examples recursively:
-
-```powershell
-cleartext run-examples
-```
+Run one directly after compiling with `PYTHONPATH=/opt/cleartext-core/src python3 -m cleartext.cli compile <file> --stdout`.

@@ -10,12 +10,12 @@ To start watch:
   expect root as string.
   return watch directory using root.
 
-To poll watch:
+To poll changes:
   expect watch as object.
   expect wait_ms as integer.
   return poll watch using watch and wait_ms.
 
-To stop watch:
+To stop changes:
   expect watch as object.
   return close watch using watch.
 
