@@ -412,3 +412,17 @@ def test_transpile_python_source_supports_none_subscript_and_simple_boolop() -> 
     assert "item at using items and index" in result.cleartext
     assert "using reverse." in result.cleartext
     assert "conjunction using ready and visible" in result.cleartext
+
+
+def test_transpile_python_source_supports_conditional_expressions() -> None:
+    result = transpile_python_source(
+        "def choose(value, flag):\n"
+        "    label = \"high\" if value > 10 else \"low\"\n"
+        "    return label if flag else \"none\"\n"
+    )
+
+    assert result.unsupported == ()
+    assert 'If value is greater than 10:' in result.cleartext
+    assert 'Set label to "high".' in result.cleartext
+    assert 'Set label to "low".' in result.cleartext
+    assert 'return "none".' in result.cleartext

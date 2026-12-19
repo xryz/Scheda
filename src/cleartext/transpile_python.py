@@ -87,6 +87,19 @@ def _render_statement(
             )
             return None
         name = statement.targets[0].id
+        if isinstance(statement.value, ast.IfExp):
+            conditional = _render_ifexp_statement(
+                statement=statement,
+                target_prefix=f"Set {name} to ",
+                suffix=".",
+                expression=statement.value,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if conditional is not None:
+                return conditional
         expression = _render_expression(statement.value, local_function_signatures)
         if expression is None:
             _add_unsupported(
@@ -107,6 +120,19 @@ def _render_statement(
             return None
         if statement.value is None:
             return []
+        if isinstance(statement.value, ast.IfExp):
+            conditional = _render_ifexp_statement(
+                statement=statement,
+                target_prefix=f"Set {statement.target.id} to ",
+                suffix=".",
+                expression=statement.value,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if conditional is not None:
+                return conditional
         expression = _render_expression(statement.value, local_function_signatures)
         if expression is None:
             _add_unsupported(
@@ -229,6 +255,19 @@ def _render_statement(
                 "Top-level return is not supported.",
             )
             return None
+        if isinstance(statement.value, ast.IfExp):
+            conditional = _render_ifexp_statement(
+                statement=statement,
+                target_prefix="return ",
+                suffix=".",
+                expression=statement.value,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if conditional is not None:
+                return conditional
         rendered = _render_expression(statement.value, local_function_signatures)
         if rendered is None:
             _add_unsupported(
@@ -782,6 +821,41 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             if not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
                 return True
     return False
+
+
+def _render_ifexp_statement(
+    *,
+    statement: ast.stmt,
+    target_prefix: str,
+    suffix: str,
+    expression: ast.IfExp,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    condition_result = _render_condition_with_prelude(
+        statement=statement,
+        expression=expression.test,
+        prefix=prefix,
+        indent=indent,
+        in_function=in_function,
+        local_function_signatures=local_function_signatures,
+    )
+    if condition_result is None:
+        return None
+    condition_prelude, condition = condition_result
+    then_value = _render_expression(expression.body, local_function_signatures)
+    else_value = _render_expression(expression.orelse, local_function_signatures)
+    if then_value is None or else_value is None:
+        return None
+    return [
+        *condition_prelude,
+        f"{prefix}If {condition}:",
+        f"{prefix}  {target_prefix}{then_value}{suffix}",
+        f"{prefix}Otherwise:",
+        f"{prefix}  {target_prefix}{else_value}{suffix}",
+    ]
 
 
 def _render_condition_with_prelude(
