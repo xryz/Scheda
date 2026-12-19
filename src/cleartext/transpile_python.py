@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 _FUNCTION_NAME_MAP: dict[str, str] = {
     "range": "range numbers",
+    "str": "text of",
+    "len": "length of",
 }
 
 _MODULE_LIBRARY_MAP: dict[str, str] = {
@@ -694,6 +696,23 @@ def _render_expression(
             return None
         return f"{left} {operator} {right}"
 
+    if isinstance(expression, ast.JoinedStr):
+        rendered_parts: list[str] = []
+        for part in expression.values:
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                rendered_parts.append(json.dumps(part.value, ensure_ascii=False))
+                continue
+            if isinstance(part, ast.FormattedValue):
+                if part.conversion != -1 or part.format_spec is not None:
+                    return None
+                inner = _render_expression(part.value, local_function_signatures)
+                if inner is None or " using " in inner:
+                    return None
+                rendered_parts.append(f"text of using {inner}")
+                continue
+            return None
+        return f"join text using [{', '.join(rendered_parts)}] and \"\""
+
     if isinstance(expression, ast.BoolOp) and len(expression.values) == 2:
         rendered_values: list[str] = []
         for value in expression.values:
@@ -817,6 +836,11 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 return True
         if isinstance(node, ast.Constant) and node.value is None:
             return True
+        if isinstance(node, ast.JoinedStr):
+            return True
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in {"str", "len"}:
+                return True
         if isinstance(node, ast.Subscript) and not isinstance(node.ctx, (ast.Store, ast.Del)):
             if not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
                 return True

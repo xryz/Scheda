@@ -5208,3 +5208,20 @@ def test_function_without_return_is_a_procedure() -> None:
     namespace: dict = {}
     exec(python, namespace)
     assert namespace["announce"]() is None
+
+
+def test_string_concatenation_and_nested_library_call_in_list() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using io.\n"
+        "using reverse.\n"
+        "Set label to \"a\" plus \"b\".\n"
+        "Set x to 7.\n"
+        "Set line to join text using [\"value: \", text of using x] and \"\".\n"
+        "Show label.\n"
+        "Show line.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["label"] == "ab"
+    assert namespace["line"] == "value: 7"

@@ -756,6 +756,7 @@ def _split_last_outside_string(text: str, phrase: str) -> tuple[str, str] | None
     in_string = False
     escaped = False
     matches: list[int] = []
+    depth = 0
     index = 0
     while index < len(text):
         char = text[index]
@@ -772,7 +773,15 @@ def _split_last_outside_string(text: str, phrase: str) -> tuple[str, str] | None
             in_string = True
             index += 1
             continue
-        if text.startswith(phrase, index):
+        if char in "([{":
+            depth += 1
+            index += 1
+            continue
+        if char in ")]}":
+            depth = max(depth - 1, 0)
+            index += 1
+            continue
+        if depth == 0 and text.startswith(phrase, index):
             matches.append(index)
             index += len(phrase)
             continue

@@ -333,7 +333,7 @@ def test_transpile_python_source_supports_method_property_and_map_access() -> No
     assert result.unsupported == ()
     assert 'Set status to method get on obj with "status".' in result.cleartext
     assert 'Set label to payload["name"].' in result.cleartext
-    assert "Set size to len using property items on obj." in result.cleartext
+    assert "Set size to length of using property items on obj." in result.cleartext
     assert "Call method close on obj." in result.cleartext
 
 
@@ -443,3 +443,19 @@ def test_transpile_python_source_supports_membership_and_boolean_identity() -> N
     assert "includes item using items and item" in result.cleartext
     assert "flag is equal to true" in result.cleartext
     assert "using reverse." in result.cleartext
+
+
+def test_transpile_python_source_supports_fstrings_and_text_helpers() -> None:
+    result = transpile_python_source(
+        "def describe(value, items):\n"
+        "    label = str(value)\n"
+        "    count = len(items)\n"
+        "    message = f\"value: {value}!\"\n"
+        "    return message\n"
+    )
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    assert "Set label to text of using value." in result.cleartext
+    assert "Set count to length of using items." in result.cleartext
+    assert 'join text using ["value: ", text of using value, "!"] and "".' in result.cleartext

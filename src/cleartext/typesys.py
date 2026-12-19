@@ -482,6 +482,10 @@ class TypeChecker:
             left = self._check_expression(expression.left, env, functions)
             right = self._check_expression(expression.right, env, functions)
             if expression.operator in {"+", "-", "*", "/"}:
+                if (expression.operator == "+"
+                        and left in STRING_LIKE_TYPE_NAMES
+                        and right in STRING_LIKE_TYPE_NAMES):
+                    return self._remember_expression_type(expression, "string")
                 if not (_is_number(left) and _is_number(right)):
                     raise type_error("Arithmetic expressions require numbers.", expression.span)
                 if "number" in {left, right}:
