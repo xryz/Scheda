@@ -5295,6 +5295,142 @@ def _render_statement(
                     f"{prefix}Set {exception_raise_temp} to halt using {exception_message_temp}."
                 )
                 return exception_lines
+        if (isinstance(exc, ast.Call)
+                and isinstance(exc.func, ast.Name)
+                and exc.func.id not in {"SystemExit", "KeyboardInterrupt", "GeneratorExit"}
+                and (exc.keywords or any(isinstance(argument, ast.Starred) for argument in exc.args))):
+            keyword_raise_lines: list[str] = [*cause_lines]
+            has_starred_raise_args = any(
+                isinstance(argument, ast.Starred) for argument in exc.args
+            )
+            if has_starred_raise_args:
+                raise_args_temp = f"__ct_raise_args_{statement.lineno}"
+                keyword_raise_lines.append(f"{prefix}Set {raise_args_temp} to [].")
+                for raise_index, raise_argument in enumerate(exc.args):
+                    starred_raise = isinstance(raise_argument, ast.Starred)
+                    raise_expression = (
+                        raise_argument.value if starred_raise else raise_argument
+                    )
+                    lowered_raise_argument = _render_expression_with_prelude(
+                        statement=statement, expression=raise_expression, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_raise_argument is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "Raise message is not in the supported Python subset.",
+                        )
+                        return None
+                    raise_prelude, raise_text = lowered_raise_argument
+                    keyword_raise_lines.extend(raise_prelude)
+                    raise_temp = f"__ct_raise_arg_{statement.lineno}_{raise_index}"
+                    keyword_raise_lines.append(
+                        f"{prefix}Set {raise_temp} to {raise_text}."
+                    )
+                    if starred_raise:
+                        star_list_temp = f"__ct_raise_star_{statement.lineno}_{raise_index}"
+                        keyword_raise_lines.append(
+                            f"{prefix}Set {star_list_temp} to list from using {raise_temp}."
+                        )
+                        keyword_raise_lines.append(
+                            f"{prefix}Set {raise_args_temp} to list joined using "
+                            f"{raise_args_temp} and {star_list_temp}."
+                        )
+                    else:
+                        keyword_raise_lines.append(
+                            f"{prefix}Set {raise_args_temp} to list joined using "
+                            f"{raise_args_temp} and [{raise_temp}]."
+                        )
+                if exc.keywords:
+                    raise_options = _render_prelude_options_map(
+                        statement=statement,
+                        keywords=exc.keywords,
+                        prefix=prefix,
+                        indent=indent,
+                        in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                        prelude=keyword_raise_lines,
+                        line=statement.lineno,
+                        col=statement.col_offset,
+                        temp_prefix="raisekw",
+                    )
+                    if raise_options is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "Raise message is not in the supported Python subset.",
+                        )
+                        return None
+                    keyword_raise_lines.append(
+                        f"{prefix}Set {raise_args_temp} to list joined using "
+                        f"{raise_args_temp} and [{raise_options}]."
+                    )
+                raise_message_temp = f"__ct_raise_msg_{statement.lineno}"
+                raise_temp_final = f"__ct_raise_{statement.lineno}"
+                keyword_raise_lines.append(
+                    f"{prefix}Set {raise_message_temp} to exception arguments text using "
+                    f"{raise_args_temp}."
+                )
+                keyword_raise_lines.append(
+                    f"{prefix}Set {raise_temp_final} to halt using {raise_message_temp}."
+                )
+                return keyword_raise_lines
+            rendered_keyword_raise_args: list[str] = []
+            for raise_index, raise_argument in enumerate(exc.args):
+                lowered_raise_argument = _render_expression_with_prelude(
+                    statement=statement, expression=raise_argument, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_raise_argument is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Raise message is not in the supported Python subset.",
+                    )
+                    return None
+                raise_prelude, raise_text = lowered_raise_argument
+                keyword_raise_lines.extend(raise_prelude)
+                if _has_nesting_hazard(raise_text):
+                    raise_temp = f"__ct_raise_arg_{statement.lineno}_{raise_index}"
+                    keyword_raise_lines.append(
+                        f"{prefix}Set {raise_temp} to {raise_text}."
+                    )
+                    raise_text = raise_temp
+                rendered_keyword_raise_args.append(raise_text)
+            if exc.keywords:
+                raise_options = _render_prelude_options_map(
+                    statement=statement,
+                    keywords=exc.keywords,
+                    prefix=prefix,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    prelude=keyword_raise_lines,
+                    line=statement.lineno,
+                    col=statement.col_offset,
+                    temp_prefix="raisekw",
+                )
+                if raise_options is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Raise message is not in the supported Python subset.",
+                    )
+                    return None
+                rendered_keyword_raise_args.append(raise_options)
+            raise_message_temp = f"__ct_raise_msg_{statement.lineno}"
+            raise_temp_final = f"__ct_raise_{statement.lineno}"
+            keyword_raise_lines.append(
+                f"{prefix}Set {raise_message_temp} to exception arguments text using "
+                f"[{', '.join(rendered_keyword_raise_args)}]."
+            )
+            keyword_raise_lines.append(
+                f"{prefix}Set {raise_temp_final} to halt using {raise_message_temp}."
+            )
+            return keyword_raise_lines
         if not (
             isinstance(exc, ast.Call)
             and isinstance(exc.func, ast.Name)

@@ -3107,6 +3107,31 @@ def test_transpile_python_source_lowers_multi_argument_raise_calls() -> None:
     assert "(2, 'No such file')" in namespace["run"]()
 
 
+def test_transpile_python_source_lowers_keyword_and_starred_raises() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(values):\n"
+        "    try:\n"
+        "        try:\n"
+        "            raise ValueError(\"too big\", 3, scope=\"tip\")\n"
+        "        except Exception:\n"
+        "            raise ValueError(*values)\n"
+        "    except Exception as error:\n"
+        "        return str(error)\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert '{"scope": __ct_raisekw_' in result.cleartext
+    assert "Set __ct_raise_args_" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    output = namespace["run"](["a", 5])
+    assert "('a', 5)" in output
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
