@@ -2867,6 +2867,38 @@ def test_transpile_python_source_lowers_try_except_finally() -> None:
     assert namespace["run"]() == ["body", "handled", "finally", "handler", "fin2", "outer"]
 
 
+def test_transpile_python_source_checks_exception_types_with_isinstance() -> None:
+    from cleartext.compiler import compile_source
+    import json
+    import re
+
+    source = (
+        "import json\n"
+        "import re\n"
+        "\n"
+        "\n"
+        "def check(error):\n"
+        "    if isinstance(error, json.JSONDecodeError):\n"
+        "        return \"json\"\n"
+        "    if isinstance(error, (re.error, ValueError)):\n"
+        "        return \"other\"\n"
+        "    return \"none\"\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'is instance of using error and "json.JSONDecodeError"' in result.cleartext
+    assert 'is instance of using error and "re.error"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    check = namespace["check"]
+    assert check(json.JSONDecodeError("x", "", 0)) == "json"
+    assert check(re.error("y")) == "other"
+    assert check(ValueError("z")) == "other"
+    assert check(1) == "none"
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

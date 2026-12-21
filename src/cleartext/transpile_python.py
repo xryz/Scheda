@@ -2047,10 +2047,21 @@ def transpile_python_source(
                 and isinstance(raise_node.exc, ast.Call)
                 and isinstance(raise_node.exc.func, ast.Attribute)):
             exception_type_nodes.add(id(raise_node.exc.func))
+    isinstance_type_nodes: set[int] = set()
+    for call_node in ast.walk(tree):
+        if (isinstance(call_node, ast.Call)
+                and isinstance(call_node.func, ast.Name)
+                and call_node.func.id == "isinstance"
+                and len(call_node.args) >= 2):
+            for type_subnode in ast.walk(call_node.args[1]):
+                if isinstance(type_subnode, ast.Attribute):
+                    isinstance_type_nodes.add(id(type_subnode))
     for attribute_node in ast.walk(tree):
         if not isinstance(attribute_node, ast.Attribute):
             continue
         if id(attribute_node) in exception_type_nodes:
+            continue
+        if id(attribute_node) in isinstance_type_nodes:
             continue
         if id(attribute_node) in annotation_nodes:
             continue
@@ -2127,6 +2138,14 @@ def transpile_python_source(
                 and target.slice.upper is None
                 and target.slice.step is None
                 for target in name_node.targets
+            ))
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
+            and name_node.func.id == "isinstance"
+            and len(name_node.args) >= 2
+            and any(
+                helper is not None and helper.startswith("__isinstance__:")
+                for helper in (_isinstance_helper_names(name_node.args[1]) or [])
             ))
         or (isinstance(name_node, ast.Attribute)
             and isinstance(name_node.value, ast.Name)
@@ -11548,22 +11567,34 @@ def _isinstance_helper_name_for(type_name: str) -> str | None:
     helper = _ISINSTANCE_HELPERS.get(type_name)
     if helper is not None:
         return helper
+    if type_name in _BUILTIN_EXCEPTION_BASES:
+        return f"__isinstance__:{type_name}"
     if (type_name in _CLASS_NAMES
             or type_name in _PROJECT_IMPORTED_CLASS_NAMES):
         return f"__isinstance__:{type_name}"
     return None
 
 
-def _isinstance_helper_names(type_node: ast.expr) -> list[str] | None:
+def _single_isinstance_helper(type_node: ast.expr) -> str | None:
     if isinstance(type_node, ast.Name):
-        helper = _isinstance_helper_name_for(type_node.id)
+        return _isinstance_helper_name_for(type_node.id)
+    if isinstance(type_node, ast.Attribute):
+        module_path = _imported_module_path(type_node)
+        if module_path and "." in module_path:
+            root = module_path.split(".", 1)[0]
+            if root in _TRANSLATED_MODULES:
+                return f"__isinstance__:{module_path}"
+    return None
+
+
+def _isinstance_helper_names(type_node: ast.expr) -> list[str] | None:
+    if isinstance(type_node, (ast.Name, ast.Attribute)):
+        helper = _single_isinstance_helper(type_node)
         return [helper] if helper is not None else None
     if isinstance(type_node, (ast.Tuple, ast.List)):
         helpers: list[str] = []
         for element in type_node.elts:
-            if not isinstance(element, ast.Name):
-                return None
-            helper = _isinstance_helper_name_for(element.id)
+            helper = _single_isinstance_helper(element)
             if helper is None:
                 return None
             helpers.append(helper)
