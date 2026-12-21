@@ -1222,8 +1222,8 @@ def test_transpile_python_source_reports_used_mapped_and_nested_imports() -> Non
     assert any("not translated" in pattern.message for pattern in nested.unsupported)
     unmapped_nested = transpile_python_source(
         "def run():\n"
-        "    from uuid import uuid4\n"
-        "    return uuid4()\n"
+        "    from sqlite3 import connect\n"
+        "    return connect()\n"
     )
     assert any("Unsupported import module" in pattern.message
                for pattern in unmapped_nested.unsupported)
@@ -2959,3 +2959,44 @@ def test_transpile_python_source_lowers_contextlib_managers() -> None:
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == "5:ok"
+
+
+def test_transpile_python_source_lowers_uuid_and_shutil(tmp_path) -> None:
+    from cleartext.compiler import compile_source
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.txt").write_text("hi", encoding="utf-8")
+
+    result = transpile_python_source(
+        "import uuid\n"
+        "import shutil\n"
+        "\n"
+        "\n"
+        "def run(base):\n"
+        "    token = uuid.uuid4()\n"
+        "    name = uuid.uuid5(uuid.NAMESPACE_URL, \"example.com\")\n"
+        "    text = str(token)\n"
+        "    parsed = uuid.UUID(text)\n"
+        "    where = shutil.which(\"sh\")\n"
+        "    shutil.copytree(base + \"/src\", base + \"/dst\")\n"
+        "    shutil.copy2(base + \"/src/a.txt\", base + \"/moved.txt\")\n"
+        "    shutil.copyfile(base + \"/src/a.txt\", base + \"/only.txt\")\n"
+        "    return (len(text) == 36 and str(parsed) == text\n"
+        "            and len(str(name)) == 36 and where is not None)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Set token to new uuid." in result.cleartext
+    assert '  Set name to uuid5 namespaced using uuid namespace url, "example.com".' in result.cleartext
+    assert '  Set where to find executable path using "sh".' in result.cleartext
+    assert "Call copy directory tree using " in result.cleartext
+    assert "Call copy file using " in result.cleartext
+    assert "Call copy file contents using " in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"](str(tmp_path)) is True
+    assert (tmp_path / "dst" / "a.txt").read_text(encoding="utf-8") == "hi"
+    assert (tmp_path / "moved.txt").exists()
+    assert (tmp_path / "only.txt").exists()

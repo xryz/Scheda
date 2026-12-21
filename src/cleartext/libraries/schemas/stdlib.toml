@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import asyncio", "import builtins", "import contextlib", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import asyncio", "import builtins", "import contextlib", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -2131,3 +2131,171 @@ symbol_name = "stdlib.exit_stack"
 parameter_types = []
 return_type = "unknown"
 python_expression = 'contextlib.ExitStack()'
+
+
+# --- Python module story (2026-12-21): uuid and shutil ---
+
+[[functions]]
+source_name = "new uuid"
+category = "identity"
+concepts = ["random uuid"]
+keywords = ["uuid", "uuid4", "identifier"]
+examples = ["Set token to new uuid."]
+symbol_name = "stdlib.new_uuid"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'uuid.uuid4()'
+
+[[functions]]
+source_name = "uuid from text"
+category = "identity"
+concepts = ["uuid parsing"]
+keywords = ["uuid", "UUID", "parse"]
+examples = ["Set token to uuid from text using text."]
+symbol_name = "stdlib.uuid_from_text"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'uuid.UUID(str({arg0}))'
+
+[[functions]]
+source_name = "uuid3 namespaced"
+category = "identity"
+concepts = ["namespaced uuid3"]
+keywords = ["uuid", "uuid3"]
+examples = ["Set token to uuid3 using namespace and name."]
+symbol_name = "stdlib.uuid3"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'uuid.uuid3({arg0}, {arg1})'
+
+[[functions]]
+source_name = "uuid5 namespaced"
+category = "identity"
+concepts = ["namespaced uuid5"]
+keywords = ["uuid", "uuid5"]
+examples = ["Set token to uuid5 using namespace and name."]
+symbol_name = "stdlib.uuid5"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'uuid.uuid5({arg0}, {arg1})'
+
+[[functions]]
+source_name = "uuid namespace url"
+category = "identity"
+concepts = ["uuid url namespace"]
+keywords = ["uuid", "NAMESPACE_URL"]
+examples = ["Set ns to uuid namespace url."]
+symbol_name = "stdlib.uuid_namespace_url"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'uuid.NAMESPACE_URL'
+
+[[functions]]
+source_name = "uuid namespace dns"
+category = "identity"
+concepts = ["uuid dns namespace"]
+keywords = ["uuid", "NAMESPACE_DNS"]
+examples = ["Set ns to uuid namespace dns."]
+symbol_name = "stdlib.uuid_namespace_dns"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'uuid.NAMESPACE_DNS'
+
+[[functions]]
+source_name = "uuid namespace oid"
+category = "identity"
+concepts = ["uuid oid namespace"]
+keywords = ["uuid", "NAMESPACE_OID"]
+examples = ["Set ns to uuid namespace oid."]
+symbol_name = "stdlib.uuid_namespace_oid"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'uuid.NAMESPACE_OID'
+
+[[functions]]
+source_name = "uuid namespace x500"
+category = "identity"
+concepts = ["uuid x500 namespace"]
+keywords = ["uuid", "NAMESPACE_X500"]
+examples = ["Set ns to uuid namespace x500."]
+symbol_name = "stdlib.uuid_namespace_x500"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'uuid.NAMESPACE_X500'
+
+[[functions]]
+source_name = "find executable path"
+category = "filesystem"
+concepts = ["executable lookup"]
+keywords = ["shutil", "which", "executable"]
+examples = ["Set where to find executable path using \"git\"."]
+symbol_name = "stdlib.find_executable_path"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'shutil.which({arg0})'
+
+[[functions]]
+source_name = "copy file only"
+category = "filesystem"
+concepts = ["file copy"]
+keywords = ["shutil", "copy"]
+examples = ["Set ok to copy file only using src and dst."]
+symbol_name = "stdlib.copy_file_only"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '(shutil.copy({arg0}, {arg1}) and True)'
+
+[[functions]]
+source_name = "copy file contents"
+category = "filesystem"
+concepts = ["file contents copy"]
+keywords = ["shutil", "copyfile"]
+examples = ["Set ok to copy file contents using src and dst."]
+symbol_name = "stdlib.copy_file_contents"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '(shutil.copyfile({arg0}, {arg1}) and True)'
+
+[[functions]]
+source_name = "copy directory tree"
+category = "filesystem"
+concepts = ["directory tree copy"]
+keywords = ["shutil", "copytree"]
+examples = ["Set ok to copy directory tree using src and dst."]
+symbol_name = "stdlib.copy_directory_tree"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'shutil.copytree({arg0}, {arg1})'
+
+[[functions]]
+source_name = "move path"
+category = "filesystem"
+concepts = ["path move"]
+keywords = ["shutil", "move"]
+examples = ["Set ok to move path using src and dst."]
+symbol_name = "stdlib.move_path"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'shutil.move({arg0}, {arg1})'
+
+[[functions]]
+source_name = "terminal size"
+category = "system"
+concepts = ["terminal dimensions"]
+keywords = ["shutil", "get_terminal_size"]
+examples = ["Set size to terminal size."]
+symbol_name = "stdlib.terminal_size"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'shutil.get_terminal_size()'
+
+[[functions]]
+source_name = "disk usage"
+category = "filesystem"
+concepts = ["disk usage"]
+keywords = ["shutil", "disk_usage"]
+examples = ["Set usage to disk usage using \"/\"."]
+symbol_name = "stdlib.disk_usage"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'shutil.disk_usage({arg0})'

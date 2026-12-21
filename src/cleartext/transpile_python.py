@@ -62,7 +62,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 
 _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
-    "logging", "pathlib", "contextlib",
+    "logging", "pathlib", "contextlib", "uuid", "shutil",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -93,6 +93,10 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("uuid", "uuid4"), ("uuid", "uuid3"), ("uuid", "uuid5"), ("uuid", "UUID"),
+    ("shutil", "which"), ("shutil", "rmtree"), ("shutil", "copy2"),
+    ("shutil", "copy"), ("shutil", "copyfile"), ("shutil", "copytree"),
+    ("shutil", "move"), ("shutil", "get_terminal_size"), ("shutil", "disk_usage"),
     ("contextlib", "suppress"), ("contextlib", "contextmanager"),
     ("contextlib", "nullcontext"),
     ("contextlib", "closing"), ("contextlib", "redirect_stdout"),
@@ -112,6 +116,10 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "name"): "os name",
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
+    ("uuid", "NAMESPACE_URL"): "uuid namespace url",
+    ("uuid", "NAMESPACE_DNS"): "uuid namespace dns",
+    ("uuid", "NAMESPACE_OID"): "uuid namespace oid",
+    ("uuid", "NAMESPACE_X500"): "uuid namespace x500",
     ("datetime", "UTC"): "utc timezone",
     ("datetime", "timezone"): "datetime timezone type",
     ("datetime.timezone", "utc"): "utc timezone",
@@ -287,6 +295,32 @@ def _module_call_shape(
         if arguments[1] == "utc timezone":
             return "utc datetime from unix seconds", [arguments[0]]
         return "datetime from unix seconds in zone", arguments
+    if key == ("uuid", "uuid4") and count == 0:
+        return "new uuid", []
+    if key == ("uuid", "UUID") and count == 1:
+        return "uuid from text", arguments
+    if key == ("uuid", "uuid3") and count == 2:
+        return "uuid3 namespaced", arguments
+    if key == ("uuid", "uuid5") and count == 2:
+        return "uuid5 namespaced", arguments
+    if key == ("shutil", "which") and count == 1:
+        return "find executable path", arguments
+    if key == ("shutil", "rmtree") and count == 1:
+        return "remove directory", arguments
+    if key == ("shutil", "copy2") and count == 2:
+        return "copy file", arguments
+    if key == ("shutil", "copy") and count == 2:
+        return "copy file only", arguments
+    if key == ("shutil", "copyfile") and count == 2:
+        return "copy file contents", arguments
+    if key == ("shutil", "copytree") and count == 2:
+        return "copy directory tree", arguments
+    if key == ("shutil", "move") and count == 2:
+        return "move path", arguments
+    if key == ("shutil", "get_terminal_size") and count == 0:
+        return "terminal size", []
+    if key == ("shutil", "disk_usage") and count == 1:
+        return "disk usage", arguments
     if key == ("contextlib", "nullcontext") and count == 0:
         return "null context", []
     if key == ("contextlib", "nullcontext") and count == 1:
