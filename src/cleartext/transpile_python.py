@@ -2666,12 +2666,11 @@ def _render_class_statement(
 
     for member in members:
         arguments = member.args
-        if (arguments.posonlyargs
-                or arguments.vararg is not None or arguments.kwarg is not None):
+        if arguments.posonlyargs:
             _add_unsupported(
                 unsupported,
                 member,
-                "Method parameters with varargs are not supported in transpile subset.",
+                "Positional-only method parameters are not supported in transpile subset.",
             )
             return None
         if member.name in static_members:
@@ -2791,7 +2790,17 @@ def _render_class_statement(
         member_parameters = (
             member.args.args if member.name in static_members else member.args.args[1:]
         )
-        for argument in [*member_parameters, *member.args.kwonlyargs]:
+        for argument in member_parameters:
+            lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
+        if member.args.vararg is not None:
+            lines.append(
+                f"{member_prefix}  expect {member.args.vararg.arg} as iterable[unknown]."
+            )
+        if member.args.kwarg is not None:
+            lines.append(
+                f"{member_prefix}  expect {member.args.kwarg.arg} as unknown."
+            )
+        for argument in member.args.kwonlyargs:
             lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
         body_lines: list[str] = []
         _RENDERING_EXCEPTION_CLASS = synthetic_exception
@@ -6032,6 +6041,24 @@ def _render_expression(
             )
             if rendered_collection is None or _has_nesting_hazard(rendered_collection):
                 return None
+            method_variadic_signature = _METHOD_SIGNATURES.get(
+                expression.func.attr
+            )
+            if (method_variadic_signature is not None
+                    and (method_variadic_signature.vararg_name is not None
+                         or method_variadic_signature.kwarg_name is not None)):
+                variadic_method_texts = _render_variadic_call_direct(
+                    expression, method_variadic_signature,
+                    local_function_signatures,
+                )
+                if variadic_method_texts is None:
+                    return None
+                if not variadic_method_texts:
+                    return f"method {expression.func.attr} on {rendered_collection}"
+                return (
+                    f"method {expression.func.attr} on {rendered_collection} with "
+                    + _join_call_arguments(variadic_method_texts)
+                )
             rendered_args: list[str] = []
             for arg in expression.args:
                 rendered = _render_expression(arg, local_function_signatures)
@@ -8567,6 +8594,27 @@ def _render_expression_with_prelude(
             recv_prelude, recv_text = lowered
             prelude.extend(recv_prelude)
             prelude.append(f"{prefix}Set {recv_temp} to {recv_text}.")
+            method_variadic_signature = _METHOD_SIGNATURES.get(
+                expression.func.attr
+            )
+            if (method_variadic_signature is not None
+                    and (method_variadic_signature.vararg_name is not None
+                         or method_variadic_signature.kwarg_name is not None)):
+                variadic_method_texts = _render_variadic_call_prelude(
+                    statement=statement, expression=expression,
+                    signature=method_variadic_signature, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    prelude=prelude, line=line, col=col,
+                )
+                if variadic_method_texts is None:
+                    return None
+                if not variadic_method_texts:
+                    return prelude, f"method {expression.func.attr} on {recv_temp}"
+                return prelude, (
+                    f"method {expression.func.attr} on {recv_temp} with "
+                    + _join_call_arguments(variadic_method_texts)
+                )
             expanded = _expand_call_spreads(expression)
             if expanded is None:
                 return None
@@ -10289,13 +10337,16 @@ def _collect_class_signatures(
             if not isinstance(child, ast.FunctionDef):
                 continue
             arguments = child.args
-            if (arguments.posonlyargs
-                    or arguments.vararg is not None or arguments.kwarg is not None):
+            if arguments.posonlyargs:
                 continue
             parameters = arguments.args[1:]
-            parameter_names = tuple(argument.arg for argument in parameters)
+            parameter_names = tuple(
+                argument.arg
+                for argument in [*parameters, *arguments.kwonlyargs]
+            )
+            positional_count = len(parameters)
             default_values = tuple(arguments.defaults)
-            if len(default_values) > len(parameter_names):
+            if len(default_values) > positional_count:
                 continue
             keyword_defaults = tuple(
                 (keyword_argument.arg, keyword_default)
@@ -10306,11 +10357,19 @@ def _collect_class_signatures(
             )
             signature = LocalFunctionSignature(
                 parameter_names=parameter_names,
-                required_parameter_count=len(parameter_names) - len(default_values),
+                required_parameter_count=positional_count - len(default_values),
                 default_values=default_values,
                 keyword_defaults=keyword_defaults,
-                positional_parameter_count=len(parameter_names),
-                required_positional_count=len(parameter_names) - len(default_values),
+                positional_parameter_count=positional_count,
+                required_positional_count=positional_count - len(default_values),
+                vararg_name=(
+                    arguments.vararg.arg
+                    if arguments.vararg is not None else None
+                ),
+                kwarg_name=(
+                    arguments.kwarg.arg
+                    if arguments.kwarg is not None else None
+                ),
             )
             if child.name == "__init__":
                 constructors.setdefault(node.name, signature)

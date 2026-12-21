@@ -2462,6 +2462,37 @@ def test_transpile_python_source_lowers_variadic_functions_and_list_calls() -> N
     ]
 
 
+def test_transpile_python_source_lowers_class_variadic_constructor_and_methods() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Bag:\n"
+        "    def __init__(self, base, **options):\n"
+        "        self.base = base\n"
+        "        self.options = options\n"
+        "\n"
+        "    def add(self, *values, **opts):\n"
+        "        return [self.base, values, opts, len(self.options)]\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    bag = Bag(10, label=\"x\")\n"
+        "    return [bag.add(1, 2, k=3), bag.add()]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Set bag to Bag using 10, {\"label\": \"x\"}." in result.cleartext
+    assert "method add on bag with [1, 2], {\"k\": 3}." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [
+        [10, [1, 2], {"k": 3}, 1],
+        [10, [], {}, 1],
+    ]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
