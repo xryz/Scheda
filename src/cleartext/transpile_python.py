@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 import json
 import string
 from dataclasses import dataclass
+from pathlib import Path
 
 _FUNCTION_NAME_MAP: dict[str, str] = {
     "range": "range numbers",

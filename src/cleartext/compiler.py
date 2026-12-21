@@ -3,7 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 
 from cleartext import ast_nodes as nodes
@@ -282,9 +283,9 @@ class _ResolvedModule:
     usings: list[nodes.Using]
     exported_function_names: list[str]
     functions: list[nodes.FunctionDef]
-    classes: list[nodes.ClassDef] = field(default_factory=list)
-    values: list[nodes.SetStatement] = field(default_factory=list)
-    ordered: list[nodes.Statement] = field(default_factory=list)
+    classes: list[nodes.ClassDef] = dataclass_field(default_factory=list)
+    values: list[nodes.SetStatement] = dataclass_field(default_factory=list)
+    ordered: list[nodes.Statement] = dataclass_field(default_factory=list)
 
 
 def _resolve_program_modules(
