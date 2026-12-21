@@ -4823,13 +4823,6 @@ def _render_statement(
                 "Try must have exactly one except handler for ClearText Otherwise.",
             )
             return None
-        if statement.orelse:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Try-else blocks are not supported in the ClearText subset.",
-            )
-            return None
         if statement.finalbody:
             _add_unsupported(
                 unsupported,
@@ -4853,9 +4846,12 @@ def _render_statement(
                     f"{prefix}# ClearText Try catches any error; handler type {type_name} "
                     "is not enforced."
                 )
-        lines = ([handler_comment] if handler_comment is not None else []) + [
-            f"{prefix}Try:"
-        ]
+        try_else_flag: str | None = (
+            f"__ct_try_else_{statement.lineno}" if statement.orelse else None
+        )
+        lines = ([handler_comment] if handler_comment is not None else []) + (
+            [f"{prefix}Set {try_else_flag} to false."] if try_else_flag else []
+        ) + [f"{prefix}Try:"]
         try_lines: list[str] = []
         for child in statement.body:
             rendered_child = _render_statement(
@@ -4870,6 +4866,8 @@ def _render_statement(
             try_lines.extend(rendered_child)
         if not try_lines:
             try_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
+        if try_else_flag:
+            try_lines.append(f"{prefix}  Set {try_else_flag} to true.")
         lines.extend(try_lines)
         handler_binding = handler.name
         if handler_binding is None and any(
@@ -4902,6 +4900,23 @@ def _render_statement(
         if not handler_lines:
             handler_lines.append(f"{prefix}  Set __ct_noop_{handler.lineno} to 0.")
         lines.extend(handler_lines)
+        if try_else_flag:
+            lines.append(f"{prefix}If check any using [{try_else_flag}]:")
+            else_lines: list[str] = []
+            for child in statement.orelse:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent + 1,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                else_lines.extend(rendered_child)
+            if not else_lines:
+                else_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno}_else to 0.")
+            lines.extend(else_lines)
         return lines
 
     if isinstance(statement, ast.With):

@@ -3230,6 +3230,33 @@ def test_transpile_python_source_lowers_unmapped_translated_module_attributes() 
     assert namespace["run"]() == ["b/c", "a:b", True, True, "0:01:05"]
 
 
+def test_transpile_python_source_lowers_try_except_else() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(flag):\n"
+        "    log = []\n"
+        "    try:\n"
+        "        log.append(\"try\")\n"
+        "        if flag:\n"
+        "            raise ValueError(\"x\")\n"
+        "    except ValueError:\n"
+        "        log.append(\"except\")\n"
+        "    else:\n"
+        "        log.append(\"else\")\n"
+        "    return log\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Set __ct_try_else_3 to false." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"](True) == ["try", "except"]
+    assert namespace["run"](False) == ["try", "else"]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
