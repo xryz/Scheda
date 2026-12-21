@@ -231,6 +231,19 @@ def _ct_vars(value):
 def _ct_errno(name):
     import errno
     return getattr(errno, name)
+
+
+def _ct_module_attribute(module_name, attribute):
+    import importlib
+    target = importlib.import_module(module_name)
+    for part in str(attribute).split("."):
+        target = getattr(target, part)
+    return target
+
+
+def _ct_module_call(module_name, attribute, arguments):
+    target = _ct_module_attribute(module_name, attribute)
+    return target(*list(arguments))
 """
 
 [[functions]]
@@ -6999,3 +7012,25 @@ symbol_name = "stdlib.error_code"
 parameter_types = ["string"]
 return_type = "number"
 python_expression = "_ct_errno({arg0})"
+
+[[functions]]
+source_name = "module attribute"
+category = "module story"
+concepts = ["python module attribute fallback"]
+keywords = ["module", "attribute", "dynamic"]
+examples = ["Set value to module attribute using \"random\" and \"Random\"."]
+symbol_name = "stdlib.module_attribute"
+parameter_types = ["string", "string"]
+return_type = "unknown"
+python_expression = "_ct_module_attribute({arg0}, {arg1})"
+
+[[functions]]
+source_name = "module function"
+category = "module story"
+concepts = ["python module function fallback"]
+keywords = ["module", "function", "dynamic"]
+examples = ["Set value to module function using \"random\" and \"choice\" and [items]."]
+symbol_name = "stdlib.module_function"
+parameter_types = ["string", "string", "iterable[unknown]"]
+return_type = "unknown"
+python_expression = "_ct_module_call({arg0}, {arg1}, {arg2})"

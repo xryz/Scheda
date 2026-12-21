@@ -56,6 +56,13 @@ _ISINSTANCE_HELPERS: dict[str, str] = {
     "bytearray": "is bytes",
 }
 
+_DYNAMIC_MODULES: frozenset[str] = frozenset({
+    "random", "atexit", "mimetypes", "binascii", "difflib", "traceback",
+    "struct", "tomllib", "weakref", "ast", "decimal", "fractions",
+    "statistics", "textwrap", "string", "pprint", "calendar",
+})
+
+
 _MODULE_LIBRARY_MAP: dict[str, str] = {
     "csv": "stdlib",
     "json": "stdlib",
@@ -73,7 +80,9 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
-    "errno",
+    "errno", "random", "atexit", "mimetypes", "binascii", "difflib",
+    "traceback", "struct", "tomllib", "weakref", "ast", "decimal",
+    "fractions", "statistics", "textwrap", "string", "pprint", "calendar",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
     "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil", "httpx",
@@ -393,6 +402,19 @@ def _pattern_method_helper(attribute: str, argument_count: int) -> str | None:
         ("split", 1): "pattern split",
     }
     return table.get((attribute, argument_count))
+
+
+def _render_dynamic_module_call(module_parts: tuple[str, str], arguments: list[str]) -> str:
+    module_name, attribute_name = module_parts
+    return (
+        "module function using "
+        + json.dumps(module_name)
+        + " and "
+        + json.dumps(attribute_name)
+        + " and ["
+        + ", ".join(arguments)
+        + "]"
+    )
 
 
 def _module_call_shape(
@@ -2086,6 +2108,8 @@ def transpile_python_source(
         if module_part in {"re"} and attribute_part in _RE_FLAG_VALUES:
             continue
         if module_part == "errno":
+            continue
+        if module_part.split(".", 1)[0] in _DYNAMIC_MODULES:
             continue
         _add_unsupported(
             unsupported,
@@ -5420,6 +5444,13 @@ def _render_expression(
                 return value_target
             if _FROM_IMPORTS[expression.id] in _PATH_CLASS_KEYS:
                 return _path_callback_reference()
+            if from_module.split(".", 1)[0] in _DYNAMIC_MODULES:
+                return (
+                    "module attribute using "
+                    + json.dumps(from_module)
+                    + " and "
+                    + json.dumps(from_attribute)
+                )
         if (expression.id in _BUILTIN_VALUE_HELPERS
                 and expression.id not in _ASSIGNED_NAMES):
             return _builtin_callback_reference(expression.id)
@@ -5461,6 +5492,13 @@ def _render_expression(
                     return value_target
                 if (module_path_parts[0], module_path_parts[1]) in _PATH_CLASS_KEYS:
                     return _path_callback_reference()
+                if module_path_parts[0].split(".", 1)[0] in _DYNAMIC_MODULES:
+                    return (
+                        "module attribute using "
+                        + json.dumps(module_path_parts[0])
+                        + " and "
+                        + json.dumps(module_path_parts[1])
+                    )
         if _path_like_expression(expression.value):
             path_attribute_helper = _PATH_ATTRIBUTE_HELPERS.get(expression.attr)
             if path_attribute_helper is None:
@@ -6285,6 +6323,9 @@ def _render_expression(
             )
             if module_shape is not None:
                 return _render_module_call(module_shape)
+            if (module_parts[0].split(".", 1)[0] in _DYNAMIC_MODULES
+                    and not expression.keywords):
+                return _render_dynamic_module_call(module_parts, module_arguments)
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
@@ -8813,6 +8854,9 @@ def _render_expression_with_prelude(
             )
             if module_shape is not None:
                 return prelude, _render_module_call(module_shape)
+            if (module_parts[0].split(".", 1)[0] in _DYNAMIC_MODULES
+                    and not expression.keywords):
+                return prelude, _render_dynamic_module_call(module_parts, module_arguments)
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
@@ -10967,6 +11011,8 @@ def _collect_imported_libraries(
                 ) in _MODULE_VALUE_TARGETS:
                     _FROM_IMPORTS[local_name] = (module_path, alias.name)
                 elif module_path == "errno":
+                    _FROM_IMPORTS[local_name] = (module_path, alias.name)
+                elif module_path.split(".", 1)[0] in _DYNAMIC_MODULES:
                     _FROM_IMPORTS[local_name] = (module_path, alias.name)
                 elif local_name in used_names:
                     _add_unsupported(

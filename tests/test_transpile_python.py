@@ -2948,6 +2948,36 @@ def test_transpile_python_source_lowers_errno_constants() -> None:
     assert namespace["run"]() == [True, True]
 
 
+def test_transpile_python_source_lowers_dynamic_pure_stdlib_modules() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import random\n"
+        "from random import choice\n"
+        "import tomllib\n"
+        "import struct\n"
+        "import mimetypes\n"
+        "\n"
+        "\n"
+        "def run(xs):\n"
+        "    a = random.randint(0, 0)\n"
+        "    b = choice(xs)\n"
+        "    c = tomllib.loads(\"[x]\\ny = 1\")[\"x\"][\"y\"]\n"
+        "    d = struct.pack(\">I\", 7)\n"
+        "    e = mimetypes.guess_type(\"a.txt\")[0]\n"
+        "    return [a, b, c, len(d), e]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'module function using "random" and "randint" and [0, 0]' in result.cleartext
+    assert 'module function using "random" and "choice" and [xs]' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]([5]) == [0, 5, 1, 4, "text/plain"]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
