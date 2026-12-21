@@ -3187,3 +3187,35 @@ def test_transpile_python_source_renders_scientific_float_literals_as_decimals()
     )
     assert result.unsupported == ()
     assert "  return 0.000000001." in result.cleartext
+
+
+def test_transpile_python_source_lowers_contextvars_module() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import contextvars\n"
+        "\n"
+        "current = contextvars.ContextVar(\"current\", default=\"none\")\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    current.set(\"a\")\n"
+        "    first = current.get()\n"
+        "    token = current.set(\"b\")\n"
+        "    second = current.get()\n"
+        "    current.reset(token)\n"
+        "    third = current.get()\n"
+        "    snapshot = contextvars.copy_context()\n"
+        "    return first + second + third\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        'Set current to new context variable with default using "current", "none".'
+        in result.cleartext
+    )
+    assert "  Set snapshot to context snapshot." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "aba"

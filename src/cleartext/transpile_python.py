@@ -63,7 +63,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
-    "threading", "subprocess", "base64", "platform", "math",
+    "threading", "subprocess", "base64", "platform", "math", "contextvars",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -94,6 +94,8 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("contextvars", "ContextVar"), ("contextvars", "copy_context"),
+    ("contextvars", "Context"),
     ("base64", "b64encode"), ("base64", "b64decode"),
     ("base64", "urlsafe_b64encode"), ("base64", "urlsafe_b64decode"),
     ("base64", "standard_b64encode"), ("base64", "standard_b64decode"),
@@ -400,6 +402,10 @@ def _module_call_shape(
         return "redirect error text", arguments
     if key == ("contextlib", "ExitStack") and count == 0:
         return "exit stack", []
+    if key == ("contextvars", "copy_context") and count == 0:
+        return "context snapshot", []
+    if key == ("contextvars", "Context") and count == 0:
+        return "new context", []
     if key in {("base64", "b64encode"), ("base64", "standard_b64encode")} and count == 1:
         return "encode base64", arguments
     if key in {("base64", "b64decode"), ("base64", "standard_b64decode")} and count == 1:
@@ -3737,6 +3743,34 @@ def _render_expression(
                 "compile regular expression with flags using "
                 f"{rendered_pattern} and {flags_value}"
             )
+        if module_parts == ("contextvars", "ContextVar"):
+            if not expression.args or len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
+                return None
+            rendered_context_name = _render_expression(
+                expression.args[0], local_function_signatures
+            )
+            if (rendered_context_name is None
+                    or _has_nesting_hazard(rendered_context_name)):
+                return None
+            if not expression.keywords:
+                return (
+                    "new context variable using " + rendered_context_name
+                )
+            if (len(expression.keywords) != 1
+                    or expression.keywords[0].arg != "default"):
+                return None
+            rendered_context_default = _render_expression(
+                expression.keywords[0].value, local_function_signatures
+            )
+            if (rendered_context_default is None
+                    or _has_nesting_hazard(rendered_context_default)):
+                return None
+            return (
+                "new context variable with default using "
+                + _join_call_arguments(
+                    [rendered_context_name, rendered_context_default]
+                )
+            )
         if module_parts in {
             ("subprocess", "run"), ("subprocess", "Popen"),
             ("subprocess", "check_output"), ("subprocess", "check_call"),
@@ -5163,6 +5197,41 @@ def _render_expression_with_prelude(
             return pattern_prelude, (
                 "compile regular expression with flags using "
                 f"{pattern_text} and {flags_value}"
+            )
+        if module_parts == ("contextvars", "ContextVar"):
+            if not expression.args or len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
+                return None
+            context_prelude: list[str] = []
+            lowered_context_name = _render_expression_with_prelude(
+                statement=statement, expression=expression.args[0], prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_context_name is None:
+                return None
+            name_prelude, name_text = lowered_context_name
+            context_prelude.extend(name_prelude)
+            name_temp = f"__ct_arg_{line}_{col}_0"
+            context_prelude.append(f"{prefix}Set {name_temp} to {name_text}.")
+            if not expression.keywords:
+                return context_prelude, "new context variable using " + name_temp
+            if (len(expression.keywords) != 1
+                    or expression.keywords[0].arg != "default"):
+                return None
+            lowered_context_default = _render_expression_with_prelude(
+                statement=statement, expression=expression.keywords[0].value,
+                prefix=prefix, indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_context_default is None:
+                return None
+            default_prelude, default_text = lowered_context_default
+            context_prelude.extend(default_prelude)
+            default_temp = f"__ct_arg_{line}_{col}_1"
+            context_prelude.append(f"{prefix}Set {default_temp} to {default_text}.")
+            return context_prelude, (
+                "new context variable with default using "
+                + _join_call_arguments([name_temp, default_temp])
             )
         if module_parts in {
             ("subprocess", "run"), ("subprocess", "Popen"),

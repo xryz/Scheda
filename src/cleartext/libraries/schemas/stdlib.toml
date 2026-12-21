@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import asyncio", "import base64", "import builtins", "import contextlib", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import math", "import platform", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import math", "import platform", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -2913,3 +2913,50 @@ symbol_name = "stdlib.nan_constant"
 parameter_types = []
 return_type = "unknown"
 python_expression = 'math.nan'
+
+
+# --- Python module story (2026-12-21): contextvars ---
+
+[[functions]]
+source_name = "new context variable"
+category = "concurrency"
+concepts = ["context variable"]
+keywords = ["contextvars", "ContextVar"]
+examples = ["Set current to new context variable using \"current\"."]
+symbol_name = "stdlib.new_context_variable"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'contextvars.ContextVar({arg0})'
+
+[[functions]]
+source_name = "new context variable with default"
+category = "concurrency"
+concepts = ["context variable with default value"]
+keywords = ["contextvars", "ContextVar", "default"]
+examples = ["Set current to new context variable with default using \"current\" and nil."]
+symbol_name = "stdlib.new_context_variable_with_default"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'contextvars.ContextVar({arg0}, default={arg1})'
+
+[[functions]]
+source_name = "context snapshot"
+category = "concurrency"
+concepts = ["context snapshot"]
+keywords = ["contextvars", "copy_context"]
+examples = ["Set snapshot to context snapshot."]
+symbol_name = "stdlib.context_snapshot"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'contextvars.copy_context()'
+
+[[functions]]
+source_name = "new context"
+category = "concurrency"
+concepts = ["empty context"]
+keywords = ["contextvars", "Context"]
+examples = ["Set fresh to new context."]
+symbol_name = "stdlib.new_context"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'contextvars.Context()'
