@@ -81,6 +81,7 @@ _BUILTIN_VALUE_HELPERS: dict[str, tuple[int, str]] = {
 _BUILTIN_HELPER_LINES: list[str] = []
 _BUILTIN_HELPER_REFS: dict[str, str] = {}
 _ASSIGNED_NAMES: set[str] = set()
+_PARAMETER_NAMES: set[str] = set()
 _MODULE_STRING_CONSTANTS: dict[str, str] = {}
 
 
@@ -127,31 +128,21 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
             )
     unsupported: list[UnsupportedPattern] = []
     local_function_signatures = _collect_local_function_signatures(tree)
+    _PARAMETER_NAMES.clear()
     for function_statement in ast.walk(tree):
         if not isinstance(function_statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        parameter_names = {
+        _PARAMETER_NAMES.update(
             argument.arg for argument in [
                 *function_statement.args.posonlyargs,
                 *function_statement.args.args,
                 *function_statement.args.kwonlyargs,
             ]
-        }
+        )
         if function_statement.args.vararg is not None:
-            parameter_names.add(function_statement.args.vararg.arg)
+            _PARAMETER_NAMES.add(function_statement.args.vararg.arg)
         if function_statement.args.kwarg is not None:
-            parameter_names.add(function_statement.args.kwarg.arg)
-        if not parameter_names:
-            continue
-        for node in ast.walk(function_statement):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                    and node.func.id in parameter_names
-                    and node.func.id not in local_function_signatures):
-                _add_unsupported(
-                    unsupported,
-                    node,
-                    "Calling a function parameter is not supported in transpile subset.",
-                )
+            _PARAMETER_NAMES.add(function_statement.args.kwarg.arg)
     imported_libraries = _collect_imported_libraries(tree, unsupported)
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
@@ -1397,6 +1388,18 @@ def _render_expression(
                     rendered_arguments.append(rendered_argument)
                 helper = "attribute of" if len(rendered_arguments) == 2 else "attribute of or"
                 return helper + " using " + _join_call_arguments(rendered_arguments)
+            if _is_callback_call_name(function_id, local_function_signatures):
+                if expression.keywords:
+                    return None
+                callback_arguments: list[str] = []
+                for argument in expression.args:
+                    if isinstance(argument, ast.Starred):
+                        return None
+                    rendered_argument = _render_expression(argument, local_function_signatures)
+                    if rendered_argument is None or _has_nesting_hazard(rendered_argument):
+                        return None
+                    callback_arguments.append(rendered_argument)
+                return _render_invoke_callback(function_id, callback_arguments)
             function_name = _render_function_name(function_id)
             rendered_args: list[str] = []
             for arg in expression.args:
@@ -1617,6 +1620,11 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 "round", "enumerate", "zip", "next", "setattr", "object", "getattr",
                 "tuple",
             }:
+                return True
+            if (node.func.id in _ASSIGNED_NAMES or node.func.id in _PARAMETER_NAMES) and (
+                node.func.id not in _FUNCTION_NAME_MAP
+                and node.func.id not in _BUILTIN_VALUE_HELPERS
+            ):
                 return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             if node.func.attr in {
@@ -1888,7 +1896,7 @@ def _render_expression_with_prelude(
             return None
         named_prelude, named_text = lowered
         named_prelude.append(f"{prefix}Set {expression.target.id} to {named_text}.")
-        return named_prelude, expression.target.id
+        return named_prelude, f"check any using [{expression.target.id}]"
     if isinstance(expression, ast.IfExp):
         condition_result = _render_condition_with_prelude(
             statement=statement,
@@ -2255,6 +2263,26 @@ def _render_expression_with_prelude(
                 if function_id == "dict":
                     return [], "{}"
                 return [], "set from using []"
+            if _is_callback_call_name(function_id, local_function_signatures):
+                if expression.keywords:
+                    return None
+                if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                    return None
+                callback_arguments: list[str] = []
+                for callback_index, callback_argument in enumerate(expression.args):
+                    lowered_callback_argument = _render_expression_with_prelude(
+                        statement=statement, expression=callback_argument, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_callback_argument is None:
+                        return None
+                    callback_prelude, callback_text = lowered_callback_argument
+                    prelude.extend(callback_prelude)
+                    callback_temp = f"__ct_arg_{line}_{col}_{callback_index}"
+                    prelude.append(f"{prefix}Set {callback_temp} to {callback_text}.")
+                    callback_arguments.append(callback_temp)
+                return prelude, _render_invoke_callback(function_id, callback_arguments)
             function_name = _render_function_name(function_id)
             if (function_id == "isinstance" and not expression.keywords
                     and len(expression.args) == 2):
@@ -2532,7 +2560,7 @@ def _render_condition_with_prelude(
             return None
         named_prelude, named_text = lowered
         named_prelude.append(f"{prefix}Set {expression.target.id} to {named_text}.")
-        return named_prelude, expression.target.id
+        return named_prelude, f"check any using [{expression.target.id}]"
     bool_compare = _bool_is_parts(expression)
     if bool_compare is not None:
         kind, other, keyword = bool_compare
@@ -2924,6 +2952,28 @@ def _str_format_to_joined_str(call: ast.Call) -> ast.JoinedStr | None:
 
 def _string_formatter() -> "string.Formatter":
     return string.Formatter()
+
+
+def _is_callback_call_name(
+    name: str,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> bool:
+    if name in local_function_signatures:
+        return False
+    if name in _FUNCTION_NAME_MAP or name in _BUILTIN_VALUE_HELPERS:
+        return False
+    return name in _ASSIGNED_NAMES or name in _PARAMETER_NAMES
+
+
+def _render_invoke_callback(
+    function_id: str,
+    rendered_arguments: list[str],
+) -> str:
+    return (
+        f"invoke callback using {function_id} and ["
+        + ", ".join(rendered_arguments)
+        + "]"
+    )
 
 
 def _render_condition(

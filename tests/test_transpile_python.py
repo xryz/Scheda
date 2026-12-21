@@ -841,11 +841,9 @@ def test_transpile_python_source_supports_walrus_expressions() -> None:
         "    return None\n"
     )
 
-    assert [pattern.message for pattern in result.unsupported] == [
-        "Calling a function parameter is not supported in transpile subset."
-    ]
-    assert "Set remote to ledger." in result.cleartext
-    assert "If remote:" in result.cleartext
+    assert result.unsupported == ()
+    assert "Set remote to invoke callback using ledger and []." in result.cleartext
+    assert "If check any using [remote]:" in result.cleartext
 
 
 def test_transpile_python_source_supports_bytes_literals() -> None:
@@ -871,12 +869,15 @@ def test_transpile_python_source_lowers_complex_for_and_with_expressions() -> No
         "        print(ctx)\n"
     )
 
-    assert [pattern.message for pattern in result.unsupported] == [
-        "Calling a function parameter is not supported in transpile subset.",
-        "Calling a function parameter is not supported in transpile subset.",
-    ]
+    assert result.unsupported == ()
     assert "Set __ct_arg_2_13_0 to length of using items." in result.cleartext
-    assert "With factory using __ct_arg_4_9_0, __ct_arg_4_9_1 as ctx:" in result.cleartext
+    assert (
+        "Repeat for each x in invoke callback using factory and "
+        "[__ct_arg_2_13_0, __ct_arg_2_13_1]:"
+    ) in result.cleartext
+    assert (
+        "With invoke callback using factory and [__ct_arg_4_9_0, __ct_arg_4_9_1] as ctx:"
+    ) in result.cleartext
 
 
 def test_transpile_python_source_supports_simple_raise() -> None:
@@ -1223,16 +1224,15 @@ def test_transpile_python_source_reports_used_mapped_and_nested_imports() -> Non
                for pattern in unmapped_nested.unsupported)
 
 
-def test_transpile_python_source_refuses_calling_function_parameters() -> None:
+def test_transpile_python_source_lowers_calling_function_parameters() -> None:
     result = transpile_python_source(
-        "def run(factory):\n"
-        "    return factory(1)\n"
+        "def run(factory, value):\n"
+        "    return factory(value, 2)\n",
+        verify=True,
     )
 
-    assert any(
-        "Calling a function parameter" in pattern.message
-        for pattern in result.unsupported
-    )
+    assert result.unsupported == ()
+    assert "return invoke callback using factory and [value, 2]." in result.cleartext
 
 
 def test_transpile_python_source_maps_isinstance_tuples_and_float() -> None:
@@ -1306,3 +1306,16 @@ def test_transpile_python_source_maps_tuple_calls_to_tuple_from() -> None:
     assert result.unsupported == ()
     assert "return tuple from using values." in result.cleartext
     assert "return values, sorted items, tuple from." in result.cleartext
+
+
+def test_transpile_python_source_lowers_calling_a_lambda_variable() -> None:
+    result = transpile_python_source(
+        "def run():\n"
+        "    double = lambda value: value * 2\n"
+        "    return double(4)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Set double to callback __ctlambda1." in result.cleartext
+    assert "return invoke callback using double and [4]." in result.cleartext

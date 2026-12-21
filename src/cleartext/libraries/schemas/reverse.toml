@@ -1161,6 +1161,17 @@ return_type = "unknown"
 python_expression = "sorted({arg0}, reverse=True)"
 
 [[functions]]
+source_name = "invoke callback"
+category = "concurrency"
+concepts = ["call a callback value", "indirect call"]
+keywords = ["call", "invoke", "callback"]
+examples = ["Set out to invoke callback using handler and [1, 2]."]
+symbol_name = "reverse.invoke_callback"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "({arg0})(*{arg1})"
+
+[[functions]]
 source_name = "tuple from"
 category = "collections"
 concepts = ["immutable ordered copy"]
