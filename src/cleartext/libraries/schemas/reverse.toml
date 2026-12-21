@@ -52,6 +52,28 @@ return_type = "integer"
 python_expression = '({arg0}) | ({arg1})'
 
 [[functions]]
+source_name = "key set intersection"
+category = "collections"
+concepts = ["mapping key intersection"]
+keywords = ["keys", "intersection", "set"]
+examples = ["Set common to key set intersection using a and b."]
+symbol_name = "reverse.key_set_intersection"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "set({arg0}) & set({arg1})"
+
+[[functions]]
+source_name = "key set union"
+category = "collections"
+concepts = ["mapping key union"]
+keywords = ["keys", "union", "set"]
+examples = ["Set every to key set union using a and b."]
+symbol_name = "reverse.key_set_union"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "set({arg0}) | set({arg1})"
+
+[[functions]]
 source_name = "bitwise xor"
 category = "bitwise"
 concepts = ["bitwise exclusive or"]

@@ -3219,3 +3219,83 @@ def test_transpile_python_source_lowers_contextvars_module() -> None:
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == "aba"
+
+
+def test_transpile_python_source_lowers_argparse_parser() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import argparse\n"
+        "\n"
+        "\n"
+        "def build():\n"
+        "    parser = argparse.ArgumentParser(prog=\"demo\", description=\"demo parser\")\n"
+        "    parser.add_argument(\"--name\", default=\"world\")\n"
+        "    parser.add_argument(\"--count\", type=int, default=1)\n"
+        "    args = parser.parse_args([\"--name\", \"kris\", \"--count\", \"3\"])\n"
+        "    return args.name + \":\" + str(args.count) + \":\" + str(parser.prog)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        '  Set parser to new argument parser using [], '
+        '{"prog": "demo", "description": "demo parser"}.' in result.cleartext
+    )
+    assert (
+        '  Call method add_argument on parser with "--name", default as "world".'
+        in result.cleartext
+    )
+    assert (
+        '  Call method add_argument on parser with "--count", type as callback __ctcall_int, '
+        'and default as 1.' in result.cleartext
+    )
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["build"]() == "kris:3:demo"
+
+
+def test_transpile_python_source_lowers_dict_key_set_operations() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "def common(a, b):\n"
+        "    return sorted(a.keys() & b.keys())\n"
+        "\n"
+        "\n"
+        "def every(a, b):\n"
+        "    return sorted(a.keys() | b.keys())\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert " to key set intersection using " in result.cleartext
+    assert " to key set union using " in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["common"]({"x": 1, "y": 2}, {"y": 3, "z": 4}) == ["y"]
+    assert namespace["every"]({"x": 1, "y": 2}, {"y": 3, "z": 4}) == ["x", "y", "z"]
+
+
+def test_transpile_python_source_lowers_open_builtin(tmp_path) -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "def write_and_read(path):\n"
+        "    with open(path, \"w\", encoding=\"utf-8\") as handle:\n"
+        "        handle.write(\"data\")\n"
+        "    with open(path) as handle:\n"
+        "        return handle.read()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        '  With open file using path, "w", and {"encoding": "utf-8"} as handle:'
+        in result.cleartext
+    )
+    assert '  With open file using path, "r", and {} as handle:' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    target = tmp_path / "out.txt"
+    assert namespace["write_and_read"](str(target)) == "data"

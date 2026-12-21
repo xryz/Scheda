@@ -64,6 +64,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
+    "argparse",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -94,6 +95,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("argparse", "ArgumentParser"), ("argparse", "Namespace"),
     ("contextvars", "ContextVar"), ("contextvars", "copy_context"),
     ("contextvars", "Context"),
     ("base64", "b64encode"), ("base64", "b64decode"),
@@ -140,6 +142,10 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "name"): "os name",
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
+    ("argparse", "RawDescriptionHelpFormatter"): "raw description help formatter",
+    ("argparse", "ArgumentDefaultsHelpFormatter"): "argument defaults help formatter",
+    ("argparse", "SUPPRESS"): "suppress default",
+    ("argparse", "REMAINDER"): "remainder option",
     ("math", "pi"): "pi constant",
     ("math", "e"): "e constant",
     ("math", "inf"): "infinity constant",
@@ -508,6 +514,18 @@ _TYPING_ANNOTATION_NAMES: frozenset[str] = frozenset({
     "SupportsComplex", "SupportsIndex", "SupportsAbs", "SupportsRound",
     "TypeAlias",
 })
+
+
+def _is_key_collection_call(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"keys", "values", "items"}
+    )
+
+
+def _render_option_map(entries: list[str]) -> str:
+    return "{" + ", ".join(entries) + "}"
 
 
 def _is_type_checking_test(node: ast.expr) -> bool:
@@ -1251,9 +1269,12 @@ def transpile_python_source(
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
     uses_stdlib_value = any(
-        (isinstance(name_node, ast.Name) and name_node.id in {"__name__", "__file__"})
+        (isinstance(name_node, ast.Name) and name_node.id in {"__name__", "__file__", "__doc__"})
         or (isinstance(name_node, ast.Subscript)
             and _imported_module_path(name_node.value) == "os.environ")
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
+            and name_node.func.id == "open")
         for name_node in ast.walk(tree)
     )
     if _needs_bytes_literals(tree) or uses_stdlib_value:
@@ -3457,6 +3478,8 @@ def _render_expression(
             return None
         if expression.id == "TYPE_CHECKING":
             return "false"
+        if expression.id == "__doc__":
+            return "module documentation"
         if expression.id in _TYPING_ONLY_NAMES or expression.id in _TYPING_CAST_NAMES:
             return None
         if expression.id == "__name__":
@@ -3579,6 +3602,16 @@ def _render_expression(
             or isinstance(expression.right, (ast.Dict, ast.DictComp))
         ):
             return f"map merge using {left} and {right}"
+        if isinstance(expression.op, (ast.BitAnd, ast.BitOr)) and (
+            _is_key_collection_call(expression.left)
+            or _is_key_collection_call(expression.right)
+        ):
+            key_set_helper = (
+                "key set intersection"
+                if isinstance(expression.op, ast.BitAnd)
+                else "key set union"
+            )
+            return f"{key_set_helper} using {left} and {right}"
         if isinstance(expression.op, ast.Add) and (
             isinstance(expression.left, (ast.List, ast.Tuple, ast.ListComp))
             or isinstance(expression.right, (ast.List, ast.Tuple, ast.ListComp))
@@ -3743,6 +3776,41 @@ def _render_expression(
                 "compile regular expression with flags using "
                 f"{rendered_pattern} and {flags_value}"
             )
+        if module_parts in {("argparse", "ArgumentParser"), ("argparse", "Namespace")}:
+            argparse_helper = (
+                "new argument parser"
+                if module_parts[1] == "ArgumentParser"
+                else "new argument namespace"
+            )
+            argparse_positional: list[str] = []
+            for argparse_argument in expression.args:
+                if isinstance(argparse_argument, ast.Starred):
+                    return None
+                rendered_argparse_argument = _render_expression(
+                    argparse_argument, local_function_signatures
+                )
+                if (rendered_argparse_argument is None
+                        or _has_nesting_hazard(rendered_argparse_argument)):
+                    return None
+                argparse_positional.append(rendered_argparse_argument)
+            argparse_option_entries: list[str] = []
+            for argparse_keyword in expression.keywords:
+                if argparse_keyword.arg is None:
+                    return None
+                rendered_argparse_option = _render_expression(
+                    argparse_keyword.value, local_function_signatures
+                )
+                if (rendered_argparse_option is None
+                        or _has_nesting_hazard(rendered_argparse_option)):
+                    return None
+                argparse_option_entries.append(
+                    f"{json.dumps(argparse_keyword.arg)}: {rendered_argparse_option}"
+                )
+            argparse_positional_text = "[" + ", ".join(argparse_positional) + "]"
+            argparse_options_text = _render_option_map(argparse_option_entries)
+            return argparse_helper + " using " + _join_call_arguments(
+                [argparse_positional_text, argparse_options_text]
+            )
         if module_parts == ("contextvars", "ContextVar"):
             if not expression.args or len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
                 return None
@@ -3892,6 +3960,42 @@ def _render_expression(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
+            if function_id == "open":
+                if (len(expression.args) not in (1, 2)
+                        or any(isinstance(argument, ast.Starred) for argument in expression.args)):
+                    return None
+                rendered_open_path = _render_expression(
+                    expression.args[0], local_function_signatures
+                )
+                if (rendered_open_path is None
+                        or _has_nesting_hazard(rendered_open_path)):
+                    return None
+                if len(expression.args) == 2:
+                    rendered_open_mode = _render_expression(
+                        expression.args[1], local_function_signatures
+                    )
+                    if (rendered_open_mode is None
+                            or _has_nesting_hazard(rendered_open_mode)):
+                        return None
+                else:
+                    rendered_open_mode = '"r"'
+                open_option_entries: list[str] = []
+                for open_keyword in expression.keywords:
+                    if open_keyword.arg is None:
+                        return None
+                    rendered_open_option = _render_expression(
+                        open_keyword.value, local_function_signatures
+                    )
+                    if (rendered_open_option is None
+                            or _has_nesting_hazard(rendered_open_option)):
+                        return None
+                    open_option_entries.append(
+                        f"{json.dumps(open_keyword.arg)}: {rendered_open_option}"
+                    )
+                return "open file using " + _join_call_arguments(
+                    [rendered_open_path, rendered_open_mode,
+                     _render_option_map(open_option_entries)]
+                )
             if function_id == "cast" or function_id in _TYPING_CAST_NAMES:
                 if expression.keywords or len(expression.args) != 2:
                     return None
@@ -4855,6 +4959,19 @@ def _render_expression_with_prelude(
                 f"{prefix}Set {temp} to map merge using {left_temp} and {right_temp}."
             )
             return prelude, temp
+        if isinstance(expression.op, (ast.BitAnd, ast.BitOr)) and (
+            _is_key_collection_call(expression.left)
+            or _is_key_collection_call(expression.right)
+        ):
+            key_set_helper = (
+                "key set intersection"
+                if isinstance(expression.op, ast.BitAnd)
+                else "key set union"
+            )
+            prelude.append(
+                f"{prefix}Set {temp} to {key_set_helper} using {left_temp} and {right_temp}."
+            )
+            return prelude, temp
         if isinstance(expression.op, ast.Add) and (
             isinstance(expression.left, (ast.List, ast.Tuple, ast.ListComp))
             or isinstance(expression.right, (ast.List, ast.Tuple, ast.ListComp))
@@ -5198,6 +5315,55 @@ def _render_expression_with_prelude(
                 "compile regular expression with flags using "
                 f"{pattern_text} and {flags_value}"
             )
+        if module_parts in {("argparse", "ArgumentParser"), ("argparse", "Namespace")}:
+            argparse_helper = (
+                "new argument parser"
+                if module_parts[1] == "ArgumentParser"
+                else "new argument namespace"
+            )
+            argparse_prelude: list[str] = []
+            argparse_positional: list[str] = []
+            argparse_index = 0
+
+            def lower_argparse_expr(node: ast.expr) -> str | None:
+                nonlocal argparse_index
+                lowered_argparse = _render_expression_with_prelude(
+                    statement=statement, expression=node, prefix=prefix, indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_argparse is None:
+                    return None
+                lowered_prelude, lowered_text = lowered_argparse
+                argparse_prelude.extend(lowered_prelude)
+                argparse_temp = f"__ct_arg_{line}_{col}_{argparse_index}"
+                argparse_index += 1
+                argparse_prelude.append(f"{prefix}Set {argparse_temp} to {lowered_text}.")
+                return argparse_temp
+
+            for argparse_argument in expression.args:
+                if isinstance(argparse_argument, ast.Starred):
+                    return None
+                lowered_argparse_argument = lower_argparse_expr(argparse_argument)
+                if lowered_argparse_argument is None:
+                    return None
+                argparse_positional.append(lowered_argparse_argument)
+            argparse_option_entries: list[str] = []
+            for argparse_keyword in expression.keywords:
+                if argparse_keyword.arg is None:
+                    return None
+                lowered_argparse_option = lower_argparse_expr(argparse_keyword.value)
+                if lowered_argparse_option is None:
+                    return None
+                argparse_option_entries.append(
+                    f"{json.dumps(argparse_keyword.arg)}: {lowered_argparse_option}"
+                )
+            argparse_positional_text = "[" + ", ".join(argparse_positional) + "]"
+            argparse_options_text = _render_option_map(argparse_option_entries)
+            prelude.extend(argparse_prelude)
+            return prelude, argparse_helper + " using " + _join_call_arguments(
+                [argparse_positional_text, argparse_options_text]
+            )
         if module_parts == ("contextvars", "ContextVar"):
             if not expression.args or len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
                 return None
@@ -5375,6 +5541,53 @@ def _render_expression_with_prelude(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
+            if function_id == "open":
+                if (len(expression.args) not in (1, 2)
+                        or any(isinstance(argument, ast.Starred) for argument in expression.args)):
+                    return None
+                open_prelude: list[str] = []
+                open_index = 0
+
+                def lower_open_expr(node: ast.expr) -> str | None:
+                    nonlocal open_index
+                    lowered_open = _render_expression_with_prelude(
+                        statement=statement, expression=node, prefix=prefix, indent=indent,
+                        in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_open is None:
+                        return None
+                    lowered_open_prelude, lowered_open_text = lowered_open
+                    open_prelude.extend(lowered_open_prelude)
+                    open_temp = f"__ct_arg_{line}_{col}_{open_index}"
+                    open_index += 1
+                    open_prelude.append(f"{prefix}Set {open_temp} to {lowered_open_text}.")
+                    return open_temp
+
+                lowered_open_path = lower_open_expr(expression.args[0])
+                if lowered_open_path is None:
+                    return None
+                if len(expression.args) == 2:
+                    lowered_open_mode = lower_open_expr(expression.args[1])
+                    if lowered_open_mode is None:
+                        return None
+                else:
+                    lowered_open_mode = '"r"'
+                open_option_entries: list[str] = []
+                for open_keyword in expression.keywords:
+                    if open_keyword.arg is None:
+                        return None
+                    lowered_open_option = lower_open_expr(open_keyword.value)
+                    if lowered_open_option is None:
+                        return None
+                    open_option_entries.append(
+                        f"{json.dumps(open_keyword.arg)}: {lowered_open_option}"
+                    )
+                prelude.extend(open_prelude)
+                return prelude, "open file using " + _join_call_arguments(
+                    [lowered_open_path, lowered_open_mode,
+                     _render_option_map(open_option_entries)]
+                )
             if function_id == "cast" or function_id in _TYPING_CAST_NAMES:
                 if expression.keywords or len(expression.args) != 2:
                     return None

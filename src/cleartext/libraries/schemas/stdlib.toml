@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import math", "import platform", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import math", "import platform", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -2960,3 +2960,96 @@ symbol_name = "stdlib.new_context"
 parameter_types = []
 return_type = "unknown"
 python_expression = 'contextvars.Context()'
+
+
+# --- Python module story (2026-12-21): argparse ---
+
+[[functions]]
+source_name = "new argument parser"
+category = "command line"
+concepts = ["argument parser construction"]
+keywords = ["argparse", "ArgumentParser"]
+examples = ["Set parser to new argument parser using [] and {}."]
+symbol_name = "stdlib.new_argument_parser"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'argparse.ArgumentParser(*{arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "new argument namespace"
+category = "command line"
+concepts = ["argument namespace construction"]
+keywords = ["argparse", "Namespace"]
+examples = ["Set parsed to new argument namespace using [] and {}."]
+symbol_name = "stdlib.new_argument_namespace"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'argparse.Namespace(*{arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "raw description help formatter"
+category = "command line"
+concepts = ["raw description formatter"]
+keywords = ["argparse", "RawDescriptionHelpFormatter"]
+examples = ["Set formatter to raw description help formatter."]
+symbol_name = "stdlib.raw_description_help_formatter"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'argparse.RawDescriptionHelpFormatter'
+
+[[functions]]
+source_name = "argument defaults help formatter"
+category = "command line"
+concepts = ["defaults help formatter"]
+keywords = ["argparse", "ArgumentDefaultsHelpFormatter"]
+examples = ["Set formatter to argument defaults help formatter."]
+symbol_name = "stdlib.argument_defaults_help_formatter"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'argparse.ArgumentDefaultsHelpFormatter'
+
+[[functions]]
+source_name = "suppress default"
+category = "command line"
+concepts = ["suppressed default"]
+keywords = ["argparse", "SUPPRESS"]
+examples = ["Set marker to suppress default."]
+symbol_name = "stdlib.suppress_default"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'argparse.SUPPRESS'
+
+[[functions]]
+source_name = "remainder option"
+category = "command line"
+concepts = ["remainder arguments"]
+keywords = ["argparse", "REMAINDER"]
+examples = ["Set marker to remainder option."]
+symbol_name = "stdlib.remainder_option"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'argparse.REMAINDER'
+
+
+[[functions]]
+source_name = "module documentation"
+category = "system"
+concepts = ["module docstring"]
+keywords = ["doc", "module", "__doc__"]
+examples = ["Set docs to module documentation."]
+symbol_name = "stdlib.module_documentation"
+parameter_types = []
+return_type = "unknown"
+python_expression = '__doc__'
+
+
+[[functions]]
+source_name = "open file"
+category = "filesystem"
+concepts = ["open file handle"]
+keywords = ["open", "file", "handle"]
+examples = ["With open file using path, \"r\", and {} as handle:"]
+symbol_name = "stdlib.open_file"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'open({arg0}, {arg1}, **dict({arg2}))'
