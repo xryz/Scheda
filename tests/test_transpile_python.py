@@ -3087,6 +3087,26 @@ def test_transpile_python_source_lowers_callback_options_and_starred_methods() -
     assert logger.rows == [("m", 1, 2)]
 
 
+def test_transpile_python_source_lowers_multi_argument_raise_calls() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run():\n"
+        "    try:\n"
+        "        raise OSError(2, \"No such file\")\n"
+        "    except Exception as error:\n"
+        "        return str(error)\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'exception arguments text using [2, "No such file"]' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert "(2, 'No such file')" in namespace["run"]()
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

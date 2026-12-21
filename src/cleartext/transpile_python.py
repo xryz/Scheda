@@ -5299,7 +5299,6 @@ def _render_statement(
             isinstance(exc, ast.Call)
             and isinstance(exc.func, ast.Name)
             and exc.func.id not in {"SystemExit", "KeyboardInterrupt", "GeneratorExit"}
-            and len(exc.args) <= 1
             and not exc.keywords
         ):
             _add_unsupported(
@@ -5308,6 +5307,40 @@ def _render_statement(
                 "Raise supports exception calls with at most one message argument only.",
             )
             return None
+        if len(exc.args) > 1:
+            multi_raise_lines: list[str] = [*cause_lines]
+            rendered_raise_arguments: list[str] = []
+            for raise_index, raise_argument in enumerate(exc.args):
+                lowered_raise_argument = _render_expression_with_prelude(
+                    statement=statement, expression=raise_argument, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_raise_argument is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Raise message is not in the supported Python subset.",
+                    )
+                    return None
+                raise_prelude, raise_text = lowered_raise_argument
+                multi_raise_lines.extend(raise_prelude)
+                raise_temp = f"__ct_raise_arg_{statement.lineno}_{raise_index}"
+                multi_raise_lines.append(
+                    f"{prefix}Set {raise_temp} to {raise_text}."
+                )
+                rendered_raise_arguments.append(raise_temp)
+            multi_message_temp = f"__ct_raise_msg_{statement.lineno}"
+            multi_temp = f"__ct_raise_{statement.lineno}"
+            multi_raise_lines.append(
+                f"{prefix}Set {multi_message_temp} to exception arguments text using ["
+                + ", ".join(rendered_raise_arguments)
+                + "]."
+            )
+            multi_raise_lines.append(
+                f"{prefix}Set {multi_temp} to halt using {multi_message_temp}."
+            )
+            return multi_raise_lines
         temp = f"__ct_raise_{statement.lineno}"
         if not exc.args:
             return [
