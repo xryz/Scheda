@@ -226,6 +226,11 @@ def _ct_module_globals():
 
 def _ct_vars(value):
     return vars(value)
+
+
+def _ct_errno(name):
+    import errno
+    return getattr(errno, name)
 """
 
 [[functions]]
@@ -6983,3 +6988,14 @@ symbol_name = "stdlib.cpu_count"
 parameter_types = []
 return_type = "unknown"
 python_expression = "os.cpu_count()"
+
+[[functions]]
+source_name = "error code"
+category = "module story"
+concepts = ["python errno constants"]
+keywords = ["errno", "error", "constant"]
+examples = ["Set missing to error code using \"ENOENT\"."]
+symbol_name = "stdlib.error_code"
+parameter_types = ["string"]
+return_type = "number"
+python_expression = "_ct_errno({arg0})"

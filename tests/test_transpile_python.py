@@ -2926,6 +2926,28 @@ def test_transpile_python_source_lowers_vars_and_os_cpu_count() -> None:
     assert namespace["run"](Obj()) == [1, 2, True]
 
 
+def test_transpile_python_source_lowers_errno_constants() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import errno\n"
+        "from errno import EACCES\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return [errno.ENOENT > 0, EACCES > 0]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'error code using "ENOENT"' in result.cleartext
+    assert 'error code using "EACCES"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [True, True]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

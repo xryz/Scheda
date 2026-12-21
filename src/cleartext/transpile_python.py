@@ -73,6 +73,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
+    "errno",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
     "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil", "httpx",
@@ -2083,6 +2084,8 @@ def transpile_python_source(
         if id(attribute_node) in allowed_intermediate_attributes:
             continue
         if module_part in {"re"} and attribute_part in _RE_FLAG_VALUES:
+            continue
+        if module_part == "errno":
             continue
         _add_unsupported(
             unsupported,
@@ -5409,6 +5412,9 @@ def _render_expression(
         if expression.id == "__file__":
             return "module file path"
         if expression.id in _FROM_IMPORTS:
+            from_module, from_attribute = _FROM_IMPORTS[expression.id]
+            if from_module == "errno":
+                return f"error code using {json.dumps(from_attribute)}"
             value_target = _MODULE_VALUE_TARGETS.get(_FROM_IMPORTS[expression.id])
             if value_target is not None:
                 return value_target
@@ -5446,6 +5452,8 @@ def _render_expression(
         if module_path is not None:
             module_path_parts = module_path.rsplit(".", 1)
             if len(module_path_parts) == 2:
+                if module_path_parts[0] == "errno" and "." not in module_path_parts[1]:
+                    return f"error code using {json.dumps(module_path_parts[1])}"
                 value_target = _MODULE_VALUE_TARGETS.get(
                     (module_path_parts[0], module_path_parts[1])
                 )
@@ -10957,6 +10965,8 @@ def _collect_imported_libraries(
                 if (module_path, alias.name) in _MODULE_KNOWN_CALLS or (
                     module_path, alias.name
                 ) in _MODULE_VALUE_TARGETS:
+                    _FROM_IMPORTS[local_name] = (module_path, alias.name)
+                elif module_path == "errno":
                     _FROM_IMPORTS[local_name] = (module_path, alias.name)
                 elif local_name in used_names:
                     _add_unsupported(
