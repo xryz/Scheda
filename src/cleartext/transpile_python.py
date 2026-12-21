@@ -181,6 +181,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("signal", "alarm"),
     ("fcntl", "flock"), ("fcntl", "ioctl"), ("fcntl", "fcntl"),
     ("os", "chdir"), ("shutil", "copyfileobj"),
+    ("logging", "StreamHandler"), ("os.path", "commonpath"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -227,6 +228,10 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("argparse", "ArgumentDefaultsHelpFormatter"): "argument defaults help formatter",
     ("argparse", "SUPPRESS"): "suppress default",
     ("argparse", "REMAINDER"): "remainder option",
+    ("sys", "stdout"): "output text stream",
+    ("sys", "__stdout__"): "output text stream",
+    ("sys", "stderr"): "error text stream",
+    ("sys", "__stderr__"): "error text stream",
     ("sys", "version"): "python version line",
     ("sys", "prefix"): "python prefix",
     ("sys", "base_prefix"): "base python prefix",
@@ -521,6 +526,14 @@ def _module_call_shape(
         return "new bounded semaphore", arguments
     if key == ("threading", "Thread") and count == 5:
         return "new thread", arguments
+    if key == ("logging", "StreamHandler") and count == 0:
+        return "new stream handler", []
+    if key == ("logging", "StreamHandler") and count == 1:
+        return "new stream handler for", arguments
+    if key == ("os.path", "commonpath") and count == 1:
+        return "common path", arguments
+    if key == ("os.path", "commonpath") and count == 2:
+        return "common path two", arguments
     if key == ("os", "chdir") and count == 1:
         return "change directory", arguments
     if key == ("shutil", "copyfileobj") and count in (2, 3):
@@ -1513,6 +1526,7 @@ _PROJECT_IMPORTED_NAMES: dict[str, list[str]] = {}
 _PROJECT_ROOT: Path | None = None
 _PROJECT_IMPORTED_CLASS_NAMES: set[str] = set()
 _RENDERING_EXCEPTION_CLASS = False
+_RENDERING_CLASS_NAME: str | None = None
 _HANDLER_ERROR_NAME: str | None = None
 _IMPORTED_MODULE_NAMES: set[str] = set()
 _MODULE_KINDS_CACHE: dict[tuple[str, float], dict[str, str]] = {}
@@ -2389,6 +2403,105 @@ def _render_dataclass_field_default(
     return _render_expression(node, local_function_signatures)
 
 
+def _is_super_method_call(expression: ast.Call) -> bool:
+    if not isinstance(expression.func, ast.Attribute):
+        return False
+    receiver = expression.func.value
+    return (isinstance(receiver, ast.Call)
+            and isinstance(receiver.func, ast.Name)
+            and receiver.func.id == "super"
+            and not receiver.args and not receiver.keywords)
+
+
+def _render_super_method_call_direct(
+    expression: ast.Call,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
+    if _RENDERING_CLASS_NAME is None:
+        return None
+    if any(keyword.arg is None for keyword in expression.keywords):
+        return None
+    rendered_args: list[str] = []
+    for argument in expression.args:
+        rendered = _render_expression(argument, local_function_signatures)
+        if rendered is None or _has_nesting_hazard(rendered):
+            return None
+        rendered_args.append(rendered)
+    keyword_entries: list[str] = []
+    for keyword in expression.keywords:
+        rendered = _render_expression(keyword.value, local_function_signatures)
+        if rendered is None or _has_nesting_hazard(rendered):
+            return None
+        keyword_entries.append(f"{json.dumps(keyword.arg)}: {rendered}")
+    return (
+        "call base method value using "
+        + _join_call_arguments([
+            "self",
+            json.dumps(_RENDERING_CLASS_NAME),
+            json.dumps(expression.func.attr),
+            "[" + ", ".join(rendered_args) + "]",
+            "{" + ", ".join(keyword_entries) + "}",
+        ])
+    )
+
+
+def _render_super_method_call_prelude(
+    *,
+    statement: ast.stmt,
+    expression: ast.Call,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    prelude: list[str],
+    line: int,
+    col: int,
+) -> list[str] | None:
+    if _RENDERING_CLASS_NAME is None:
+        return None
+    if any(keyword.arg is None for keyword in expression.keywords):
+        return None
+    rendered_args: list[str] = []
+    temp_index = 0
+    for argument in expression.args:
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=argument, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        lowered_prelude, lowered_text = lowered
+        prelude.extend(lowered_prelude)
+        temp_name = f"__ct_arg_{line}_{col}_{temp_index}"
+        temp_index += 1
+        prelude.append(f"{prefix}Set {temp_name} to {lowered_text}.")
+        rendered_args.append(temp_name)
+    keyword_entries: list[str] = []
+    for keyword in expression.keywords:
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=keyword.value, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        lowered_prelude, lowered_text = lowered
+        prelude.extend(lowered_prelude)
+        temp_name = f"__ct_arg_{line}_{col}_{temp_index}"
+        temp_index += 1
+        prelude.append(f"{prefix}Set {temp_name} to {lowered_text}.")
+        keyword_entries.append(f"{json.dumps(keyword.arg)}: {temp_name}")
+    return [
+        "call base method value using "
+        + _join_call_arguments([
+            "self",
+            json.dumps(_RENDERING_CLASS_NAME),
+            json.dumps(expression.func.attr),
+            "[" + ", ".join(rendered_args) + "]",
+            "{" + ", ".join(keyword_entries) + "}",
+        ])
+    ]
+
+
 def _render_super_call_statement(
     *,
     statement: ast.Expr,
@@ -2778,6 +2891,9 @@ def _render_class_statement(
     if base_name is not None and base_name in _CLASS_MEMBER_FIELDS:
         own_class_fields |= _CLASS_MEMBER_FIELDS[base_name]
     _CLASS_MEMBER_FIELDS[statement.name] = own_class_fields
+    global _RENDERING_CLASS_NAME
+    previous_class_name = _RENDERING_CLASS_NAME
+    _RENDERING_CLASS_NAME = statement.name
     previous_class_methods = _RENDERING_CLASS_METHODS
     previous_class_fields = _RENDERING_CLASS_FIELDS
     _RENDERING_CLASS_METHODS = own_class_methods
@@ -2834,6 +2950,7 @@ def _render_class_statement(
     _RENDERING_EXCEPTION_CLASS = False
     _RENDERING_CLASS_METHODS = previous_class_methods
     _RENDERING_CLASS_FIELDS = previous_class_fields
+    _RENDERING_CLASS_NAME = previous_class_name
     return lines
 
 
@@ -5087,6 +5204,13 @@ def _render_expression(
         return None
 
     if isinstance(expression, ast.Call):
+        if _is_super_method_call(expression):
+            super_value = _render_super_method_call_direct(
+                expression, local_function_signatures
+            )
+            if super_value is not None:
+                return super_value
+            return None
         composition = _render_call_composition(expression, local_function_signatures)
         if composition is not None:
             return composition
@@ -7219,6 +7343,16 @@ def _render_expression_with_prelude(
         return prelude, "[" + ", ".join(elements) + "]"
     if isinstance(expression, ast.Call):
         prelude: list[str] = []
+        if _is_super_method_call(expression):
+            super_call_text = _render_super_method_call_prelude(
+                statement=statement, expression=expression, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+                prelude=prelude, line=line, col=col,
+            )
+            if super_call_text is None:
+                return None
+            return prelude, super_call_text[0]
         chained = _chained_module_call(expression)
         if chained is not None:
             chained_helper, chained_argument = chained

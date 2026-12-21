@@ -2493,6 +2493,50 @@ def test_transpile_python_source_lowers_class_variadic_constructor_and_methods()
     ]
 
 
+def test_transpile_python_source_lowers_super_method_expression_and_streams() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import logging\n"
+        "import os\n"
+        "import sys\n"
+        "\n"
+        "\n"
+        "class Base:\n"
+        "    def __init__(self, x):\n"
+        "        self.x = x\n"
+        "\n"
+        "    def show(self):\n"
+        "        return self.x\n"
+        "\n"
+        "\n"
+        "class Child(Base):\n"
+        "    def __init__(self, x, y):\n"
+        "        super().__init__(x)\n"
+        "        self.y = y\n"
+        "\n"
+        "    def show(self):\n"
+        "        return super().show() + self.y\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    child = Child(1, 2)\n"
+        "    handler = logging.StreamHandler(sys.stderr)\n"
+        "    base = os.path.commonpath([\"/a/b/c\", \"/a/b/d\"])\n"
+        "    return [child.show(), handler is not None, base, sys.stdout is not None]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'call base method value using self, "Child", "show", [], and {}.' in result.cleartext
+    assert "new stream handler for using error text stream." in result.cleartext
+    assert "common path using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [3, True, "/a/b", True]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

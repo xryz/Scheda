@@ -75,6 +75,13 @@ def _ct_run_tasks_together(callbacks):
     return asyncio.run(runner())
 
 
+def _ct_call_base_method(instance, class_name, method_name, args, kwargs):
+    target_class = globals().get(class_name)
+    if target_class is None:
+        raise RuntimeError("Unknown ClearText class for base call: " + str(class_name))
+    return getattr(super(target_class, instance), method_name)(*list(args), **dict(kwargs))
+
+
 def _ct_isinstance_of(value, name):
     target = globals().get(name)
     if target is None:
@@ -5730,3 +5737,91 @@ symbol_name = "stdlib.map_merge_all"
 parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = '{key: value for source in {arg0} for key, value in dict(source).items()}'
+
+[[functions]]
+source_name = "call base method value"
+category = "classes"
+concepts = ["base class method result"]
+keywords = ["super", "base", "method", "inherit"]
+examples = ['Set result to call base method value using self, and the class and method names.']
+symbol_name = "stdlib.call_base_method_value"
+parameter_types = ["unknown", "string", "string", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_call_base_method({arg0}, {arg1}, {arg2}, {arg3}, {arg4})'
+
+[[functions]]
+source_name = "output text stream"
+category = "module story"
+concepts = ["standard output stream"]
+keywords = ["sys", "stdout"]
+examples = ['Set stream to output text stream.']
+symbol_name = "stdlib.output_text_stream"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sys.stdout'
+
+[[functions]]
+source_name = "error text stream"
+category = "module story"
+concepts = ["standard error stream"]
+keywords = ["sys", "stderr"]
+examples = ['Set stream to error text stream.']
+symbol_name = "stdlib.error_text_stream"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sys.stderr'
+
+[[functions]]
+source_name = "input text stream"
+category = "module story"
+concepts = ["standard input stream"]
+keywords = ["sys", "stdin"]
+examples = ['Set stream to input text stream.']
+symbol_name = "stdlib.input_text_stream"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sys.stdin'
+
+[[functions]]
+source_name = "new stream handler"
+category = "module story"
+concepts = ["logging stream handler"]
+keywords = ["logging", "StreamHandler"]
+examples = ['Set handler to new stream handler.']
+symbol_name = "stdlib.new_stream_handler"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'logging.StreamHandler()'
+
+[[functions]]
+source_name = "new stream handler for"
+category = "module story"
+concepts = ["logging stream handler"]
+keywords = ["logging", "StreamHandler"]
+examples = ['Set handler to new stream handler for using stream.']
+symbol_name = "stdlib.new_stream_handler_for"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'logging.StreamHandler({arg0})'
+
+[[functions]]
+source_name = "common path"
+category = "module story"
+concepts = ["common directory prefix"]
+keywords = ["os.path", "commonpath"]
+examples = ['Set base to common path using paths.']
+symbol_name = "stdlib.common_path"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'os.path.commonpath({arg0})'
+
+[[functions]]
+source_name = "common path two"
+category = "module story"
+concepts = ["common directory prefix"]
+keywords = ["os.path", "commonpath"]
+examples = ['Set base to common path two using first and second.']
+symbol_name = "stdlib.common_path_two"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = 'os.path.commonpath([{arg0}, {arg1}])'
