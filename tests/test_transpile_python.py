@@ -2537,6 +2537,51 @@ def test_transpile_python_source_lowers_super_method_expression_and_streams() ->
     assert namespace["run"]() == [3, True, "/a/b", True]
 
 
+def test_transpile_python_source_lowers_importlib_and_inspect_surface() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import importlib\n"
+        "import importlib.metadata as md\n"
+        "import importlib.util\n"
+        "import inspect\n"
+        "from importlib import util\n"
+        "from inspect import Parameter, signature\n"
+        "\n"
+        "\n"
+        "def check(value):\n"
+        "    return [inspect.isawaitable(value), inspect.isfunction(check),\n"
+        "            inspect.isclass(Parameter), inspect.ismodule(Parameter)]\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    sig = inspect.signature(check)\n"
+        "    param = inspect.Parameter(\"x\", Parameter.KEYWORD_ONLY, default=1)\n"
+        "    param2 = Parameter(\"y\", Parameter.VAR_KEYWORD)\n"
+        "    distributions = md.packages_distributions()\n"
+        "    try:\n"
+        "        spec = util.find_spec(\"json\")\n"
+        "        invalid = importlib.invalidate_caches()\n"
+        "    except Exception:\n"
+        "        spec = None\n"
+        "        invalid = False\n"
+        "    return [len(sig.parameters), param.name, param.kind == Parameter.KEYWORD_ONLY,\n"
+        "            param2.name, isinstance(distributions, dict), spec is not None,\n"
+        "            invalid, check(1)]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "callable signature using" in result.cleartext
+    assert "new parameter options using" in result.cleartext
+    assert "find module spec using" in result.cleartext
+    assert "invalidate import caches." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [1, "x", True, "y", True, True, True, [False, True, True, False]]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

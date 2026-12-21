@@ -73,7 +73,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
-    "signal", "fcntl",
+    "signal", "fcntl", "importlib", "inspect",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -182,6 +182,15 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("fcntl", "flock"), ("fcntl", "ioctl"), ("fcntl", "fcntl"),
     ("os", "chdir"), ("shutil", "copyfileobj"),
     ("logging", "StreamHandler"), ("os.path", "commonpath"),
+    ("importlib", "import_module"), ("importlib", "invalidate_caches"),
+    ("importlib.util", "spec_from_file_location"), ("importlib.util", "module_from_spec"),
+    ("importlib.util", "find_spec"),
+    ("importlib.metadata", "version"), ("importlib.metadata", "distribution"),
+    ("importlib.metadata", "packages_distributions"), ("importlib.metadata", "entry_points"),
+    ("inspect", "signature"), ("inspect", "Parameter"),
+    ("inspect", "isawaitable"), ("inspect", "iscoroutinefunction"),
+    ("inspect", "iscoroutine"), ("inspect", "isfunction"), ("inspect", "isclass"),
+    ("inspect", "ismodule"), ("inspect", "getattr_static"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -228,6 +237,12 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("argparse", "ArgumentDefaultsHelpFormatter"): "argument defaults help formatter",
     ("argparse", "SUPPRESS"): "suppress default",
     ("argparse", "REMAINDER"): "remainder option",
+    ("inspect", "Parameter"): "parameter class",
+    ("inspect.Parameter", "POSITIONAL_ONLY"): "positional only parameter kind",
+    ("inspect.Parameter", "POSITIONAL_OR_KEYWORD"): "positional or keyword parameter kind",
+    ("inspect.Parameter", "VAR_POSITIONAL"): "var positional parameter kind",
+    ("inspect.Parameter", "KEYWORD_ONLY"): "keyword only parameter kind",
+    ("inspect.Parameter", "VAR_KEYWORD"): "var keyword parameter kind",
     ("sys", "stdout"): "output text stream",
     ("sys", "__stdout__"): "output text stream",
     ("sys", "stderr"): "error text stream",
@@ -526,6 +541,48 @@ def _module_call_shape(
         return "new bounded semaphore", arguments
     if key == ("threading", "Thread") and count == 5:
         return "new thread", arguments
+    if key == ("importlib", "import_module") and count == 1:
+        return "import module", arguments
+    if key == ("importlib", "import_module") and count == 2:
+        return "import module with package", arguments
+    if key == ("importlib", "invalidate_caches") and count == 0:
+        return "invalidate import caches", []
+    if key == ("importlib.util", "spec_from_file_location") and count == 2:
+        return "module spec from file", arguments
+    if key == ("importlib.util", "module_from_spec") and count == 1:
+        return "module from spec", arguments
+    if key == ("importlib.util", "find_spec") and count == 1:
+        return "find module spec", arguments
+    if key == ("importlib.util", "find_spec") and count == 2:
+        return "find module spec in", arguments
+    if key == ("importlib.metadata", "version") and count == 1:
+        return "package version", arguments
+    if key == ("importlib.metadata", "distribution") and count == 1:
+        return "package distribution", arguments
+    if key == ("importlib.metadata", "packages_distributions") and count == 0:
+        return "package distributions", []
+    if key == ("importlib.metadata", "entry_points") and count == 0:
+        return "import entry points", []
+    if key == ("inspect", "signature") and count == 1:
+        return "callable signature", arguments
+    if key == ("inspect", "Parameter") and count == 2:
+        return "new parameter", arguments
+    if key == ("inspect", "isawaitable") and count == 1:
+        return "is awaitable", arguments
+    if key == ("inspect", "iscoroutinefunction") and count == 1:
+        return "is coroutine function", arguments
+    if key == ("inspect", "iscoroutine") and count == 1:
+        return "is coroutine", arguments
+    if key == ("inspect", "isfunction") and count == 1:
+        return "is function", arguments
+    if key == ("inspect", "isclass") and count == 1:
+        return "is class", arguments
+    if key == ("inspect", "ismodule") and count == 1:
+        return "is module", arguments
+    if key == ("inspect", "getattr_static") and count == 2:
+        return "static attribute", arguments
+    if key == ("inspect", "getattr_static") and count == 3:
+        return "static attribute or", arguments
     if key == ("logging", "StreamHandler") and count == 0:
         return "new stream handler", []
     if key == ("logging", "StreamHandler") and count == 1:
@@ -5520,7 +5577,13 @@ def _render_expression(
             ("os", "makedirs"), ("json", "dump"), ("os", "walk"),
             ("dataclasses", "replace"),
         } or (module_parts is not None
-              and module_parts in {("types", "SimpleNamespace"), ("queue", "Queue")}
+              and module_parts in {
+                  ("types", "SimpleNamespace"), ("queue", "Queue"),
+                  ("inspect", "Parameter"),
+                  ("importlib.util", "spec_from_file_location"),
+                  ("importlib.metadata", "entry_points"),
+                  ("inspect", "signature"),
+              }
               and bool(expression.keywords))
             or (module_parts is not None
               and module_parts[0] == "tempfile"
@@ -5542,10 +5605,17 @@ def _render_expression(
                 ("tempfile", "mkstemp"): "temporary file descriptor options",
                 ("types", "SimpleNamespace"): "new simple namespace options",
                 ("queue", "Queue"): "new queue options",
+                ("inspect", "Parameter"): "new parameter options",
+                ("importlib.util", "spec_from_file_location"): "module spec from file options",
+                ("importlib.metadata", "entry_points"): "import entry points options",
+                ("inspect", "signature"): "callable signature options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,
                 ("os", "walk"): 1, ("dataclasses", "replace"): 1,
+                ("inspect", "Parameter"): 2,
+                ("importlib.util", "spec_from_file_location"): 2,
+                ("inspect", "signature"): 1,
             }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -7852,7 +7922,13 @@ def _render_expression_with_prelude(
             ("os", "makedirs"), ("json", "dump"), ("os", "walk"),
             ("dataclasses", "replace"),
         } or (module_parts is not None
-              and module_parts in {("types", "SimpleNamespace"), ("queue", "Queue")}
+              and module_parts in {
+                  ("types", "SimpleNamespace"), ("queue", "Queue"),
+                  ("inspect", "Parameter"),
+                  ("importlib.util", "spec_from_file_location"),
+                  ("importlib.metadata", "entry_points"),
+                  ("inspect", "signature"),
+              }
               and bool(expression.keywords))
             or (module_parts is not None
               and module_parts[0] == "tempfile"
@@ -7874,10 +7950,17 @@ def _render_expression_with_prelude(
                 ("tempfile", "mkstemp"): "temporary file descriptor options",
                 ("types", "SimpleNamespace"): "new simple namespace options",
                 ("queue", "Queue"): "new queue options",
+                ("inspect", "Parameter"): "new parameter options",
+                ("importlib.util", "spec_from_file_location"): "module spec from file options",
+                ("importlib.metadata", "entry_points"): "import entry points options",
+                ("inspect", "signature"): "callable signature options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,
                 ("os", "walk"): 1, ("dataclasses", "replace"): 1,
+                ("inspect", "Parameter"): 2,
+                ("importlib.util", "spec_from_file_location"): 2,
+                ("inspect", "signature"): 1,
             }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -10298,6 +10381,13 @@ def _collect_imported_libraries(
             module_path = statement.module
             for alias in statement.names:
                 local_name = alias.asname or alias.name
+                if module_path == "importlib" and alias.name in {
+                    "util", "metadata", "machinery",
+                }:
+                    _MODULE_ALIASES[local_name] = f"importlib.{alias.name}"
+                    continue
+                if module_path == "inspect" and alias.name == "Parameter":
+                    _MODULE_ALIASES[local_name] = "inspect.Parameter"
                 if module_path == "datetime" and alias.name == "datetime":
                     _MODULE_ALIASES[local_name] = "datetime"
                     continue

@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import socket", "import sqlite3", "import stat", "import secrets", "import types", "import io", "import queue", "import itertools", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request", "import collections", "import copy", "import dataclasses", "import urllib.parse", "import urllib.error"]
+python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import importlib.metadata", "import importlib.util", "import inspect", "import logging", "import math", "import platform", "import socket", "import sqlite3", "import stat", "import secrets", "import types", "import io", "import queue", "import itertools", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request", "import collections", "import copy", "import dataclasses", "import urllib.parse", "import urllib.error"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -5825,3 +5825,333 @@ symbol_name = "stdlib.common_path_two"
 parameter_types = ["unknown", "unknown"]
 return_type = "string"
 python_expression = 'os.path.commonpath([{arg0}, {arg1}])'
+
+[[functions]]
+source_name = "import module with package"
+category = "module story"
+concepts = ["dynamic import with package"]
+keywords = ["importlib", "import_module"]
+examples = ['Set mod to import module with package using name and package.']
+symbol_name = "stdlib.import_module_with_package"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'importlib.import_module({arg0}, {arg1})'
+
+[[functions]]
+source_name = "invalidate import caches"
+category = "module story"
+concepts = ["import finder cache reset"]
+keywords = ["importlib", "invalidate_caches"]
+examples = ['Call invalidate import caches.']
+symbol_name = "stdlib.invalidate_import_caches"
+parameter_types = []
+return_type = "boolean"
+python_expression = '(importlib.invalidate_caches() or True)'
+
+[[functions]]
+source_name = "module spec from file"
+category = "module story"
+concepts = ["module spec creation"]
+keywords = ["importlib.util", "spec_from_file_location"]
+examples = ['Set spec to module spec from file using name and location.']
+symbol_name = "stdlib.module_spec_from_file"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'importlib.util.spec_from_file_location({arg0}, {arg1})'
+
+[[functions]]
+source_name = "module spec from file options"
+category = "module story"
+concepts = ["module spec creation"]
+keywords = ["importlib.util", "spec_from_file_location"]
+examples = ['Set spec to module spec from file options using name, location, and options.']
+symbol_name = "stdlib.module_spec_from_file_options"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'importlib.util.spec_from_file_location({arg0}, {arg1}, **dict({arg2}))'
+
+[[functions]]
+source_name = "module from spec"
+category = "module story"
+concepts = ["module object from spec"]
+keywords = ["importlib.util", "module_from_spec"]
+examples = ['Set mod to module from spec using spec.']
+symbol_name = "stdlib.module_from_spec"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'importlib.util.module_from_spec({arg0})'
+
+[[functions]]
+source_name = "find module spec"
+category = "module story"
+concepts = ["module spec lookup"]
+keywords = ["importlib.util", "find_spec"]
+examples = ['Set spec to find module spec using name.']
+symbol_name = "stdlib.find_module_spec"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'importlib.util.find_spec({arg0})'
+
+[[functions]]
+source_name = "find module spec in"
+category = "module story"
+concepts = ["module spec lookup"]
+keywords = ["importlib.util", "find_spec"]
+examples = ['Set spec to find module spec in using name and package.']
+symbol_name = "stdlib.find_module_spec_in"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'importlib.util.find_spec({arg0}, {arg1})'
+
+[[functions]]
+source_name = "package version"
+category = "module story"
+concepts = ["installed package version"]
+keywords = ["importlib.metadata", "version"]
+examples = ['Set version to package version using name.']
+symbol_name = "stdlib.package_version"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'importlib.metadata.version({arg0})'
+
+[[functions]]
+source_name = "package distribution"
+category = "module story"
+concepts = ["installed package metadata"]
+keywords = ["importlib.metadata", "distribution"]
+examples = ['Set dist to package distribution using name.']
+symbol_name = "stdlib.package_distribution"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'importlib.metadata.distribution({arg0})'
+
+[[functions]]
+source_name = "package distributions"
+category = "module story"
+concepts = ["installed package mapping"]
+keywords = ["importlib.metadata", "packages_distributions"]
+examples = ['Set mapping to package distributions.']
+symbol_name = "stdlib.package_distributions"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'importlib.metadata.packages_distributions()'
+
+[[functions]]
+source_name = "import entry points"
+category = "module story"
+concepts = ["installed entry points"]
+keywords = ["importlib.metadata", "entry_points"]
+examples = ['Set points to import entry points.']
+symbol_name = "stdlib.import_entry_points"
+parameter_types = []
+return_type = "iterable[unknown]"
+python_expression = 'list(importlib.metadata.entry_points())'
+
+[[functions]]
+source_name = "import entry points options"
+category = "module story"
+concepts = ["installed entry points"]
+keywords = ["importlib.metadata", "entry_points"]
+examples = ['Set points to import entry points options using options.']
+symbol_name = "stdlib.import_entry_points_options"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(importlib.metadata.entry_points(**dict({arg0})))'
+
+[[functions]]
+source_name = "callable signature"
+category = "module story"
+concepts = ["function parameter signature"]
+keywords = ["inspect", "signature"]
+examples = ['Set sig to callable signature using target.']
+symbol_name = "stdlib.callable_signature"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'inspect.signature({arg0})'
+
+[[functions]]
+source_name = "callable signature options"
+category = "module story"
+concepts = ["function parameter signature"]
+keywords = ["inspect", "signature"]
+examples = ['Set sig to callable signature options using target and options.']
+symbol_name = "stdlib.callable_signature_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'inspect.signature({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "new parameter"
+category = "module story"
+concepts = ["parameter description"]
+keywords = ["inspect", "Parameter"]
+examples = ['Set param to new parameter using name and kind.']
+symbol_name = "stdlib.new_parameter"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'inspect.Parameter({arg0}, {arg1})'
+
+[[functions]]
+source_name = "new parameter options"
+category = "module story"
+concepts = ["parameter description"]
+keywords = ["inspect", "Parameter"]
+examples = ['Set param to new parameter options using name, kind, and options.']
+symbol_name = "stdlib.new_parameter_options"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'inspect.Parameter({arg0}, {arg1}, **dict({arg2}))'
+
+[[functions]]
+source_name = "is awaitable"
+category = "module story"
+concepts = ["awaitable test"]
+keywords = ["inspect", "isawaitable"]
+examples = ['Set ok to is awaitable using value.']
+symbol_name = "stdlib.is_awaitable"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'inspect.isawaitable({arg0})'
+
+[[functions]]
+source_name = "is coroutine function"
+category = "module story"
+concepts = ["coroutine function test"]
+keywords = ["inspect", "iscoroutinefunction"]
+examples = ['Set ok to is coroutine function using value.']
+symbol_name = "stdlib.is_coroutine_function"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'inspect.iscoroutinefunction({arg0})'
+
+[[functions]]
+source_name = "is coroutine"
+category = "module story"
+concepts = ["coroutine test"]
+keywords = ["inspect", "iscoroutine"]
+examples = ['Set ok to is coroutine using value.']
+symbol_name = "stdlib.is_coroutine"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'inspect.iscoroutine({arg0})'
+
+[[functions]]
+source_name = "is function"
+category = "module story"
+concepts = ["function object test"]
+keywords = ["inspect", "isfunction"]
+examples = ['Set ok to is function using value.']
+symbol_name = "stdlib.is_function"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'inspect.isfunction({arg0})'
+
+[[functions]]
+source_name = "is class"
+category = "module story"
+concepts = ["class object test"]
+keywords = ["inspect", "isclass"]
+examples = ['Set ok to is class using value.']
+symbol_name = "stdlib.is_class"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'inspect.isclass({arg0})'
+
+[[functions]]
+source_name = "is module"
+category = "module story"
+concepts = ["module object test"]
+keywords = ["inspect", "ismodule"]
+examples = ['Set ok to is module using value.']
+symbol_name = "stdlib.is_module"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'inspect.ismodule({arg0})'
+
+[[functions]]
+source_name = "static attribute"
+category = "module story"
+concepts = ["static attribute lookup"]
+keywords = ["inspect", "getattr_static"]
+examples = ['Set value to static attribute using target and name.']
+symbol_name = "stdlib.static_attribute"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'inspect.getattr_static({arg0}, {arg1})'
+
+[[functions]]
+source_name = "static attribute or"
+category = "module story"
+concepts = ["static attribute lookup"]
+keywords = ["inspect", "getattr_static"]
+examples = ['Set value to static attribute or using target, name, and default.']
+symbol_name = "stdlib.static_attribute_or"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'inspect.getattr_static({arg0}, {arg1}, {arg2})'
+
+[[functions]]
+source_name = "positional only parameter kind"
+category = "module story"
+concepts = ["inspect.Parameter.POSITIONAL_ONLY"]
+keywords = ["inspect", "Parameter", "POSITIONAL_ONLY"]
+examples = ['Set kind to positional only parameter kind.']
+symbol_name = "stdlib.positional_only_parameter_kind"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'inspect.Parameter.POSITIONAL_ONLY'
+
+[[functions]]
+source_name = "positional or keyword parameter kind"
+category = "module story"
+concepts = ["inspect.Parameter.POSITIONAL_OR_KEYWORD"]
+keywords = ["inspect", "Parameter", "POSITIONAL_OR_KEYWORD"]
+examples = ['Set kind to positional or keyword parameter kind.']
+symbol_name = "stdlib.positional_or_keyword_parameter_kind"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'inspect.Parameter.POSITIONAL_OR_KEYWORD'
+
+[[functions]]
+source_name = "var positional parameter kind"
+category = "module story"
+concepts = ["inspect.Parameter.VAR_POSITIONAL"]
+keywords = ["inspect", "Parameter", "VAR_POSITIONAL"]
+examples = ['Set kind to var positional parameter kind.']
+symbol_name = "stdlib.var_positional_parameter_kind"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'inspect.Parameter.VAR_POSITIONAL'
+
+[[functions]]
+source_name = "keyword only parameter kind"
+category = "module story"
+concepts = ["inspect.Parameter.KEYWORD_ONLY"]
+keywords = ["inspect", "Parameter", "KEYWORD_ONLY"]
+examples = ['Set kind to keyword only parameter kind.']
+symbol_name = "stdlib.keyword_only_parameter_kind"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'inspect.Parameter.KEYWORD_ONLY'
+
+[[functions]]
+source_name = "var keyword parameter kind"
+category = "module story"
+concepts = ["inspect.Parameter.VAR_KEYWORD"]
+keywords = ["inspect", "Parameter", "VAR_KEYWORD"]
+examples = ['Set kind to var keyword parameter kind.']
+symbol_name = "stdlib.var_keyword_parameter_kind"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'inspect.Parameter.VAR_KEYWORD'
+
+[[functions]]
+source_name = "parameter class"
+category = "module story"
+concepts = ["inspect Parameter type"]
+keywords = ["inspect", "Parameter", "class"]
+examples = ["Set cls to parameter class."]
+symbol_name = "stdlib.parameter_class"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'inspect.Parameter'
