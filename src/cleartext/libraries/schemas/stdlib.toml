@@ -233,6 +233,23 @@ def _ct_errno(name):
     return getattr(errno, name)
 
 
+def _ct_class_value(name):
+    import sys
+    frame = sys._getframe(1)
+    while frame is not None:
+        if not str(frame.f_globals.get("__name__", "")).startswith("cleartext"):
+            target = frame.f_globals.get(name)
+            if target is not None:
+                return target
+            break
+        frame = frame.f_back
+    import builtins
+    target = getattr(builtins, name, None)
+    if target is None:
+        raise NameError("Unknown class or value " + str(name))
+    return target
+
+
 def _ct_module_attribute(module_name, attribute):
     import importlib
     parts = [
@@ -7060,3 +7077,14 @@ symbol_name = "stdlib.module_function_options"
 parameter_types = ["string", "string", "iterable[unknown]", "unknown"]
 return_type = "unknown"
 python_expression = "_ct_module_call_options({arg0}, {arg1}, {arg2}, {arg3})"
+
+[[functions]]
+source_name = "class value"
+category = "module story"
+concepts = ["python class object reference"]
+keywords = ["class", "type", "value"]
+examples = ["Set cls to class value using \"Point\"."]
+symbol_name = "stdlib.class_value"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = "_ct_class_value({arg0})"

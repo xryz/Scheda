@@ -3257,6 +3257,35 @@ def test_transpile_python_source_lowers_try_except_else() -> None:
     assert namespace["run"](False) == ["try", "else"]
 
 
+def test_transpile_python_source_lowers_class_values_and_class_attributes() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Point:\n"
+        "    LIMIT = 7\n"
+        "    def __init__(self, x):\n"
+        "        self.x = x\n"
+        "    def doubled(self):\n"
+        "        return self.x * 2\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    cls = Point\n"
+        "    return [Point(3).x, cls(4).doubled(), Point, cls is Point, Point.LIMIT]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'class value using "Point"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    output = namespace["run"]()
+    assert output[:2] == [3, 8]
+    assert output[2] is namespace["Point"]
+    assert output[3:] == [True, 7]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

@@ -2214,6 +2214,9 @@ def transpile_python_source(
                 and target.slice.step is None
                 for target in name_node.targets
             ))
+        or (isinstance(name_node, ast.Name)
+            and isinstance(name_node.ctx, ast.Load)
+            and name_node.id in _CLASS_NAMES)
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Attribute)
             and (
@@ -5707,7 +5710,7 @@ def _render_expression(
 
     if isinstance(expression, ast.Name):
         if expression.id in _CLASS_NAMES:
-            return None
+            return "class value using " + json.dumps(expression.id)
         if expression.id == "TYPE_CHECKING":
             return "false"
         if expression.id == "__doc__":
