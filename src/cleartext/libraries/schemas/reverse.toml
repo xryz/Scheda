@@ -179,7 +179,7 @@ concepts = ["inequality"]
 keywords = ["not equal", "!="]
 examples = ["Set ok to differs using a and b."]
 symbol_name = "reverse.differs"
-parameter_types = ["number", "number"]
+parameter_types = ["unknown", "unknown"]
 return_type = "boolean"
 python_expression = '({arg0}) != ({arg1})'
 
@@ -190,7 +190,7 @@ concepts = ["less than or equal"]
 keywords = ["<=", "at most"]
 examples = ["Set ok to at most using a and b."]
 symbol_name = "reverse.at_most"
-parameter_types = ["number", "number"]
+parameter_types = ["unknown", "unknown"]
 return_type = "boolean"
 python_expression = '({arg0}) <= ({arg1})'
 
@@ -201,7 +201,7 @@ concepts = ["greater than or equal"]
 keywords = [">=", "at least"]
 examples = ["Set ok to at least using a and b."]
 symbol_name = "reverse.at_least"
-parameter_types = ["number", "number"]
+parameter_types = ["unknown", "unknown"]
 return_type = "boolean"
 python_expression = '({arg0}) >= ({arg1})'
 
@@ -884,3 +884,179 @@ symbol_name = "reverse.sorted_items"
 parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = "sorted({arg0})"
+
+[[functions]]
+source_name = "trim text"
+category = "text"
+concepts = ["whitespace trim"]
+keywords = ["strip", "trim", "whitespace"]
+examples = ["Set clean to trim text using raw."]
+symbol_name = "reverse.trim_text"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "({arg0}).strip()"
+
+[[functions]]
+source_name = "lowercase text"
+category = "text"
+concepts = ["lower case copy"]
+keywords = ["lower", "case", "lowercase"]
+examples = ["Set key to lowercase text using name."]
+symbol_name = "reverse.lowercase_text"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "({arg0}).lower()"
+
+[[functions]]
+source_name = "uppercase text"
+category = "text"
+concepts = ["upper case copy"]
+keywords = ["upper", "case", "uppercase"]
+examples = ["Set shout to uppercase text using name."]
+symbol_name = "reverse.uppercase_text"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "({arg0}).upper()"
+
+[[functions]]
+source_name = "text starts with"
+category = "text"
+concepts = ["prefix check"]
+keywords = ["startswith", "prefix", "begins"]
+examples = ["Set ok to text starts with using name and \"pre\"."]
+symbol_name = "reverse.text_starts_with"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).startswith({arg1})"
+
+[[functions]]
+source_name = "text ends with"
+category = "text"
+concepts = ["suffix check"]
+keywords = ["endswith", "suffix", "ends"]
+examples = ["Set ok to text ends with using name and \".py\"."]
+symbol_name = "reverse.text_ends_with"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).endswith({arg1})"
+
+[[functions]]
+source_name = "strip start"
+category = "text"
+concepts = ["left whitespace trim"]
+keywords = ["lstrip", "trim left"]
+examples = ["Set clean to strip start using raw."]
+symbol_name = "reverse.strip_start"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "({arg0}).lstrip()"
+
+[[functions]]
+source_name = "strip end"
+category = "text"
+concepts = ["right whitespace trim"]
+keywords = ["rstrip", "trim right"]
+examples = ["Set clean to strip end using raw."]
+symbol_name = "reverse.strip_end"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "({arg0}).rstrip()"
+
+[[functions]]
+source_name = "strip start chars"
+category = "text"
+concepts = ["left character trim"]
+keywords = ["lstrip chars", "trim left set"]
+examples = ["Set clean to strip start chars using raw and chars."]
+symbol_name = "reverse.strip_start_chars"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = "({arg0}).lstrip({arg1})"
+
+[[functions]]
+source_name = "strip end chars"
+category = "text"
+concepts = ["right character trim"]
+keywords = ["rstrip chars", "trim right set"]
+examples = ["Set clean to strip end chars using raw and chars."]
+symbol_name = "reverse.strip_end_chars"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = "({arg0}).rstrip({arg1})"
+
+[[functions]]
+source_name = "strip chars"
+category = "text"
+concepts = ["character trim"]
+keywords = ["strip chars", "trim set"]
+examples = ["Set clean to strip chars using raw and chars."]
+symbol_name = "reverse.strip_chars"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = "({arg0}).strip({arg1})"
+
+[[functions]]
+source_name = "split whitespace"
+category = "text"
+concepts = ["whitespace split"]
+keywords = ["split", "words", "whitespace"]
+examples = ["Set parts to split whitespace using raw."]
+symbol_name = "reverse.split_whitespace"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "({arg0}).split()"
+
+[[functions]]
+source_name = "find text last"
+category = "text"
+concepts = ["last occurrence position"]
+keywords = ["rfind", "last", "find"]
+examples = ["Set idx to find text last using name and suffix."]
+symbol_name = "reverse.find_text_last"
+parameter_types = ["unknown", "unknown"]
+return_type = "integer"
+python_expression = "({arg0}).rfind({arg1})"
+
+[[functions]]
+source_name = "round number"
+category = "number"
+concepts = ["nearest integer round"]
+keywords = ["round", "nearest"]
+examples = ["Set n to round number using value."]
+symbol_name = "reverse.round_number"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "round({arg0})"
+
+[[functions]]
+source_name = "indexed items"
+category = "collections"
+concepts = ["index item pairs"]
+keywords = ["enumerate", "indexed", "positions"]
+examples = ["Set pairs to indexed items using items."]
+symbol_name = "reverse.indexed_items"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "list(enumerate({arg0}))"
+
+[[functions]]
+source_name = "zipped items"
+category = "collections"
+concepts = ["paired items"]
+keywords = ["zip", "pair", "combine"]
+examples = ["Set pairs to zipped items using left and right."]
+symbol_name = "reverse.zipped_items"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "list(zip({arg0}, {arg1}))"
+
+[[functions]]
+source_name = "next item"
+category = "collections"
+concepts = ["next iterator value"]
+keywords = ["next", "following", "iterator"]
+examples = ["Set item to next item using items and fallback."]
+symbol_name = "reverse.next_item"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "next(iter({arg0}), {arg1})"

@@ -733,7 +733,7 @@ def test_transpile_python_source_uses_atomic_temps_in_comprehensions() -> None:
     )
 
     assert result.unsupported == ()
-    assert "Set __ct_arg_2_12_0 to method strip on x." in result.cleartext
+    assert "Set __ct_arg_2_12_0 to trim text using x." in result.cleartext
     assert "Set __ct_atom_2_12 to length of using __ct_arg_2_12_0." in result.cleartext
     assert "list with using __ct_comp_2 and __ct_atom_2_12" in result.cleartext
 
@@ -883,7 +883,8 @@ def test_transpile_python_source_supports_simple_raise() -> None:
     )
 
     assert result.unsupported == ()
-    assert "Set __ct_raise_3 to halt using join text using" in result.cleartext
+    assert "Set __ct_raise_msg_3 to join text using" in result.cleartext
+    assert "Set __ct_raise_3 to halt using __ct_raise_msg_3." in result.cleartext
 
 
 def test_transpile_python_source_supports_empty_set_constructor() -> None:
@@ -1044,3 +1045,36 @@ def test_transpile_python_source_roundtrips_method_keyword_arguments() -> None:
     namespace: dict = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["f"](Box(), 9) == 9
+
+
+def test_transpile_python_source_roundtrips_text_methods_and_builtin_callbacks() -> None:
+    result = transpile_python_source(
+        "def shape(text, words, numbers):\n"
+        "    cleaned = text.strip().lower().replace(\"a\", \"b\")\n"
+        "    joined = \",\".join([item.strip() for item in words])\n"
+        "    total = sum(sorted(numbers))\n"
+        "    return cleaned, joined, total\n"
+        "def uses_callback(parser):\n"
+        "    parser.add_argument(\"--n\", type=int)\n"
+    )
+    assert result.unsupported == ()
+    assert "callback __ctcall_int" in result.cleartext
+    namespace: dict = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["shape"]("  A a  ", [" x ", "y"], [3, 1, 2]) == ["b b", "x,y", 6]
+
+
+def test_transpile_python_source_verify_reports_generated_compile_errors() -> None:
+    result = transpile_python_source(
+        "def run(value):\n"
+        "    return helper(value)\n",
+        verify=True,
+    )
+    assert result.unsupported
+    assert "does not compile" in result.unsupported[0].message
+    ok = transpile_python_source(
+        "def helper(value):\n"
+        "    return value\n",
+        verify=True,
+    )
+    assert ok.unsupported == ()

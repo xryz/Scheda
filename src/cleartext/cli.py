@@ -375,6 +375,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit output even when unsupported Python patterns are found.",
     )
     transpile_python_parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="Compile the generated ClearText and report compile errors as unsupported patterns.",
+    )
+    transpile_python_parser.add_argument(
         "--json",
         action="store_true",
         help="Emit machine-readable transpile output and diagnostics.",
@@ -464,6 +469,7 @@ def main(argv: list[str] | None = None) -> int:
             target=args.to,
             stdout=args.stdout,
             allow_partial=args.allow_partial,
+            verify=args.verify,
             as_json=args.json,
         )
     raise AssertionError(f"Unhandled command: {args.command}")
@@ -1117,6 +1123,7 @@ def _transpile_python_command(
     target: str,
     stdout: bool,
     allow_partial: bool,
+    verify: bool = False,
     as_json: bool,
 ) -> int:
     if target != "cleartext":
@@ -1161,7 +1168,7 @@ def _transpile_python_command(
         print(str(error), file=sys.stderr)
         return 1
 
-    result = transpile_python_source(source)
+    result = transpile_python_source(source, verify=verify)
     unsupported_payload = [
         {"line": item.line, "message": item.message} for item in result.unsupported
     ]

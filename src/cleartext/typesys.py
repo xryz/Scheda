@@ -538,6 +538,9 @@ class TypeChecker:
                 elif resolved == "unknown":
                     resolved = current
                 continue
+            if "object" in {resolved, current}:
+                resolved = "unknown"
+                continue
             raise type_error("Function returns must use a consistent type.", span)
         return resolved
 

@@ -22,6 +22,11 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "min": "smallest of",
     "abs": "absolute of",
     "sorted": "sorted items",
+    "round": "round number",
+    "enumerate": "indexed items",
+    "zip": "zipped items",
+    "next": "next item",
+    "setattr": "set property",
 }
 
 _ISINSTANCE_HELPERS: dict[str, str] = {
@@ -48,6 +53,26 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 _LAMBDA_HELPERS: list[str] = []
 _LAMBDA_COUNTER = 0
 
+# Builtins used as values (e.g. argparse `type=int`) become small local helpers and
+# a `callback` reference, because the reverse helpers are library functions.
+_BUILTIN_VALUE_HELPERS: dict[str, tuple[int, str]] = {
+    "int": (1, "to integer"),
+    "float": (1, "to number"),
+    "bool": (1, "to boolean"),
+    "str": (1, "text of"),
+    "len": (1, "length of"),
+    "abs": (1, "absolute of"),
+    "sorted": (1, "sorted items"),
+    "sum": (1, "sum numbers"),
+    "any": (1, "check any"),
+    "all": (1, "check all"),
+    "max": (2, "largest of"),
+    "min": (2, "smallest of"),
+}
+_BUILTIN_HELPER_LINES: list[str] = []
+_BUILTIN_HELPER_REFS: dict[str, str] = {}
+_ASSIGNED_NAMES: set[str] = set()
+
 
 @dataclass(frozen=True)
 class UnsupportedPattern:
@@ -68,11 +93,15 @@ class LocalFunctionSignature:
     default_values: tuple[ast.expr, ...]
 
 
-def transpile_python_source(source: str) -> TranspileResult:
+def transpile_python_source(source: str, *, verify: bool = False) -> TranspileResult:
     tree = ast.parse(source)
     _LAMBDA_HELPERS.clear()
+    _BUILTIN_HELPER_LINES.clear()
+    _BUILTIN_HELPER_REFS.clear()
     global _LAMBDA_COUNTER
     _LAMBDA_COUNTER = 0
+    _ASSIGNED_NAMES.clear()
+    _ASSIGNED_NAMES.update(_collect_assigned_names(tree))
     unsupported: list[UnsupportedPattern] = []
     local_function_signatures = _collect_local_function_signatures(tree)
     imported_libraries = _collect_imported_libraries(tree, unsupported)
@@ -98,7 +127,14 @@ def transpile_python_source(source: str) -> TranspileResult:
     if _LAMBDA_HELPERS:
         lines.append("")
         lines.extend(_LAMBDA_HELPERS)
+    if _BUILTIN_HELPER_LINES:
+        lines.append("")
+        lines.extend(_BUILTIN_HELPER_LINES)
     cleartext = "\n".join(lines).rstrip() + "\n"
+    if verify and not unsupported:
+        compile_error = generated_cleartext_error(cleartext)
+        if compile_error is not None:
+            unsupported.append(UnsupportedPattern(line=1, message=compile_error))
     return TranspileResult(cleartext=cleartext, unsupported=tuple(unsupported))
 
 
@@ -989,7 +1025,7 @@ def _render_statement(
         if not exc.args:
             return [f"{prefix}Set {temp} to halt using {json.dumps(exc.func.id)}."]
         message = _render_expression(exc.args[0], local_function_signatures)
-        if message is not None:
+        if message is not None and not _has_nesting_hazard(message):
             return [f"{prefix}Set {temp} to halt using {message}."]
         lowered = _render_expression_with_prelude(
             statement=statement, expression=exc.args[0], prefix=prefix, indent=indent,
@@ -1072,6 +1108,9 @@ def _render_expression(
         return None
 
     if isinstance(expression, ast.Name):
+        if (expression.id in _BUILTIN_VALUE_HELPERS
+                and expression.id not in _ASSIGNED_NAMES):
+            return _builtin_callback_reference(expression.id)
         return expression.id
 
     if isinstance(expression, ast.Attribute):
@@ -1303,6 +1342,12 @@ def _render_expression(
                 if rendered is None or _has_nesting_hazard(rendered):
                     return None
                 rendered_args.append(f"{keyword.arg} as {rendered}")
+            if not expression.keywords:
+                lowered_method = _render_string_method_call(
+                    expression.func.attr, rendered_collection, rendered_args
+                )
+                if lowered_method is not None:
+                    return lowered_method
             if not rendered_args:
                 return f"method {expression.func.attr} on {rendered_collection}"
             return (
@@ -1338,6 +1383,9 @@ def _needs_bytes_literals(tree: ast.Module) -> bool:
 
 def _needs_reverse_library(tree: ast.Module) -> bool:
     for node in ast.walk(tree):
+        if (isinstance(node, ast.Name) and node.id in _BUILTIN_VALUE_HELPERS
+                and node.id not in _ASSIGNED_NAMES):
+            return True
         if isinstance(node, (ast.Assert, ast.BoolOp, ast.Raise)):
             return True
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
@@ -1385,6 +1433,13 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             if node.func.id in {
                 "str", "len", "list", "dict", "set", "frozenset", "sum", "any", "all",
                 "int", "float", "bool", "max", "min", "abs", "sorted", "isinstance",
+                "round", "enumerate", "zip", "next", "setattr",
+            }:
+                return True
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr in {
+                "strip", "lstrip", "rstrip", "lower", "upper", "startswith", "endswith",
+                "split", "replace", "join", "find", "rfind",
             }:
                 return True
         if isinstance(node, ast.Subscript) and not isinstance(node.ctx, (ast.Store, ast.Del)):
@@ -2147,6 +2202,12 @@ def _render_expression_with_prelude(
                 prelude.extend(kw_prelude)
                 prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
                 rendered_args.append(f"{keyword.arg} as {kw_temp}")
+            if not expanded_keywords:
+                lowered_method = _render_string_method_call(
+                    expression.func.attr, recv_temp, rendered_args
+                )
+                if lowered_method is not None:
+                    return prelude, lowered_method
             if not rendered_args:
                 return prelude, f"method {expression.func.attr} on {recv_temp}"
             return prelude, (
@@ -2219,32 +2280,31 @@ def _render_condition_with_prelude(
     if bool_compare is not None:
         kind, other, keyword = bool_compare
         rendered_other = _render_expression(other, local_function_signatures)
-        if rendered_other is None:
-            return None
-        if kind == "is":
-            return [], f"{rendered_other} is equal to {keyword}"
-        temp = f"__ct_cond_{statement.lineno}"
-        return [
-            f"{prefix}Set {temp} to {rendered_other} is equal to {keyword}.",
-            f"{prefix}If {temp}:",
-            f"{prefix}  Set {temp} to false.",
-            f"{prefix}Otherwise:",
-            f"{prefix}  Set {temp} to true.",
-        ], temp
+        if rendered_other is not None and not _has_nesting_hazard(rendered_other):
+            if kind == "is":
+                return [], f"{rendered_other} is equal to {keyword}"
+            temp = f"__ct_cond_{statement.lineno}"
+            return [
+                f"{prefix}Set {temp} to {rendered_other} is equal to {keyword}.",
+                f"{prefix}If {temp}:",
+                f"{prefix}  Set {temp} to false.",
+                f"{prefix}Otherwise:",
+                f"{prefix}  Set {temp} to true.",
+            ], temp
     not_in = _not_in_parts(expression, local_function_signatures)
     if not_in is not None:
         rendered_item, rendered_collection = not_in
-        if rendered_item is None or rendered_collection is None:
-            return None
-        return [], f"excludes item using {rendered_collection} and {rendered_item}"
+        if (rendered_item is not None and rendered_collection is not None
+                and not _has_nesting_hazard(rendered_collection)
+                and not _has_nesting_hazard(rendered_item)):
+            return [], f"excludes item using {rendered_collection} and {rendered_item}"
     none_compare = _none_compare_parts(expression)
     if none_compare is not None:
         kind, other = none_compare
         rendered_other = _render_expression(other, local_function_signatures)
-        if rendered_other is None:
-            return None
-        helper = "same cell" if kind == "is" else "different cell"
-        return [], f"{helper} using {rendered_other} and nil"
+        if rendered_other is not None and not _has_nesting_hazard(rendered_other):
+            helper = "same cell" if kind == "is" else "different cell"
+            return [], f"{helper} using {rendered_other} and nil"
     if isinstance(expression, ast.BoolOp):
         temp = f"__ct_cond_{statement.lineno}"
         first = _render_condition_with_prelude(
@@ -2408,6 +2468,10 @@ def _render_condition_with_prelude(
         if lowered is None:
             return None
         call_prelude, call_text = lowered
+        if " using " in call_text:
+            temp_name = f"__ct_cond_{statement.lineno}"
+            call_prelude = [*call_prelude, f"{prefix}Set {temp_name} to {call_text}."]
+            return call_prelude, f"check any using [{temp_name}]"
         return call_prelude, f"check any using [{call_text}]"
     if isinstance(expression, (ast.UnaryOp, ast.BoolOp, ast.Compare, ast.Call)):
         return None
@@ -2560,6 +2624,8 @@ def _render_condition(
         return None
     rendered = _render_expression(expression, local_function_signatures)
     if rendered is None:
+        return None
+    if " using " in rendered:
         return None
     return f"check any using [{rendered}]"
 
@@ -3002,6 +3068,121 @@ def _join_isinstance_helpers(helpers: list[str], rendered_value: str) -> str:
     if len(parts) == 1:
         return parts[0]
     return "check any using [" + ", ".join(parts) + "]"
+
+
+def _collect_assigned_names(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+
+    def add_target(target: ast.expr) -> None:
+        if isinstance(target, ast.Name):
+            names.add(target.id)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for element in target.elts:
+                add_target(element)
+        elif isinstance(target, ast.Starred):
+            add_target(target.value)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            arguments = node.args
+            for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]:
+                names.add(argument.arg)
+            if arguments.vararg is not None:
+                names.add(arguments.vararg.arg)
+            if arguments.kwarg is not None:
+                names.add(arguments.kwarg.arg)
+        elif isinstance(node, ast.Lambda):
+            arguments = node.args
+            for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]:
+                names.add(argument.arg)
+            if arguments.vararg is not None:
+                names.add(arguments.vararg.arg)
+            if arguments.kwarg is not None:
+                names.add(arguments.kwarg.arg)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                add_target(target)
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+            add_target(node.target)
+        elif isinstance(node, ast.For):
+            add_target(node.target)
+        elif isinstance(node, ast.With):
+            for item in node.items:
+                if item.optional_vars is not None:
+                    add_target(item.optional_vars)
+        elif isinstance(node, ast.ExceptHandler):
+            if node.name:
+                names.add(node.name)
+        elif isinstance(node, ast.NamedExpr):
+            add_target(node.target)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                names.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.comprehension):
+            add_target(node.target)
+    return names
+
+
+def _builtin_callback_reference(function_id: str) -> str:
+    existing = _BUILTIN_HELPER_REFS.get(function_id)
+    if existing is not None:
+        return existing
+    arity, helper = _BUILTIN_VALUE_HELPERS[function_id]
+    helper_name = f"__ctcall_{function_id}"
+    helper_lines = [f"To {helper_name}:"]
+    if arity == 1:
+        helper_lines.append("  expect value as unknown.")
+        helper_lines.append(f"  return {helper} using value.")
+    else:
+        helper_lines.append("  expect a as unknown.")
+        helper_lines.append("  expect b as unknown.")
+        helper_lines.append(f"  return {helper} using a and b.")
+    _BUILTIN_HELPER_LINES.extend(helper_lines)
+    reference = f"callback {helper_name}"
+    _BUILTIN_HELPER_REFS[function_id] = reference
+    return reference
+
+
+def _render_string_method_call(
+    method_name: str,
+    receiver: str,
+    rendered_args: list[str],
+) -> str | None:
+    if method_name == "strip" and not rendered_args:
+        return f"trim text using {receiver}"
+    if method_name == "strip" and len(rendered_args) == 1:
+        return f"strip chars using {receiver} and {rendered_args[0]}"
+    if method_name == "lstrip" and not rendered_args:
+        return f"strip start using {receiver}"
+    if method_name == "lstrip" and len(rendered_args) == 1:
+        return f"strip start chars using {receiver} and {rendered_args[0]}"
+    if method_name == "rstrip" and not rendered_args:
+        return f"strip end using {receiver}"
+    if method_name == "rstrip" and len(rendered_args) == 1:
+        return f"strip end chars using {receiver} and {rendered_args[0]}"
+    if method_name == "split" and not rendered_args:
+        return f"split whitespace using {receiver}"
+    if method_name == "rfind" and len(rendered_args) == 1:
+        return f"find text last using {receiver} and {rendered_args[0]}"
+    if method_name == "lower" and not rendered_args:
+        return f"lowercase text using {receiver}"
+    if method_name == "upper" and not rendered_args:
+        return f"uppercase text using {receiver}"
+    if method_name == "startswith" and len(rendered_args) == 1:
+        return f"text starts with using {receiver} and {rendered_args[0]}"
+    if method_name == "endswith" and len(rendered_args) == 1:
+        return f"text ends with using {receiver} and {rendered_args[0]}"
+    if method_name == "split" and len(rendered_args) == 1:
+        return f"split text using {receiver} and {rendered_args[0]}"
+    if method_name == "replace" and len(rendered_args) == 2:
+        return (
+            f"replace text using {receiver} and {rendered_args[0]} and {rendered_args[1]}"
+        )
+    if method_name == "join" and len(rendered_args) == 1:
+        return f"join text using {rendered_args[0]} and {receiver}"
+    if method_name == "find" and len(rendered_args) == 1:
+        return f"find text using {receiver} and {rendered_args[0]}"
+    return None
 
 
 def _statement_contains_return(statement: ast.stmt) -> bool:
