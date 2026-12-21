@@ -3034,6 +3034,27 @@ def test_transpile_python_source_lowers_third_party_and_more_stdlib_modules() ->
     assert 'module function using "gc" and "collect" and []' in result.cleartext
 
 
+def test_transpile_python_source_lowers_dynamic_module_calls_with_keywords() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import html\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    opts = {\"quote\": False}\n"
+        "    return [html.escape(\"<a>\", quote=False), html.escape(\"<b>\", **opts)]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'module function options using "html" and "escape"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["&lt;a&gt;", "&lt;b&gt;"]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

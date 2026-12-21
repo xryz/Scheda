@@ -443,6 +443,24 @@ def _render_dynamic_module_call(module_parts: tuple[str, str], arguments: list[s
     )
 
 
+def _render_dynamic_module_call_options(
+    module_parts: tuple[str, str],
+    arguments: list[str],
+    options_map: str,
+) -> str:
+    module_name, attribute_name = module_parts
+    return (
+        "module function options using "
+        + json.dumps(module_name)
+        + " and "
+        + json.dumps(attribute_name)
+        + " and ["
+        + ", ".join(arguments)
+        + "] and "
+        + options_map
+    )
+
+
 def _module_call_shape(
     module_path: str,
     attribute: str,
@@ -8848,6 +8866,7 @@ def _render_expression_with_prelude(
             if any(isinstance(argument, ast.Starred) for argument in expression.args):
                 return None
             tz_keyword_index: int | None = None
+            dynamic_module_call = module_parts[0].split(".", 1)[0] in _DYNAMIC_MODULES
             if expression.keywords:
                 if (module_parts in {
                         ("datetime", "now"), ("datetime", "fromtimestamp"),
@@ -8856,7 +8875,7 @@ def _render_expression_with_prelude(
                         and len(expression.keywords) == 1
                         and expression.keywords[0].arg == "tz"):
                     tz_keyword_index = len(expression.args)
-                else:
+                elif not dynamic_module_call:
                     return None
             module_arguments: list[str] = []
             module_nodes: list[ast.expr] = list(expression.args)
@@ -8880,8 +8899,25 @@ def _render_expression_with_prelude(
             )
             if module_shape is not None:
                 return prelude, _render_module_call(module_shape)
-            if (module_parts[0].split(".", 1)[0] in _DYNAMIC_MODULES
-                    and not expression.keywords):
+            if dynamic_module_call:
+                if expression.keywords:
+                    dynamic_options = _render_prelude_options_map(
+                        statement=statement,
+                        keywords=expression.keywords,
+                        prefix=prefix,
+                        indent=indent,
+                        in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                        prelude=prelude,
+                        line=line,
+                        col=col,
+                        temp_prefix="dynopt",
+                    )
+                    if dynamic_options is None:
+                        return None
+                    return prelude, _render_dynamic_module_call_options(
+                        module_parts, module_arguments, dynamic_options
+                    )
                 return prelude, _render_dynamic_module_call(module_parts, module_arguments)
             return None
         if isinstance(expression.func, ast.Name):
