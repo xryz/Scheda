@@ -2597,3 +2597,63 @@ def test_transpile_python_source_refuses_text_percent_formatting() -> None:
     )
     assert result.unsupported != ()
     assert "remainder" not in result.cleartext
+
+
+def test_transpile_python_source_lowers_bare_raise_and_raise_from() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "class MyError(Exception):\n"
+        "    pass\n"
+        "\n"
+        "\n"
+        "def rethrow(flag):\n"
+        "    try:\n"
+        "        if flag:\n"
+        "            raise ValueError(\"bad\")\n"
+        "        return \"ok\"\n"
+        "    except (ValueError, KeyError) as exc:\n"
+        "        raise\n"
+        "\n"
+        "\n"
+        "def wrap():\n"
+        "    try:\n"
+        "        raise ValueError(\"bad\")\n"
+        "    except Exception as exc:\n"
+        "        raise MyError(\"wrapped\") from exc\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        "  # ClearText Try catches any error; handler type ValueError, KeyError "
+        "is not enforced." in result.cleartext
+    )
+    assert "    Set __ct_raise_msg_11 to text of using exc." in result.cleartext
+    assert "    Set __ct_raise_11 to halt using __ct_raise_msg_11." in result.cleartext
+    assert (
+        "    # Raise cause is not carried by ClearText; the message is kept."
+        in result.cleartext
+    )
+    assert '    Set __ct_raise_18 to halt using "wrapped".' in result.cleartext
+    compile_source(result.cleartext)
+
+
+def test_transpile_python_source_accepts_dotted_exception_handler_types() -> None:
+    result = transpile_python_source(
+        "import os\n"
+        "\n"
+        "\n"
+        "def check():\n"
+        "    try:\n"
+        "        return os.getcwd()\n"
+        "    except os.error as exc:\n"
+        "        return str(exc)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        "  # ClearText Try catches any error; handler type os.error is not enforced."
+        in result.cleartext
+    )

@@ -448,6 +448,7 @@ _PROJECT_IMPORTED_NAMES: dict[str, list[str]] = {}
 _PROJECT_ROOT: Path | None = None
 _PROJECT_IMPORTED_CLASS_NAMES: set[str] = set()
 _RENDERING_EXCEPTION_CLASS = False
+_HANDLER_ERROR_NAME: str | None = None
 _IMPORTED_MODULE_NAMES: set[str] = set()
 _MODULE_KINDS_CACHE: dict[tuple[str, float], dict[str, str]] = {}
 _MODULE_TRANSPILE_CACHE: dict[
@@ -691,8 +692,17 @@ def transpile_python_source(
         if (isinstance(call_node.func, ast.Attribute)
                 and isinstance(call_node.func.value, ast.Attribute)):
             allowed_intermediate_attributes.add(id(call_node.func.value))
+    exception_type_nodes: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Try):
+            for handler in node.handlers:
+                if handler.type is not None:
+                    for sub_node in ast.walk(handler.type):
+                        exception_type_nodes.add(id(sub_node))
     for attribute_node in ast.walk(tree):
         if not isinstance(attribute_node, ast.Attribute):
+            continue
+        if id(attribute_node) in exception_type_nodes:
             continue
         attribute_path = _imported_module_path(attribute_node)
         if attribute_path is None or "." not in attribute_path:
@@ -1595,6 +1605,22 @@ def _render_class_statement(
     return lines
 
 
+def _exception_type_label(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        base = _exception_type_label(node.value)
+        if base is None:
+            return None
+        return f"{base}.{node.attr}"
+    if isinstance(node, ast.Tuple):
+        labels = [_exception_type_label(element) for element in node.elts]
+        if any(label is None for label in labels):
+            return None
+        return ", ".join(label for label in labels if label is not None)
+    return None
+
+
 def _is_simple_assignment_target(target: ast.expr) -> bool:
     if isinstance(target, ast.Name):
         return True
@@ -1644,6 +1670,7 @@ def _render_statement(
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> list[str] | None:
+    global _HANDLER_ERROR_NAME
     prefix = "  " * indent
     if isinstance(statement, (ast.Import, ast.ImportFrom)):
         return []
@@ -2229,17 +2256,22 @@ def _render_statement(
             lines.append(f"{prefix}  expect {argument.arg} as unknown.")
 
         body_lines: list[str] = []
-        for child in statement.body:
-            rendered_child = _render_statement(
-                statement=child,
-                unsupported=unsupported,
-                indent=indent + 1,
-                in_function=True,
-                local_function_signatures=local_function_signatures,
-            )
-            if rendered_child is None:
-                continue
-            body_lines.extend(rendered_child)
+        previous_handler_error = _HANDLER_ERROR_NAME
+        _HANDLER_ERROR_NAME = None
+        try:
+            for child in statement.body:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent + 1,
+                    in_function=True,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                body_lines.extend(rendered_child)
+        finally:
+            _HANDLER_ERROR_NAME = previous_handler_error
         if not body_lines:
             body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
@@ -2505,13 +2537,8 @@ def _render_statement(
         handler = statement.handlers[0]
         handler_comment: str | None = None
         if handler.type is not None:
-            if isinstance(handler.type, ast.Name):
-                type_name = handler.type.id
-            elif isinstance(handler.type, ast.Tuple) and all(
-                isinstance(element, ast.Name) for element in handler.type.elts
-            ):
-                type_name = ", ".join(element.id for element in handler.type.elts)
-            else:
+            type_name = _exception_type_label(handler.type)
+            if type_name is None:
                 _add_unsupported(
                     unsupported,
                     statement,
@@ -2546,17 +2573,22 @@ def _render_statement(
         else:
             lines.append(f"{prefix}Otherwise:")
         handler_lines: list[str] = []
-        for child in handler.body:
-            rendered_child = _render_statement(
-                statement=child,
-                unsupported=unsupported,
-                indent=indent + 1,
-                in_function=in_function,
-                local_function_signatures=local_function_signatures,
-            )
-            if rendered_child is None:
-                continue
-            handler_lines.extend(rendered_child)
+        previous_handler_error = _HANDLER_ERROR_NAME
+        _HANDLER_ERROR_NAME = handler.name
+        try:
+            for child in handler.body:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent + 1,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                handler_lines.extend(rendered_child)
+        finally:
+            _HANDLER_ERROR_NAME = previous_handler_error
         if not handler_lines:
             handler_lines.append(f"{prefix}  Set __ct_noop_{handler.lineno} to 0.")
         lines.extend(handler_lines)
@@ -2703,25 +2735,33 @@ def _render_statement(
         return []
 
     if isinstance(statement, ast.Raise):
+        cause_lines: list[str] = []
         if statement.cause is not None:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Raise with an explicit cause is not supported in the ClearText subset.",
+            cause_lines.append(
+                f"{prefix}# Raise cause is not carried by ClearText; the message is kept."
             )
-            return None
         if statement.exc is None:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Bare raise is not supported in the ClearText subset.",
-            )
-            return None
+            handler_error = _HANDLER_ERROR_NAME
+            if handler_error is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Bare raise is not supported in the ClearText subset.",
+                )
+                return None
+            temp = f"__ct_raise_{statement.lineno}"
+            message_temp = f"__ct_raise_msg_{statement.lineno}"
+            return [
+                *cause_lines,
+                f"{prefix}Set {message_temp} to text of using {handler_error}.",
+                f"{prefix}Set {temp} to halt using {message_temp}.",
+            ]
         exc = statement.exc
         if isinstance(exc, ast.Name):
             temp = f"__ct_raise_{statement.lineno}"
             message_temp = f"__ct_raise_msg_{statement.lineno}"
             return [
+                *cause_lines,
                 f"{prefix}Set {message_temp} to text of using {exc.id}.",
                 f"{prefix}Set {temp} to halt using {message_temp}.",
             ]
@@ -2740,10 +2780,13 @@ def _render_statement(
             return None
         temp = f"__ct_raise_{statement.lineno}"
         if not exc.args:
-            return [f"{prefix}Set {temp} to halt using {json.dumps(exc.func.id)}."]
+            return [
+                *cause_lines,
+                f"{prefix}Set {temp} to halt using {json.dumps(exc.func.id)}.",
+            ]
         message = _render_expression(exc.args[0], local_function_signatures)
         if message is not None and not _has_nesting_hazard(message):
-            return [f"{prefix}Set {temp} to halt using {message}."]
+            return [*cause_lines, f"{prefix}Set {temp} to halt using {message}."]
         lowered = _render_expression_with_prelude(
             statement=statement, expression=exc.args[0], prefix=prefix, indent=indent,
             in_function=in_function, local_function_signatures=local_function_signatures,
@@ -2758,6 +2801,7 @@ def _render_statement(
         message_prelude, message_text = lowered
         message_temp = f"__ct_raise_msg_{statement.lineno}"
         return [
+            *cause_lines,
             *message_prelude,
             f"{prefix}Set {message_temp} to {message_text}.",
             f"{prefix}Set {temp} to halt using {message_temp}.",
@@ -2770,14 +2814,19 @@ def _render_statement(
         return [f"{prefix}continue."]
 
     if isinstance(statement, ast.ClassDef):
-        return _render_class_statement(
-            statement=statement,
-            unsupported=unsupported,
-            prefix=prefix,
-            indent=indent,
-            in_function=in_function,
-            local_function_signatures=local_function_signatures,
-        )
+        previous_handler_error = _HANDLER_ERROR_NAME
+        _HANDLER_ERROR_NAME = None
+        try:
+            return _render_class_statement(
+                statement=statement,
+                unsupported=unsupported,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+        finally:
+            _HANDLER_ERROR_NAME = previous_handler_error
 
     _add_unsupported(
         unsupported,
