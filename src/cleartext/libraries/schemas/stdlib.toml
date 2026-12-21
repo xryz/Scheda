@@ -3053,3 +3053,48 @@ symbol_name = "stdlib.open_file"
 parameter_types = ["unknown", "unknown", "unknown"]
 return_type = "unknown"
 python_expression = 'open({arg0}, {arg1}, **dict({arg2}))'
+
+
+[[functions]]
+source_name = "exit with value"
+category = "process"
+concepts = ["process exit with value"]
+keywords = ["exit", "SystemExit", "status"]
+examples = ["Set never to exit with value using 0."]
+symbol_name = "stdlib.exit_with_value"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '(_ for _ in ()).throw(SystemExit({arg0}))'
+
+[[functions]]
+source_name = "read text file options"
+category = "filesystem"
+concepts = ["text file read with options"]
+keywords = ["path", "read_text", "encoding"]
+examples = ["Set text to read text file options using path and {\"encoding\": \"utf-8-sig\"}."]
+symbol_name = "stdlib.read_text_file_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = 'pathlib.Path({arg0}).read_text(**dict({arg1}))'
+
+[[functions]]
+source_name = "write text file options"
+category = "filesystem"
+concepts = ["text file write with options"]
+keywords = ["path", "write_text", "encoding"]
+examples = ["Set count to write text file options using path and text and {\"encoding\": \"utf-8\"}."]
+symbol_name = "stdlib.write_text_file_options"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'pathlib.Path({arg0}).write_text({arg1}, **dict({arg2}))'
+
+[[functions]]
+source_name = "open file descriptor"
+category = "filesystem"
+concepts = ["open from file descriptor"]
+keywords = ["os", "fdopen", "descriptor"]
+examples = ["With open file descriptor using fd, \"w\", and {} as handle:"]
+symbol_name = "stdlib.open_file_descriptor"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'os.fdopen({arg0}, {arg1}, **dict({arg2}))'

@@ -52,6 +52,28 @@ return_type = "integer"
 python_expression = '({arg0}) | ({arg1})'
 
 [[functions]]
+source_name = "put entry"
+category = "collections"
+concepts = ["mapping or sequence entry update"]
+keywords = ["put", "entry", "mapping", "setitem"]
+examples = ["Set m to put entry using m and key and value."]
+symbol_name = "reverse.put_entry"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "(lambda c, k, v: (c.__setitem__(k, v), c)[1])({arg0}, {arg1}, {arg2})"
+
+[[functions]]
+source_name = "exception arguments text"
+category = "collections"
+concepts = ["exception arguments rendering"]
+keywords = ["exception", "args", "message"]
+examples = ["Set text to exception arguments text using [a, b]."]
+symbol_name = "reverse.exception_arguments_text"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "str(tuple({arg0}))"
+
+[[functions]]
 source_name = "key set intersection"
 category = "collections"
 concepts = ["mapping key intersection"]

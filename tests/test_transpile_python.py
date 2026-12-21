@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from cleartext.cli import main
 from cleartext.compiler import compile_source
 from cleartext.transpile_python import transpile_python_source
@@ -3299,3 +3301,88 @@ def test_transpile_python_source_lowers_open_builtin(tmp_path) -> None:
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     target = tmp_path / "out.txt"
     assert namespace["write_and_read"](str(target)) == "data"
+
+
+def test_transpile_python_source_lowers_raise_variants() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "def multi():\n"
+        "    try:\n"
+        "        raise ValueError(\"a\", 5)\n"
+        "    except Exception as exc:\n"
+        "        return str(exc)\n"
+        "\n"
+        "\n"
+        "def rethrow():\n"
+        "    try:\n"
+        "        try:\n"
+        "            raise ValueError(\"bad\")\n"
+        "        except Exception:\n"
+        "            raise\n"
+        "    except Exception as exc:\n"
+        "        return \"bad\" in str(exc)\n"
+        "\n"
+        "\n"
+        "def leave():\n"
+        "    raise SystemExit(3)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        'to exception arguments text using ["a", 5].' in result.cleartext
+    )
+    assert "  Otherwise with __ct_handler_12:" in result.cleartext
+    assert "  Set __ct_raise_19 to exit with value using 3." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["multi"]().endswith("('a', 5)")
+    assert namespace["rethrow"]() is True
+    with pytest.raises(SystemExit) as exit_info:
+        namespace["leave"]()
+    assert exit_info.value.code == 3
+
+
+def test_transpile_python_source_lowers_path_open_and_text_options(tmp_path) -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def run(path):\n"
+        "    p = Path(path)\n"
+        "    with p.open(\"w\", encoding=\"utf-8\") as handle:\n"
+        "        handle.write(\"x\")\n"
+        "    return p.read_text(encoding=\"utf-8-sig\")\n"
+        "\n"
+        "\n"
+        "def write_fd(fd):\n"
+        "    import os\n"
+        "    with os.fdopen(fd, \"w\", encoding=\"utf-8\") as handle:\n"
+        "        handle.write(\"hello\")\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        '  With open file using p, "w", and {"encoding": "utf-8"} as handle:'
+        in result.cleartext
+    )
+    assert (
+        '  return read text file options using p, {"encoding": "utf-8-sig"}.'
+        in result.cleartext
+    )
+    assert (
+        '  With open file descriptor using fd, "w", and {"encoding": "utf-8"} as handle:'
+        in result.cleartext
+    )
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    target = tmp_path / "data.txt"
+    assert namespace["run"](str(target)) == "x"
+    import os
+    fd = os.open(str(tmp_path / "fd.txt"), os.O_WRONLY | os.O_CREAT, 0o644)
+    namespace["write_fd"](fd)
+    assert (tmp_path / "fd.txt").read_text(encoding="utf-8") == "hello"

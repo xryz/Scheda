@@ -77,6 +77,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("re", "findall"), ("re", "sub"), ("re", "escape"), ("re", "compile"),
     ("re", "split"), ("re", "finditer"),
     ("os", "getenv"), ("os", "getpid"),
+    ("os", "fdopen"),
     ("os", "getcwd"), ("os", "unlink"), ("os", "remove"),
     ("os", "replace"), ("os", "rename"),
     ("os.path", "join"), ("os.path", "exists"), ("os.path", "isfile"),
@@ -495,6 +496,29 @@ def _imported_module_path(node: ast.expr) -> str | None:
 
 _PATH_NAMES: set[str] = set()
 
+_PATH_CALLBACK_REF: str | None = None
+
+
+def _path_callback_reference() -> str:
+    global _PATH_CALLBACK_REF
+    if _PATH_CALLBACK_REF is not None:
+        return _PATH_CALLBACK_REF
+    helper_name = "__ctcall_path"
+    _BUILTIN_HELPER_LINES.extend([
+        f"To {helper_name}:",
+        "  expect value as unknown.",
+        "  return path from text using value.",
+    ])
+    _PATH_CALLBACK_REF = f"callback {helper_name}"
+    return _PATH_CALLBACK_REF
+
+_MULTI_ARG_EXCEPTION_NAMES: frozenset[str] = frozenset({
+    "ValueError", "TypeError", "RuntimeError", "Exception", "AssertionError",
+    "LookupError", "IndexError", "AttributeError", "NotImplementedError",
+    "NameError", "ZeroDivisionError", "ArithmeticError", "ReferenceError",
+    "UnboundLocalError", "RecursionError", "FloatingPointError", "OverflowError",
+})
+
 _TYPING_ONLY_NAMES: set[str] = set()
 
 _TYPING_CAST_NAMES: set[str] = set()
@@ -588,6 +612,16 @@ def _path_iterable_expression(node: ast.expr) -> bool:
             elif not _path_like_expression(element):
                 return False
         return True
+    if isinstance(node, ast.Call):
+        if (isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"glob", "rglob", "iterdir"}
+                and _path_like_expression(node.func.value)):
+            return True
+        if (isinstance(node.func, ast.Name)
+                and node.func.id in {"sorted", "list"}
+                and node.args
+                and _path_iterable_expression(node.args[0])):
+            return True
     return _path_sequence_expression(node)
 
 
@@ -609,7 +643,7 @@ def _path_like_expression(node: ast.expr) -> bool:
                     }
             if func.attr in {
                 "resolve", "expanduser", "absolute", "with_name", "with_suffix",
-                "joinpath",
+                "joinpath", "relative_to",
             }:
                 return _path_like_expression(func.value)
             module_path = _imported_module_path(func)
@@ -640,6 +674,9 @@ def _collect_path_names(tree: ast.Module) -> set[str]:
             assignments.append((node.target.id, node.value))
         elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
             loops.append((node.target.id, node.iter))
+        elif (isinstance(node, ast.comprehension)
+              and isinstance(node.target, ast.Name)):
+            loops.append((node.target.id, node.iter))
         elif isinstance(node, ast.FunctionDef):
             for argument in [
                 *node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs
@@ -669,24 +706,33 @@ def _collect_path_names(tree: ast.Module) -> set[str]:
     return collected
 
 
+def _subscript_put_helper(slice_node: ast.expr) -> str:
+    if (isinstance(slice_node, ast.Constant)
+            and isinstance(slice_node.value, int)
+            and not isinstance(slice_node.value, bool)):
+        return "put item"
+    return "put entry"
+
+
+def _render_keyword_options(keyword_rendered: list[str]) -> str:
+    entries: list[str] = []
+    for keyword_text in keyword_rendered:
+        keyword_name, separator, keyword_value = keyword_text.partition(" as ")
+        if not separator:
+            return "{}"
+        entries.append(f"{json.dumps(keyword_name)}: {keyword_value}")
+    return "{" + ", ".join(entries) + "}"
+
+
 def _path_method_call_text(
     attribute: str,
     receiver_text: str,
     positional_texts: list[str],
     keywords: list[ast.keyword],
+    keyword_rendered: list[str] | None = None,
 ) -> str | None:
     keyword_names = {keyword.arg for keyword in keywords}
-
-    def utf8_encoding_only(kw_list: list[ast.keyword]) -> bool:
-        if len(kw_list) != 1:
-            return False
-        keyword = kw_list[0]
-        if keyword.arg != "encoding":
-            return False
-        value = keyword.value
-        return (isinstance(value, ast.Constant)
-                and isinstance(value.value, str)
-                and value.value.lower().replace("_", "-") == "utf-8")
+    rendered_keywords = keyword_rendered or []
 
     if attribute == "exists" and not positional_texts and not keywords:
         return f"path exists using {receiver_text}"
@@ -702,10 +748,15 @@ def _path_method_call_text(
         return f"absolute path using {receiver_text}"
     if attribute == "unlink" and not positional_texts and not keywords:
         return f"delete file using {receiver_text}"
-    if attribute == "read_text" and not positional_texts and (
-        not keywords or utf8_encoding_only(keywords)
-    ):
+    if attribute == "read_text" and not positional_texts and not keywords:
         return f"read file as text using {receiver_text}"
+    if attribute == "read_text" and not positional_texts and keywords:
+        return (
+            "read text file options using "
+            + _join_call_arguments([
+                receiver_text, _render_keyword_options(rendered_keywords),
+            ])
+        )
     if attribute == "iterdir" and not positional_texts and not keywords:
         return f"list directory paths using {receiver_text}"
     if attribute == "glob" and len(positional_texts) == 1 and not keywords:
@@ -728,10 +779,27 @@ def _path_method_call_text(
                 for keyword in keywords
             )):
         return f"delete file if exists using {receiver_text}"
-    if attribute == "write_text" and len(positional_texts) == 1 and (
-        not keywords or utf8_encoding_only(keywords)
-    ):
+    if attribute == "write_text" and len(positional_texts) == 1 and not keywords:
         return f"write text to file using {receiver_text} and {positional_texts[0]}"
+    if attribute == "write_text" and len(positional_texts) == 1 and keywords:
+        return (
+            "write text file options using "
+            + _join_call_arguments([
+                receiver_text, positional_texts[0],
+                _render_keyword_options(rendered_keywords),
+            ])
+        )
+    if attribute == "open":
+        if len(positional_texts) > 1:
+            return None
+        mode_text = positional_texts[0] if positional_texts else '"r"'
+        return (
+            "open file using "
+            + _join_call_arguments([
+                receiver_text, mode_text,
+                _render_keyword_options(rendered_keywords),
+            ])
+        )
     if attribute == "with_name" and len(positional_texts) == 1 and not keywords:
         return f"path with name using {receiver_text} and {positional_texts[0]}"
     if attribute == "with_suffix" and len(positional_texts) == 1 and not keywords:
@@ -1076,6 +1144,8 @@ def transpile_python_source(
                     _IMPORTED_MODULE_NAMES.add(import_alias.asname or import_alias.name)
     _LAMBDA_HELPERS.clear()
     _BUILTIN_HELPER_LINES.clear()
+    global _PATH_CALLBACK_REF
+    _PATH_CALLBACK_REF = None
     _BUILTIN_HELPER_REFS.clear()
     global _LAMBDA_COUNTER
     _LAMBDA_COUNTER = 0
@@ -1274,7 +1344,7 @@ def transpile_python_source(
             and _imported_module_path(name_node.value) == "os.environ")
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
-            and name_node.func.id == "open")
+            and name_node.func.id in {"open", "SystemExit"})
         for name_node in ast.walk(tree)
     )
     if _needs_bytes_literals(tree) or uses_stdlib_value:
@@ -2183,8 +2253,9 @@ def _render_simple_target_assignment(
         rendered_index = _render_expression(target.slice, local_function_signatures)
         if rendered_index is None or _has_nesting_hazard(rendered_index):
             return None
+        put_helper = _subscript_put_helper(target.slice)
         return [
-            f"{prefix}Set {collection_name} to put item using {collection_name} "
+            f"{prefix}Set {collection_name} to {put_helper} using {collection_name} "
             f"and {rendered_index} and {value_text}."
         ]
     return None
@@ -2352,9 +2423,10 @@ def _render_statement(
                     "Assignment index is not in the supported Python subset.",
                 )
                 return None
+            put_helper = _subscript_put_helper(statement.targets[0].slice)
             return [
                 *prelude,
-                f"{prefix}Set {collection_name} to put item using {collection_name} "
+                f"{prefix}Set {collection_name} to {put_helper} using {collection_name} "
                 f"and {rendered_index} and {expression}.",
             ]
         if len(statement.targets) > 1:
@@ -3101,13 +3173,20 @@ def _render_statement(
         if not try_lines:
             try_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(try_lines)
-        if handler.name:
-            lines.append(f"{prefix}Otherwise with {handler.name}:")
+        handler_binding = handler.name
+        if handler_binding is None and any(
+            isinstance(bare_candidate, ast.Raise) and bare_candidate.exc is None
+            for handler_child in handler.body
+            for bare_candidate in ast.walk(handler_child)
+        ):
+            handler_binding = f"__ct_handler_{handler.lineno}"
+        if handler_binding:
+            lines.append(f"{prefix}Otherwise with {handler_binding}:")
         else:
             lines.append(f"{prefix}Otherwise:")
         handler_lines: list[str] = []
         previous_handler_error = _HANDLER_ERROR_NAME
-        _HANDLER_ERROR_NAME = handler.name
+        _HANDLER_ERROR_NAME = handler_binding
         try:
             for child in handler.body:
                 rendered_child = _render_statement(
@@ -3345,6 +3424,80 @@ def _render_statement(
                 f"{prefix}Set {message_temp} to text of using {exc.id}.",
                 f"{prefix}Set {temp} to halt using {message_temp}.",
             ]
+        if (isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name)
+                and not exc.keywords and exc.func.id == "SystemExit"
+                and len(exc.args) <= 1):
+            temp = f"__ct_raise_{statement.lineno}"
+            if not exc.args:
+                return [
+                    *cause_lines,
+                    f"{prefix}Set {temp} to exit with value using nil.",
+                ]
+            exit_value = _render_expression(exc.args[0], local_function_signatures)
+            if exit_value is not None and not _has_nesting_hazard(exit_value):
+                if exit_value.isidentifier():
+                    exit_value_temp = f"__ct_arg_{statement.lineno}_0"
+                    return [
+                        *cause_lines,
+                        f"{prefix}Set {exit_value_temp} to {exit_value}.",
+                        f"{prefix}Set {temp} to exit with value using {exit_value_temp}.",
+                    ]
+                return [
+                    *cause_lines,
+                    f"{prefix}Set {temp} to exit with value using {exit_value}.",
+                ]
+            lowered_exit = _render_expression_with_prelude(
+                statement=statement, expression=exc.args[0], prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_exit is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Raise message is not in the supported Python subset.",
+                )
+                return None
+            exit_prelude, exit_text = lowered_exit
+            if _has_nesting_hazard(exit_text):
+                exit_value_temp = f"__ct_arg_{statement.lineno}_0"
+                return [
+                    *cause_lines,
+                    *exit_prelude,
+                    f"{prefix}Set {exit_value_temp} to {exit_text}.",
+                    f"{prefix}Set {temp} to exit with value using {exit_value_temp}.",
+                ]
+            return [
+                *cause_lines,
+                *exit_prelude,
+                f"{prefix}Set {temp} to exit with value using {exit_text}.",
+            ]
+        if (isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name)
+                and not exc.keywords
+                and len(exc.args) > 1
+                and exc.func.id in _MULTI_ARG_EXCEPTION_NAMES):
+            rendered_exception_args: list[str] = []
+            for exception_argument in exc.args:
+                if isinstance(exception_argument, ast.Starred):
+                    rendered_exception_args = []
+                    break
+                rendered_exception_argument = _render_expression(
+                    exception_argument, local_function_signatures
+                )
+                if (rendered_exception_argument is None
+                        or _has_nesting_hazard(rendered_exception_argument)):
+                    rendered_exception_args = []
+                    break
+                rendered_exception_args.append(rendered_exception_argument)
+            if rendered_exception_args:
+                temp = f"__ct_raise_{statement.lineno}"
+                message_temp = f"__ct_raise_msg_{statement.lineno}"
+                return [
+                    *cause_lines,
+                    f"{prefix}Set {message_temp} to exception arguments text using "
+                    f"[{', '.join(rendered_exception_args)}].",
+                    f"{prefix}Set {temp} to halt using {message_temp}.",
+                ]
         if not (
             isinstance(exc, ast.Call)
             and isinstance(exc.func, ast.Name)
@@ -3490,6 +3643,8 @@ def _render_expression(
             value_target = _MODULE_VALUE_TARGETS.get(_FROM_IMPORTS[expression.id])
             if value_target is not None:
                 return value_target
+            if _FROM_IMPORTS[expression.id] in _PATH_CLASS_KEYS:
+                return _path_callback_reference()
         if (expression.id in _BUILTIN_VALUE_HELPERS
                 and expression.id not in _ASSIGNED_NAMES):
             return _builtin_callback_reference(expression.id)
@@ -3517,6 +3672,8 @@ def _render_expression(
                 )
                 if value_target is not None:
                     return value_target
+                if (module_path_parts[0], module_path_parts[1]) in _PATH_CLASS_KEYS:
+                    return _path_callback_reference()
         if _path_like_expression(expression.value):
             path_attribute_helper = _PATH_ATTRIBUTE_HELPERS.get(expression.attr)
             if path_attribute_helper is None:
@@ -3810,6 +3967,41 @@ def _render_expression(
             argparse_options_text = _render_option_map(argparse_option_entries)
             return argparse_helper + " using " + _join_call_arguments(
                 [argparse_positional_text, argparse_options_text]
+            )
+        if module_parts == ("os", "fdopen"):
+            if (len(expression.args) not in (1, 2)
+                    or any(isinstance(argument, ast.Starred) for argument in expression.args)):
+                return None
+            rendered_fdopen_fd = _render_expression(
+                expression.args[0], local_function_signatures
+            )
+            if rendered_fdopen_fd is None or _has_nesting_hazard(rendered_fdopen_fd):
+                return None
+            if len(expression.args) == 2:
+                rendered_fdopen_mode = _render_expression(
+                    expression.args[1], local_function_signatures
+                )
+                if (rendered_fdopen_mode is None
+                        or _has_nesting_hazard(rendered_fdopen_mode)):
+                    return None
+            else:
+                rendered_fdopen_mode = '"r"'
+            fdopen_option_entries: list[str] = []
+            for fdopen_keyword in expression.keywords:
+                if fdopen_keyword.arg is None:
+                    return None
+                rendered_fdopen_option = _render_expression(
+                    fdopen_keyword.value, local_function_signatures
+                )
+                if (rendered_fdopen_option is None
+                        or _has_nesting_hazard(rendered_fdopen_option)):
+                    return None
+                fdopen_option_entries.append(
+                    f"{json.dumps(fdopen_keyword.arg)}: {rendered_fdopen_option}"
+                )
+            return "open file descriptor using " + _join_call_arguments(
+                [rendered_fdopen_fd, rendered_fdopen_mode,
+                 _render_option_map(fdopen_option_entries)]
             )
         if module_parts == ("contextvars", "ContextVar"):
             if not expression.args or len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
@@ -4197,6 +4389,7 @@ def _render_expression(
                     rendered_collection,
                     rendered_args[:len(expression.args)],
                     expression.keywords,
+                    rendered_args[len(expression.args):],
                 )
                 if path_call is None:
                     return None
@@ -4529,8 +4722,9 @@ def _render_nested_target_assignment(
         return None
     index_prelude, index_text = lowered_index
     lines.extend(index_prelude)
+    put_helper = _subscript_put_helper(target.slice)
     lines.append(
-        f"{prefix}Set {base} to put item using {base} and {index_text} and {value_text}."
+        f"{prefix}Set {base} to {put_helper} using {base} and {index_text} and {value_text}."
     )
     return lines
 
@@ -5364,6 +5558,53 @@ def _render_expression_with_prelude(
             return prelude, argparse_helper + " using " + _join_call_arguments(
                 [argparse_positional_text, argparse_options_text]
             )
+        if module_parts == ("os", "fdopen"):
+            if (len(expression.args) not in (1, 2)
+                    or any(isinstance(argument, ast.Starred) for argument in expression.args)):
+                return None
+            fdopen_prelude: list[str] = []
+            fdopen_index = 0
+
+            def lower_fdopen_expr(node: ast.expr) -> str | None:
+                nonlocal fdopen_index
+                lowered_fdopen = _render_expression_with_prelude(
+                    statement=statement, expression=node, prefix=prefix, indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_fdopen is None:
+                    return None
+                lowered_fdopen_prelude, lowered_fdopen_text = lowered_fdopen
+                fdopen_prelude.extend(lowered_fdopen_prelude)
+                fdopen_temp = f"__ct_arg_{line}_{col}_{fdopen_index}"
+                fdopen_index += 1
+                fdopen_prelude.append(f"{prefix}Set {fdopen_temp} to {lowered_fdopen_text}.")
+                return fdopen_temp
+
+            lowered_fdopen_fd = lower_fdopen_expr(expression.args[0])
+            if lowered_fdopen_fd is None:
+                return None
+            if len(expression.args) == 2:
+                lowered_fdopen_mode = lower_fdopen_expr(expression.args[1])
+                if lowered_fdopen_mode is None:
+                    return None
+            else:
+                lowered_fdopen_mode = '"r"'
+            fdopen_option_entries: list[str] = []
+            for fdopen_keyword in expression.keywords:
+                if fdopen_keyword.arg is None:
+                    return None
+                lowered_fdopen_option = lower_fdopen_expr(fdopen_keyword.value)
+                if lowered_fdopen_option is None:
+                    return None
+                fdopen_option_entries.append(
+                    f"{json.dumps(fdopen_keyword.arg)}: {lowered_fdopen_option}"
+                )
+            prelude.extend(fdopen_prelude)
+            return prelude, "open file descriptor using " + _join_call_arguments(
+                [lowered_fdopen_fd, lowered_fdopen_mode,
+                 _render_option_map(fdopen_option_entries)]
+            )
         if module_parts == ("contextvars", "ContextVar"):
             if not expression.args or len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
                 return None
@@ -5878,6 +6119,7 @@ def _render_expression_with_prelude(
                     recv_temp,
                     rendered_args[:len(expanded_args)],
                     expanded_keywords,
+                    rendered_args[len(expanded_args):],
                 )
                 if path_call is None:
                     return None
