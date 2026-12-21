@@ -49,6 +49,7 @@ TypeName = Literal[
     "unknown",
 ]
 SUPPORTED_TYPE_NAMES = {
+    "unknown",
     "integer",
     "byte",
     "float",
@@ -1100,6 +1101,8 @@ def _is_assignable(expected: str, actual: str) -> bool:
         if expected_item == actual_item:
             return True
         if expected_item == "number" and _is_number(actual_item):
+            return True
+        if _is_assignable(expected_item, actual_item):
             return True
     return False
 

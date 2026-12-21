@@ -2417,6 +2417,51 @@ def test_transpile_python_source_lowers_path_parts_bytes_dict_spread_and_sys_val
     assert namespace["run"]() == [[1, 2, 3, 1, 2, 7], 4, "c.txt", True, True, True, True, 2]
 
 
+def test_transpile_python_source_lowers_variadic_functions_and_list_calls() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def total(*values):\n"
+        "    return sum(values)\n"
+        "\n"
+        "\n"
+        "def label(text, **options):\n"
+        "    return [text, len(options), options.get(\"x\", 0)]\n"
+        "\n"
+        "\n"
+        "def forward(text, **options):\n"
+        "    return label(text, **options)\n"
+        "\n"
+        "\n"
+        "def mixed(a, b=2, *rest, **options):\n"
+        "    return [a, b, rest, options]\n"
+        "\n"
+        "\n"
+        "def cfg(a, b=5, *, flag=False, extra=9):\n"
+        "    return [a, b, flag, extra]\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return [total(1, 2, 3), total(), label(\"one\", x=5, y=6),\n"
+        "            forward(\"two\", x=7), label(\"three\"),\n"
+        "            mixed(1, 4, 9, 10, k=11), cfg(1), cfg(2, 3, flag=True)]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "expect values as iterable[unknown]." in result.cleartext
+    assert "expect options as unknown." in result.cleartext
+    assert "Set __ct_el_" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [
+        6, 0, ["one", 2, 5], ["two", 1, 7],
+        ["three", 0, 0], [1, 4, [9, 10], {"k": 11}],
+        [1, 5, False, 9], [2, 3, True, 9],
+    ]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

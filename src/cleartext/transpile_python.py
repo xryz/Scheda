@@ -1611,6 +1611,8 @@ class LocalFunctionSignature:
     keyword_defaults: tuple[tuple[str, ast.expr], ...] = ()
     positional_parameter_count: int = 0
     required_positional_count: int = 0
+    vararg_name: str | None = None
+    kwarg_name: str | None = None
 
 
 def transpile_python_source(
@@ -3828,17 +3830,19 @@ def _render_statement(
                     "Function decorators are not supported in transpile subset.",
                 )
                 return None
-        if statement.args.vararg is not None or statement.args.kwarg is not None:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Variadic function arguments are not supported.",
-            )
-            return None
         function_name = _cleartext_function_name(statement.name)
         lines: list[str] = [f"{prefix}To {function_name}:"]
-        for argument in [*statement.args.posonlyargs, *statement.args.args,
-                         *statement.args.kwonlyargs]:
+        for argument in [*statement.args.posonlyargs, *statement.args.args]:
+            lines.append(f"{prefix}  expect {argument.arg} as unknown.")
+        if statement.args.vararg is not None:
+            lines.append(
+                f"{prefix}  expect {statement.args.vararg.arg} as iterable[unknown]."
+            )
+        if statement.args.kwarg is not None:
+            lines.append(
+                f"{prefix}  expect {statement.args.kwarg.arg} as unknown."
+            )
+        for argument in statement.args.kwonlyargs:
             lines.append(f"{prefix}  expect {argument.arg} as unknown.")
 
         body_lines: list[str] = []
@@ -4925,7 +4929,7 @@ def _render_expression(
         rendered_items: list[str] = []
         for item in expression.elts:
             rendered = _render_expression(item, local_function_signatures)
-            if rendered is None:
+            if rendered is None or _has_top_level_comma(rendered):
                 return None
             rendered_items.append(rendered)
         return "[" + ", ".join(rendered_items) + "]"
@@ -4934,7 +4938,7 @@ def _render_expression(
         rendered_items: list[str] = []
         for item in expression.elts:
             rendered = _render_expression(item, local_function_signatures)
-            if rendered is None:
+            if rendered is None or _has_top_level_comma(rendered):
                 return None
             rendered_items.append(rendered)
         return "[" + ", ".join(rendered_items) + "]"
@@ -4948,7 +4952,7 @@ def _render_expression(
             if rendered_key is None:
                 return None
             rendered_value = _render_expression(value, local_function_signatures)
-            if rendered_value is None:
+            if rendered_value is None or _has_top_level_comma(rendered_value):
                 return None
             rendered_entries.append(f"{rendered_key}: {rendered_value}")
         return "{" + ", ".join(rendered_entries) + "}"
@@ -5897,6 +5901,20 @@ def _render_expression(
                     callback_arguments.append(rendered_argument)
                 return _render_invoke_callback(function_id, callback_arguments)
             function_name = _render_function_name(function_id)
+            variadic_signature = _lookup_call_signature(
+                local_function_signatures, function_id
+            )
+            if (variadic_signature is not None
+                    and (variadic_signature.vararg_name is not None
+                         or variadic_signature.kwarg_name is not None)):
+                variadic_texts = _render_variadic_call_direct(
+                    expression, variadic_signature, local_function_signatures
+                )
+                if variadic_texts is None:
+                    return None
+                if not variadic_texts:
+                    return function_name
+                return function_name + " using " + _join_call_arguments(variadic_texts)
             rendered_args: list[str] = []
             for arg in expression.args:
                 rendered = _render_expression(arg, local_function_signatures)
@@ -8291,6 +8309,26 @@ def _render_expression_with_prelude(
                     callback_arguments.append(callback_temp)
                 return prelude, _render_invoke_callback(function_id, callback_arguments)
             function_name = _render_function_name(function_id)
+            variadic_signature = _lookup_call_signature(
+                local_function_signatures, function_id
+            )
+            if (variadic_signature is not None
+                    and (variadic_signature.vararg_name is not None
+                         or variadic_signature.kwarg_name is not None)):
+                variadic_texts = _render_variadic_call_prelude(
+                    statement=statement, expression=expression,
+                    signature=variadic_signature, prefix=prefix, indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    prelude=prelude, line=line, col=col,
+                )
+                if variadic_texts is None:
+                    return None
+                if not variadic_texts:
+                    return prelude, function_name
+                return prelude, function_name + " using " + _join_call_arguments(
+                    variadic_texts
+                )
             if (function_id == "next" and not expression.keywords
                     and len(expression.args) == 2
                     and not any(isinstance(argument, ast.Starred)
@@ -10140,8 +10178,7 @@ def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunct
             if isinstance(statement, ast.ClassDef):
                 continue
             if isinstance(statement, ast.FunctionDef):
-                if (statement.args.vararg is None and statement.args.kwarg is None
-                        and statement.name not in signatures):
+                if statement.name not in signatures:
                     parameter_names = tuple(
                         argument.arg for argument in
                         [*statement.args.posonlyargs, *statement.args.args,
@@ -10169,6 +10206,14 @@ def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunct
                         keyword_defaults=keyword_defaults,
                         positional_parameter_count=positional_count,
                         required_positional_count=positional_count - len(default_values),
+                        vararg_name=(
+                            statement.args.vararg.arg
+                            if statement.args.vararg is not None else None
+                        ),
+                        kwarg_name=(
+                            statement.args.kwarg.arg
+                            if statement.args.kwarg is not None else None
+                        ),
                     )
                 visit_statements(statement.body)
                 continue
@@ -10282,6 +10327,248 @@ def _lookup_call_signature(
     if signature is not None:
         return signature
     return _CLASS_CONSTRUCTORS.get(function_id)
+
+
+def _plan_variadic_call(
+    expression: ast.Call,
+    signature: LocalFunctionSignature,
+) -> tuple[
+    list[ast.expr],
+    list[ast.expr] | None,
+    list[tuple[str | None, ast.expr]],
+    list[tuple[str, ast.expr]],
+] | None:
+    fixed_count = signature.positional_parameter_count
+    positional_names = list(signature.parameter_names[:fixed_count])
+    kwonly_names = list(signature.parameter_names[fixed_count:])
+    slots: list[ast.expr | None] = [None] * fixed_count
+    expanded_positional: list[ast.expr] = []
+    for argument in expression.args:
+        if isinstance(argument, ast.Starred):
+            if isinstance(argument.value, (ast.List, ast.Tuple)):
+                expanded_positional.extend(argument.value.elts)
+            else:
+                return None
+        else:
+            expanded_positional.append(argument)
+    varargs: list[ast.expr] = []
+    position_index = 0
+    for argument in expanded_positional:
+        if position_index < fixed_count:
+            slots[position_index] = argument
+            position_index += 1
+        elif signature.vararg_name is not None:
+            varargs.append(argument)
+        else:
+            return None
+    kwonly_values: dict[str, ast.expr] = {}
+    kw_items: list[tuple[str | None, ast.expr]] = []
+    for keyword in expression.keywords:
+        if keyword.arg is None:
+            if signature.kwarg_name is not None:
+                kw_items.append((None, keyword.value))
+                continue
+            if (isinstance(keyword.value, ast.Dict)
+                    and all(isinstance(key, ast.Constant)
+                            and isinstance(key.value, str)
+                            for key in keyword.value.keys)):
+                for key_node, value_node in zip(
+                    keyword.value.keys, keyword.value.values
+                ):
+                    if key_node.value in positional_names:
+                        slot_index = positional_names.index(key_node.value)
+                        if slots[slot_index] is not None:
+                            return None
+                        slots[slot_index] = value_node
+                    elif key_node.value in kwonly_names:
+                        if key_node.value in kwonly_values:
+                            return None
+                        kwonly_values[key_node.value] = value_node
+                    else:
+                        return None
+                continue
+            return None
+        keyword_name = keyword.arg
+        if keyword_name in positional_names:
+            slot_index = positional_names.index(keyword_name)
+            if slots[slot_index] is not None:
+                return None
+            slots[slot_index] = keyword.value
+        elif keyword_name in kwonly_names:
+            if keyword_name in kwonly_values:
+                return None
+            kwonly_values[keyword_name] = keyword.value
+        elif signature.kwarg_name is not None:
+            kw_items.append((keyword_name, keyword.value))
+        else:
+            return None
+    required_positional = signature.required_positional_count
+    for slot_index in range(fixed_count):
+        if slots[slot_index] is not None:
+            continue
+        if slot_index < required_positional:
+            return None
+        default_index = slot_index - required_positional
+        if default_index < 0 or default_index >= len(signature.default_values):
+            return None
+        slots[slot_index] = signature.default_values[default_index]
+    kwonly_defaults = dict(signature.keyword_defaults)
+    kwonly_plan: list[tuple[str, ast.expr]] = []
+    for kwonly_name in kwonly_names:
+        if kwonly_name in kwonly_values:
+            kwonly_plan.append((kwonly_name, kwonly_values[kwonly_name]))
+        elif kwonly_name in kwonly_defaults:
+            kwonly_plan.append((kwonly_name, kwonly_defaults[kwonly_name]))
+        else:
+            return None
+    return [slot for slot in slots if slot is not None], (
+        varargs if signature.vararg_name is not None else None
+    ), kw_items, kwonly_plan
+
+
+def _render_variadic_call_direct(
+    expression: ast.Call,
+    signature: LocalFunctionSignature,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    plan = _plan_variadic_call(expression, signature)
+    if plan is None:
+        return None
+    fixed_exprs, vararg_exprs, kw_items, kwonly_items = plan
+    rendered: list[str] = []
+    for fixed_expr in fixed_exprs:
+        rendered_fixed = _render_expression(fixed_expr, local_function_signatures)
+        if rendered_fixed is None or _has_nesting_hazard(rendered_fixed):
+            return None
+        rendered.append(rendered_fixed)
+    if vararg_exprs is not None:
+        vararg_texts: list[str] = []
+        for vararg_expr in vararg_exprs:
+            rendered_vararg = _render_expression(vararg_expr, local_function_signatures)
+            if rendered_vararg is None or _has_nesting_hazard(rendered_vararg):
+                return None
+            vararg_texts.append(rendered_vararg)
+        rendered.append("[" + ", ".join(vararg_texts) + "]")
+    if signature.kwarg_name is not None:
+        if not kw_items:
+            rendered.append("{}")
+        else:
+            if any(name is None for name, _ in kw_items):
+                return None
+            keyword_entries: list[str] = []
+            for keyword_name, keyword_expr in kw_items:
+                rendered_keyword = _render_expression(keyword_expr, local_function_signatures)
+                if (rendered_keyword is None
+                        or _has_nesting_hazard(rendered_keyword)):
+                    return None
+                keyword_entries.append(f"{json.dumps(keyword_name)}: {rendered_keyword}")
+            rendered.append("{" + ", ".join(keyword_entries) + "}")
+    for kwonly_name, kwonly_expr in kwonly_items:
+        rendered_kwonly = _render_expression(kwonly_expr, local_function_signatures)
+        if rendered_kwonly is None or _has_nesting_hazard(rendered_kwonly):
+            return None
+        rendered.append(f"{kwonly_name} as {rendered_kwonly}")
+    return rendered
+
+
+def _render_variadic_call_prelude(
+    *,
+    statement: ast.stmt,
+    expression: ast.Call,
+    signature: LocalFunctionSignature,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    prelude: list[str],
+    line: int,
+    col: int,
+) -> list[str] | None:
+    plan = _plan_variadic_call(expression, signature)
+    if plan is None:
+        return None
+    fixed_exprs, vararg_exprs, kw_items, kwonly_items = plan
+    rendered: list[str] = []
+    temp_index = 0
+
+    def hoist(node: ast.expr) -> str | None:
+        nonlocal temp_index
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=node, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        lowered_prelude, lowered_text = lowered
+        prelude.extend(lowered_prelude)
+        temp_name = f"__ct_arg_{line}_{col}_{temp_index}"
+        temp_index += 1
+        prelude.append(f"{prefix}Set {temp_name} to {lowered_text}.")
+        return temp_name
+
+    for fixed_expr in fixed_exprs:
+        hoisted = hoist(fixed_expr)
+        if hoisted is None:
+            return None
+        rendered.append(hoisted)
+    if vararg_exprs is not None:
+        hoisted_varargs: list[str] = []
+        for vararg_expr in vararg_exprs:
+            hoisted = hoist(vararg_expr)
+            if hoisted is None:
+                return None
+            hoisted_varargs.append(hoisted)
+        vararg_temp = f"__ct_arg_{line}_{col}_{temp_index}_va"
+        temp_index += 1
+        prelude.append(
+            f"{prefix}Set {vararg_temp} to [" + ", ".join(hoisted_varargs) + "]."
+        )
+        rendered.append(vararg_temp)
+    if signature.kwarg_name is not None:
+        if not kw_items:
+            rendered.append("{}")
+        else:
+            chunks: list[str] = []
+            pending: list[str] = []
+            for keyword_name, keyword_expr in kw_items:
+                hoisted = hoist(keyword_expr)
+                if hoisted is None:
+                    return None
+                if keyword_name is None:
+                    if pending:
+                        chunk_temp = f"__ct_arg_{line}_{col}_{temp_index}_kwl"
+                        temp_index += 1
+                        prelude.append(
+                            f"{prefix}Set {chunk_temp} to " + "{" + ", ".join(pending) + "}."
+                        )
+                        chunks.append(chunk_temp)
+                        pending = []
+                    chunks.append(hoisted)
+                else:
+                    pending.append(f"{json.dumps(keyword_name)}: {hoisted}")
+            if pending:
+                chunk_temp = f"__ct_arg_{line}_{col}_{temp_index}_kwl"
+                temp_index += 1
+                prelude.append(
+                    f"{prefix}Set {chunk_temp} to " + "{" + ", ".join(pending) + "}."
+                )
+                chunks.append(chunk_temp)
+            if len(chunks) == 1:
+                rendered.append(chunks[0])
+            else:
+                merged_temp = f"__ct_arg_{line}_{col}_{temp_index}_kwm"
+                temp_index += 1
+                prelude.append(
+                    f"{prefix}Set {merged_temp} to map merge all using ["
+                    + ", ".join(chunks) + "]."
+                )
+                rendered.append(merged_temp)
+    for kwonly_name, kwonly_expr in kwonly_items:
+        hoisted = hoist(kwonly_expr)
+        if hoisted is None:
+            return None
+        rendered.append(f"{kwonly_name} as {hoisted}")
+    return rendered
 
 
 def _apply_local_function_defaults(
