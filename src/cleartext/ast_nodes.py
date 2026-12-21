@@ -89,6 +89,7 @@ class ClassDef(Node):
     methods: list[FunctionDef]
     base: str | None = None
     properties: list[FunctionDef] = field(default_factory=list)
+    class_methods: list[FunctionDef] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

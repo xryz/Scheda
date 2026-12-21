@@ -1627,6 +1627,9 @@ class PythonBackend:
             for prop in statement.properties:
                 for child in prop.body:
                     self._collect_statement_symbols(child, used)
+            for class_method in statement.class_methods:
+                for child in class_method.body:
+                    self._collect_statement_symbols(child, used)
             return
         if isinstance(statement, ir.IRIf):
             self._collect_expression_symbols(statement.condition, used)
@@ -1770,22 +1773,26 @@ class PythonBackend:
                         f"{self._compile_expression(field.default)}"
                     )
                     emitted_any = True
-            members: list[tuple[str, ir.IRFunction, bool]] = []
+            members: list[tuple[str, ir.IRFunction, str]] = []
             if statement.constructor is not None:
-                members.append(("__init__", statement.constructor, False))
+                members.append(("__init__", statement.constructor, "method"))
             for method in statement.methods:
-                members.append((method.symbol_name, method, False))
+                members.append((method.symbol_name, method, "method"))
             for prop in statement.properties:
-                members.append((prop.symbol_name, prop, True))
-            for def_name, member, is_property in members:
+                members.append((prop.symbol_name, prop, "property"))
+            for class_method in statement.class_methods:
+                members.append((class_method.symbol_name, class_method, "classmethod"))
+            for def_name, member, member_kind in members:
                 self_parameter = ir.IRParameter(
-                    name="self",
+                    name="cls" if member_kind == "classmethod" else "self",
                     type_name=statement.name,
                     span=member.span,
                     node_id=f"{member.node_id}:self",
                 )
-                if is_property:
+                if member_kind == "property":
                     lines.append(f"{body_prefix}@property")
+                elif member_kind == "classmethod":
+                    lines.append(f"{body_prefix}@classmethod")
                 lines.extend(
                     self._compile_callable(
                         def_name=def_name,
@@ -2017,7 +2024,7 @@ class PythonBackend:
                 return True
             for member in ([statement.constructor] if statement.constructor else []) + list(
                 statement.methods
-            ) + list(statement.properties):
+            ) + list(statement.properties) + list(statement.class_methods):
                 if any(self._statement_uses_interop_guard(child) for child in member.body):
                     return True
             return False

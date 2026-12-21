@@ -86,6 +86,7 @@ class IRClass(IRNode):
     methods: list[IRFunction]
     base: str | None = None
     properties: list[IRFunction] = field(default_factory=list)
+    class_methods: list[IRFunction] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -403,7 +404,7 @@ class IRLowerer:
             for expect in member.expects
         ]
         saved_vars = self._local_vars
-        member_vars = {"self"}
+        member_vars = {"self", "cls"}
         member_vars.update(expect.name for expect in member.expects)
         member_vars.update(self._collect_assigned_names(member.body))
         self._local_vars = member_vars
@@ -522,6 +523,10 @@ class IRLowerer:
                 self._lower_class_member(statement, prop, prop.python_name)
                 for prop in statement.properties
             ]
+            class_methods = [
+                self._lower_class_member(statement, method, method.python_name)
+                for method in statement.class_methods
+            ]
             return IRClass(
                 name=statement.name,
                 python_name=statement.python_name,
@@ -530,6 +535,7 @@ class IRLowerer:
                 methods=methods,
                 base=statement.base,
                 properties=properties,
+                class_methods=class_methods,
                 span=statement.span,
                 node_id=self._new_node_id("class", statement.span),
             )

@@ -460,3 +460,28 @@ def test_class_property_getter_runs_and_compiles_to_property() -> None:
     assert "@property" in compiled
     namespace = _run(PROPERTY_CLASS)
     assert namespace["run"]() == 3
+
+
+CLASS_METHOD_CLASS = """using core.
+
+Class Maker:
+  Field base as number, default 1.
+
+  Class method label:
+    return "maker".
+
+To run:
+  Set m to Maker.
+  return method label on m.
+"""
+
+
+def test_class_method_parser_and_compiler() -> None:
+    program = parse_source(CLASS_METHOD_CLASS)
+    class_def = program.statements[0]
+
+    assert [method.name for method in class_def.class_methods] == ["label"]
+    compiled = compile_source(CLASS_METHOD_CLASS)
+    assert "@classmethod" in compiled
+    namespace = _run(CLASS_METHOD_CLASS)
+    assert namespace["run"]() == "maker"

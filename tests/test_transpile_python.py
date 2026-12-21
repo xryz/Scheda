@@ -3337,6 +3337,40 @@ def test_transpile_python_source_ignores_constant_expression_statements() -> Non
     assert namespace["run"]() == 1
 
 
+def test_transpile_python_source_lowers_classmethods() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Point:\n"
+        "    BASE = 1\n"
+        "    def __init__(self, x):\n"
+        "        self.x = x\n"
+        "\n"
+        "    @classmethod\n"
+        "    def make(cls, x):\n"
+        "        return cls(x + 1)\n"
+        "\n"
+        "    @classmethod\n"
+        "    def label(cls):\n"
+        "        return \"point\"\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    p = Point.make(3)\n"
+        "    q = p.make(4)\n"
+        "    return [p.x, q.x, Point.label(), p.label(), Point.BASE]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Class method make:" in result.cleartext
+    assert "invoke callback using cls" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [4, 5, "point", "point", 1]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

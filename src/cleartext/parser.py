@@ -231,6 +231,7 @@ class Parser:
         constructor: nodes.FunctionDef | None = None
         methods: list[nodes.FunctionDef] = []
         properties: list[nodes.FunctionDef] = []
+        class_methods: list[nodes.FunctionDef] = []
         while (
             body_indent is not None
             and not self._at_end()
@@ -248,6 +249,23 @@ class Parser:
                 constructor = self._parse_when_created(self._advance())
             elif member_line.text.startswith("To "):
                 methods.append(self._parse_method(self._advance()))
+            elif member_line.text.startswith("Class method "):
+                class_method_line = self._advance()
+                class_method_match = re.fullmatch(
+                    r"Class method ([A-Za-z_][A-Za-z0-9_]*):",
+                    class_method_line.text,
+                )
+                if not class_method_match:
+                    raise syntax_error(
+                        "Expected `Class method name:`. Method names must be one word.",
+                        class_method_line.span,
+                    )
+                class_method_name = class_method_match.group(1)
+                class_methods.append(
+                    self._parse_class_callable(
+                        class_method_line, class_method_name, class_method_name
+                    )
+                )
             elif member_line.text.startswith("Property "):
                 property_line = self._advance()
                 property_match = re.fullmatch(
@@ -280,6 +298,7 @@ class Parser:
             methods=methods,
             base=base_name,
             properties=properties,
+            class_methods=class_methods,
             span=line.span,
         )
 

@@ -2028,6 +2028,7 @@ def transpile_python_source(
             _PARAMETER_NAMES.add(function_statement.args.vararg.arg)
         if function_statement.args.kwarg is not None:
             _PARAMETER_NAMES.add(function_statement.args.kwarg.arg)
+    _PARAMETER_NAMES.add("cls")
     imported_libraries = _collect_imported_libraries(
         tree,
         unsupported,
@@ -3015,9 +3016,11 @@ def _render_class_statement(
     field_order: list[str] = []
     static_members: set[str] = set()
     property_members: set[str] = set()
+    class_method_members: set[str] = set()
 
     members: list[ast.FunctionDef] = []
     properties: list[ast.FunctionDef] = []
+    class_methods: list[ast.FunctionDef] = []
     for child in statement.body:
         if isinstance(child, ast.Pass):
             continue
@@ -3085,6 +3088,7 @@ def _render_class_statement(
             continue
         if isinstance(child, ast.FunctionDef):
             property_child = False
+            class_method_child = False
             if child.decorator_list:
                 static_child = False
                 overload_child = False
@@ -3095,6 +3099,8 @@ def _render_class_statement(
                         static_child = True
                     elif decorator_name == "property" and not isinstance(decorator, ast.Call):
                         property_child = True
+                    elif decorator_name == "classmethod" and not isinstance(decorator, ast.Call):
+                        class_method_child = True
                     elif decorator_name == "overload":
                         overload_child = True
                     elif decorator_name in _NOOP_FUNCTION_DECORATORS and not isinstance(decorator, ast.Call):
@@ -3111,16 +3117,20 @@ def _render_class_statement(
                     return None
                 if overload_child:
                     continue
-                if property_child:
-                    if static_child:
+                if property_child or class_method_child:
+                    if static_child or (property_child and class_method_child):
                         _add_unsupported(
                             unsupported,
                             child,
                             "Function decorators are not supported in transpile subset.",
                         )
                         return None
-                    properties.append(child)
-                    property_members.add(child.name)
+                    if property_child:
+                        properties.append(child)
+                        property_members.add(child.name)
+                        continue
+                    class_methods.append(child)
+                    class_method_members.add(child.name)
                     continue
                 if static_child:
                     static_members.add(child.name)
@@ -3145,6 +3155,17 @@ def _render_class_statement(
                 unsupported,
                 property_member,
                 "Property getters take only self in transpile subset.",
+            )
+            return None
+    for class_method in class_methods:
+        class_method_arguments = class_method.args
+        if (class_method_arguments.posonlyargs
+                or not class_method_arguments.args
+                or class_method_arguments.args[0].arg != "cls"):
+            _add_unsupported(
+                unsupported,
+                class_method,
+                "Class methods must take `cls` as the first parameter in transpile subset.",
             )
             return None
     for member in members:
@@ -3222,7 +3243,7 @@ def _render_class_statement(
     constructor = next((member for member in members if member.name == "__init__"), None)
     ordered_members = ([constructor] if constructor is not None else []) + [
         member for member in members if member is not constructor
-    ] + list(properties)
+    ] + list(properties) + list(class_methods)
     if synthetic_exception:
         if constructor is None:
             lines.append(f"{member_prefix}When created:")
@@ -3253,7 +3274,7 @@ def _render_class_statement(
                     f"{member_prefix}  Set property {field_name} on self to {field_name}."
                 )
     global _RENDERING_EXCEPTION_CLASS, _RENDERING_CLASS_METHODS, _RENDERING_CLASS_FIELDS
-    own_class_methods = {member.name for member in members}
+    own_class_methods = {member.name for member in members} | class_method_members
     if base_name is not None and base_name in _CLASS_MEMBER_METHODS:
         own_class_methods |= _CLASS_MEMBER_METHODS[base_name]
     _CLASS_MEMBER_METHODS[statement.name] = own_class_methods
@@ -3271,6 +3292,8 @@ def _render_class_statement(
     for member in ordered_members:
         if member.name in property_members:
             lines.append(f"{member_prefix}Property {member.name}:")
+        elif member.name in class_method_members:
+            lines.append(f"{member_prefix}Class method {member.name}:")
         elif member is constructor:
             lines.append(f"{member_prefix}When created:")
         else:

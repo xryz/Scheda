@@ -227,7 +227,7 @@ class TypeChecker:
                 dict(self._class_methods[base_name]) if base_name is not None else {}
             )
             methods: dict[str, FunctionSignature] = {}
-            for method in class_def.methods:
+            for method in [*class_def.methods, *class_def.class_methods]:
                 if method.name in methods:
                     raise type_error(
                         f"Duplicate method `{method.name}` in class `{class_name}`.",
@@ -482,6 +482,19 @@ class TypeChecker:
                         self._check_statement(
                             property_statement,
                             property_env,
+                            functions,
+                            loaded_libraries,
+                        )
+                for class_method in statement.class_methods:
+                    class_method_env = dict(env)
+                    class_method_env["self"] = statement.name
+                    class_method_env["cls"] = "unknown"
+                    for expect in class_method.expects:
+                        class_method_env[expect.name] = expect.type_name
+                    for class_method_statement in class_method.body:
+                        self._check_statement(
+                            class_method_statement,
+                            class_method_env,
                             functions,
                             loaded_libraries,
                         )
