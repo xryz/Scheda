@@ -86,6 +86,13 @@ class ClassDef(Node):
     fields: list[FieldDef]
     constructor: FunctionDef | None
     methods: list[FunctionDef]
+    base: str | None = None
+
+
+@dataclass(frozen=True)
+class BaseCallStatement(Node):
+    method_name: str | None
+    arguments: list[Expression]
 
 
 @dataclass(frozen=True)
@@ -154,6 +161,7 @@ Statement = Union[
     WithStatement,
     ClassDef,
     SetPropertyStatement,
+    BaseCallStatement,
 ]
 
 

@@ -88,6 +88,8 @@ class Parser:
             return self._parse_show(self._advance())
         if line.text.startswith("Print "):
             return self._parse_print(self._advance())
+        if line.text.startswith("Call base constructor on self") or line.text.startswith("Call base method "):
+            return self._parse_base_call(self._advance())
         if line.text.startswith("Call "):
             return self._parse_call(self._advance())
         if line.text.startswith("To "):
@@ -210,10 +212,17 @@ class Parser:
 
     def _parse_class(self, indent: int) -> nodes.ClassDef:
         line = self._advance()
-        match = re.fullmatch(r"Class ([A-Za-z_][A-Za-z0-9_]*):", line.text)
+        match = re.fullmatch(
+            r"Class ([A-Za-z_][A-Za-z0-9_]*)(?: from ([A-Za-z_][A-Za-z0-9_]*))?:",
+            line.text,
+        )
         if not match:
-            raise syntax_error("Expected `Class Name:`.", line.span)
+            raise syntax_error(
+                "Expected `Class Name:` or `Class Name from Base:`.",
+                line.span,
+            )
         name = match.group(1)
+        base_name = match.group(2)
         body_indent = self._require_child_indent(indent, line)
         fields: list[nodes.FieldDef] = []
         constructor: nodes.FunctionDef | None = None
@@ -247,6 +256,7 @@ class Parser:
             fields=fields,
             constructor=constructor,
             methods=methods,
+            base=base_name,
             span=line.span,
         )
 
@@ -373,6 +383,42 @@ class Parser:
                 expression_text,
                 self._span_for(line, expression_text),
             ),
+            span=line.span,
+        )
+
+    def _parse_base_call(self, line: LexedLine) -> nodes.BaseCallStatement:
+        constructor_match = re.fullmatch(
+            r"Call base constructor on self(?: with (.+))?\.", line.text
+        )
+        if constructor_match is not None:
+            arguments_text = constructor_match.group(1)
+            arguments = [
+                self._parse_expression(part, self._span_for(line, part))
+                for part in (_split_arguments(arguments_text) if arguments_text else [])
+            ]
+            return nodes.BaseCallStatement(
+                method_name=None,
+                arguments=arguments,
+                span=line.span,
+            )
+        method_match = re.fullmatch(
+            r"Call base method ([A-Za-z_][A-Za-z0-9_]*) on self(?: with (.+))?\.",
+            line.text,
+        )
+        if method_match is None:
+            raise syntax_error(
+                "Expected `Call base constructor on self [with arguments].` or "
+                "`Call base method name on self [with arguments].`.",
+                line.span,
+            )
+        arguments_text = method_match.group(2)
+        arguments = [
+            self._parse_expression(part, self._span_for(line, part))
+            for part in (_split_arguments(arguments_text) if arguments_text else [])
+        ]
+        return nodes.BaseCallStatement(
+            method_name=method_match.group(1),
+            arguments=arguments,
             span=line.span,
         )
 

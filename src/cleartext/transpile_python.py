@@ -406,6 +406,9 @@ _ASSIGNED_NAMES: set[str] = set()
 _PARAMETER_NAMES: set[str] = set()
 _CLASS_METHOD_NAMES: set[str] = set()
 _METHOD_SIGNATURES: dict[str, LocalFunctionSignature] = {}
+_CLASS_CONSTRUCTORS: dict[str, LocalFunctionSignature] = {}
+_CLASS_NAMES: set[str] = set()
+_DATACLASS_FIELDS: dict[str, list[tuple[str, ast.expr | None]]] = {}
 _MODULE_LEVEL_NAMES: set[str] = set()
 _MODULE_STRING_CONSTANTS: dict[str, str] = {}
 
@@ -525,9 +528,23 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
                 )
     unsupported: list[UnsupportedPattern] = []
     local_function_signatures = _collect_local_function_signatures(tree)
+    _DATACLASS_FIELDS.clear()
+    _DATACLASS_FIELDS.update(_collect_dataclass_fields(tree))
     class_constructors, class_methods = _collect_class_signatures(tree)
-    for class_name, constructor_signature in class_constructors.items():
-        local_function_signatures.setdefault(class_name, constructor_signature)
+    _CLASS_NAMES.clear()
+    _CLASS_NAMES.update(
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+    )
+    _CLASS_CONSTRUCTORS.clear()
+    _CLASS_CONSTRUCTORS.update(
+        {
+            class_name: constructor_signature
+            for class_name, constructor_signature in class_constructors.items()
+            if class_name not in local_function_signatures
+        }
+    )
     _METHOD_SIGNATURES.clear()
     _METHOD_SIGNATURES.update(class_methods)
     _PARAMETER_NAMES.clear()
@@ -650,6 +667,163 @@ def generated_cleartext_error(cleartext: str) -> str | None:
     return None
 
 
+def _class_is_dataclass(node: ast.ClassDef) -> bool:
+    for decorator in node.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if isinstance(target, ast.Name) and target.id == "dataclass":
+            return True
+        if isinstance(target, ast.Attribute) and target.attr == "dataclass":
+            return True
+    return False
+
+
+def _dataclass_field_default_node(value: ast.expr | None) -> ast.expr | None:
+    if value is None:
+        return None
+    if (isinstance(value, ast.Call)
+            and ((isinstance(value.func, ast.Name) and value.func.id == "field")
+                 or (isinstance(value.func, ast.Attribute)
+                     and value.func.attr == "field"))):
+        if value.args:
+            return None
+        for keyword in value.keywords:
+            if keyword.arg == "default":
+                return keyword.value
+            if keyword.arg == "default_factory":
+                factory_name = None
+                if isinstance(keyword.value, ast.Name):
+                    factory_name = keyword.value.id
+                elif isinstance(keyword.value, ast.Attribute):
+                    factory_name = keyword.value.attr
+                if factory_name == "list":
+                    return ast.List(elts=[], ctx=ast.Load())
+                if factory_name == "dict":
+                    return ast.Dict(keys=[], values=[])
+                return None
+            return None
+        return None
+    return value
+
+
+def _dataclass_annotated_field(child: ast.stmt) -> tuple[str, ast.expr | None] | None:
+    if not (isinstance(child, ast.AnnAssign)
+            and isinstance(child.target, ast.Name)
+            and child.simple != 0):
+        return None
+    return (child.target.id, _dataclass_field_default_node(child.value))
+
+
+def _collect_dataclass_fields(
+    tree: ast.Module,
+) -> dict[str, list[tuple[str, ast.expr | None]]]:
+    result: dict[str, list[tuple[str, ast.expr | None]]] = {}
+    class_nodes = sorted(
+        (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)),
+        key=lambda node: node.lineno,
+    )
+    for node in class_nodes:
+        if not _class_is_dataclass(node):
+            continue
+        own: list[tuple[str, ast.expr | None]] = []
+        for child in node.body:
+            annotated = _dataclass_annotated_field(child)
+            if annotated is not None:
+                own.append(annotated)
+        base_name: str | None = None
+        if len(node.bases) == 1 and isinstance(node.bases[0], ast.Name) and node.bases[0].id != "object":
+            base_name = node.bases[0].id
+        inherited = result.get(base_name, []) if base_name is not None else []
+        result[node.name] = inherited + own
+    return result
+
+
+def _is_super_method_call(node: ast.Call) -> bool:
+    if not isinstance(node.func, ast.Attribute):
+        return False
+    receiver = node.func.value
+    return (
+        isinstance(receiver, ast.Call)
+        and isinstance(receiver.func, ast.Name)
+        and receiver.func.id == "super"
+        and not receiver.args
+        and not receiver.keywords
+    )
+
+
+def _render_dataclass_field_default(
+    node: ast.expr,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
+    if (isinstance(node, ast.Call)
+            and (isinstance(node.func, ast.Name) and node.func.id == "field"
+                 or isinstance(node.func, ast.Attribute) and node.func.attr == "field")):
+        if node.args:
+            return None
+        for keyword in node.keywords:
+            if keyword.arg == "default":
+                return _render_expression(keyword.value, local_function_signatures)
+            if keyword.arg == "default_factory":
+                factory_name = None
+                if isinstance(keyword.value, ast.Name):
+                    factory_name = keyword.value.id
+                elif isinstance(keyword.value, ast.Attribute):
+                    factory_name = keyword.value.attr
+                if factory_name == "list":
+                    return "[]"
+                if factory_name == "dict":
+                    return "{}"
+                if factory_name == "set":
+                    return "set from using []"
+                return None
+            return None
+        return None
+    return _render_expression(node, local_function_signatures)
+
+
+def _render_super_call_statement(
+    *,
+    statement: ast.Expr,
+    call: ast.Call,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    if call.keywords:
+        return None
+    assert isinstance(call.func, ast.Attribute)
+    method_name = call.func.attr
+    lines: list[str] = []
+    argument_texts: list[str] = []
+    for index, argument in enumerate(call.args):
+        rendered = _render_expression(argument, local_function_signatures)
+        if rendered is None or _has_nesting_hazard(rendered):
+            lowered = _render_expression_with_prelude(
+                statement=statement,
+                expression=argument,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            prelude_lines, rendered = lowered
+            lines.extend(prelude_lines)
+            temp_name = f"__ct_super_arg_{statement.lineno}_{index}"
+            lines.append(f"{prefix}Set {temp_name} to {rendered}.")
+            rendered = temp_name
+        argument_texts.append(rendered)
+    if method_name == "__init__":
+        surface = "Call base constructor on self"
+    else:
+        surface = f"Call base method {method_name} on self"
+    if argument_texts:
+        surface += " with " + ", ".join(argument_texts)
+    lines.append(f"{prefix}{surface}.")
+    return lines
+
+
 def _render_class_statement(
     *,
     statement: ast.ClassDef,
@@ -659,7 +833,34 @@ def _render_class_statement(
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> list[str] | None:
-    if statement.decorator_list:
+    dataclass_mode = False
+    for decorator in statement.decorator_list:
+        decorator_target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        decorator_name = None
+        if isinstance(decorator_target, ast.Name):
+            decorator_name = decorator_target.id
+        elif isinstance(decorator_target, ast.Attribute):
+            decorator_name = decorator_target.attr
+        if decorator_name == "dataclass":
+            if isinstance(decorator, ast.Call):
+                if decorator.args or any(
+                    keyword.arg is None
+                    or keyword.arg not in {
+                        "frozen", "slots", "eq", "repr", "order",
+                        "unsafe_hash", "match_args",
+                    }
+                    or not isinstance(keyword.value, ast.Constant)
+                    or not isinstance(keyword.value.value, bool)
+                    for keyword in decorator.keywords
+                ):
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "`@dataclass` with these arguments is not supported in transpile subset.",
+                    )
+                    return None
+            dataclass_mode = True
+            continue
         _add_unsupported(
             unsupported,
             statement,
@@ -673,16 +874,36 @@ def _render_class_statement(
             "Class keyword arguments are not supported in transpile subset.",
         )
         return None
+    base_name: str | None = None
+    if len(statement.bases) > 1:
+        _add_unsupported(
+            unsupported,
+            statement,
+            "Multiple inheritance is not supported in transpile subset.",
+        )
+        return None
     for base in statement.bases:
-        if not (isinstance(base, ast.Name) and base.id == "object"):
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Class inheritance is not supported in transpile subset.",
-            )
-            return None
+        if isinstance(base, ast.Name) and base.id == "object":
+            continue
+        if isinstance(base, ast.Name):
+            base_name = base.id
+            continue
+        _add_unsupported(
+            unsupported,
+            statement,
+            "Class base expression is not in the supported Python subset.",
+        )
+        return None
+    if dataclass_mode and base_name is not None:
+        _add_unsupported(
+            unsupported,
+            statement,
+            "Dataclass inheritance is not supported in transpile subset.",
+        )
+        return None
 
     defaults: dict[str, ast.expr] = {}
+    dataclass_defaults: dict[str, str | None] = {}
     field_order: list[str] = []
     members: list[ast.FunctionDef] = []
     for child in statement.body:
@@ -722,6 +943,25 @@ def _render_class_statement(
             target_name = child.target.id
             if target_name not in field_order:
                 field_order.append(target_name)
+            if dataclass_mode:
+                if child.value is not None:
+                    default_node = _dataclass_field_default_node(child.value)
+                    rendered_default_value = (
+                        _render_expression(default_node, local_function_signatures)
+                        if default_node is not None
+                        else None
+                    )
+                    if rendered_default_value is None or _has_nesting_hazard(
+                        rendered_default_value
+                    ):
+                        _add_unsupported(
+                            unsupported,
+                            child,
+                            "Dataclass field default is not in the supported Python subset.",
+                        )
+                        return None
+                    dataclass_defaults[target_name] = rendered_default_value
+                continue
             if child.value is not None:
                 defaults[target_name] = child.value
             continue
@@ -744,13 +984,13 @@ def _render_class_statement(
 
     for member in members:
         arguments = member.args
-        if (arguments.posonlyargs or arguments.kwonlyargs
+        if (arguments.posonlyargs
                 or arguments.vararg is not None or arguments.kwarg is not None
                 or any(default is not None for default in arguments.kw_defaults)):
             _add_unsupported(
                 unsupported,
                 member,
-                "Method parameters with keyword-only or varargs are not supported in transpile subset.",
+                "Method parameters with keyword-only defaults or varargs are not supported in transpile subset.",
             )
             return None
         if not arguments.args or arguments.args[0].arg != "self":
@@ -778,9 +1018,15 @@ def _render_class_statement(
         )
         return None
 
-    lines = [f"{prefix}Class {statement.name}:"]
+    class_header = f"{prefix}Class {statement.name}"
+    if base_name is not None:
+        class_header += f" from {base_name}"
+    lines = [f"{class_header}:"]
     member_prefix = prefix + "  "
     for field_name in field_order:
+        if dataclass_mode:
+            lines.append(f"{member_prefix}Field {field_name} as unknown.")
+            continue
         default_node = defaults.get(field_name)
         if default_node is None:
             lines.append(f"{member_prefix}Field {field_name} as unknown.")
@@ -798,16 +1044,34 @@ def _render_class_statement(
             f"default {rendered_default}."
         )
 
+    if dataclass_mode:
+        for member in members:
+            if member.name == "__post_init__":
+                _add_unsupported(
+                    unsupported,
+                    member,
+                    "`__post_init__` is not supported in transpile subset.",
+                )
+                return None
+
     constructor = next((member for member in members if member.name == "__init__"), None)
     ordered_members = ([constructor] if constructor is not None else []) + [
         member for member in members if member is not constructor
     ]
+    if dataclass_mode and constructor is None and field_order:
+        lines.append(f"{member_prefix}When created:")
+        for field_name in field_order:
+            lines.append(f"{member_prefix}  expect {field_name} as unknown.")
+        for field_name in field_order:
+            lines.append(
+                f"{member_prefix}  Set property {field_name} on self to {field_name}."
+            )
     for member in ordered_members:
         if member is constructor:
             lines.append(f"{member_prefix}When created:")
         else:
             lines.append(f"{member_prefix}To {member.name}:")
-        for argument in member.args.args[1:]:
+        for argument in [*member.args.args[1:], *member.args.kwonlyargs]:
             lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
         body_lines: list[str] = []
         for body_statement in member.body:
@@ -1252,6 +1516,24 @@ def _render_statement(
     if isinstance(statement, ast.Expr):
         if isinstance(statement.value, ast.Constant) and isinstance(statement.value.value, str):
             return []
+        if (isinstance(statement.value, ast.Call)
+                and _is_super_method_call(statement.value)):
+            super_lines = _render_super_call_statement(
+                statement=statement,
+                call=statement.value,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if super_lines is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "super() call is not in the supported Python subset.",
+                )
+                return None
+            return super_lines
         if isinstance(statement.value, ast.Call) and _is_print_call(statement.value):
             print_line = _render_print_statement(
                 call=statement.value,
@@ -1972,6 +2254,8 @@ def _render_expression(
         return None
 
     if isinstance(expression, ast.Name):
+        if expression.id in _CLASS_NAMES:
+            return None
         if expression.id == "__name__":
             return "modulename"
         if expression.id in _FROM_IMPORTS:
@@ -2368,7 +2652,7 @@ def _render_expression(
                     if rendered is None or _has_nesting_hazard(rendered):
                         return None
                     rendered_args.append(f"{keyword.arg} as {rendered}")
-                signature = local_function_signatures.get(function_id)
+                signature = _lookup_call_signature(local_function_signatures, function_id)
                 if signature is not None:
                     keyword_expanded = _apply_local_keyword_defaults(
                         signature=signature,
@@ -2386,7 +2670,7 @@ def _render_expression(
                     rendered_args = ["0", rendered_args[0]]
                 elif len(rendered_args) != 2:
                     return None
-            signature = local_function_signatures.get(function_id)
+            signature = _lookup_call_signature(local_function_signatures, function_id)
             if signature is not None and not expression.keywords:
                 rendered_args = _apply_local_function_defaults(
                     signature=signature,
@@ -3636,7 +3920,7 @@ def _render_expression_with_prelude(
                     rendered_args = ["0", rendered_args[0]]
                 elif len(rendered_args) != 2:
                     return None
-            signature = local_function_signatures.get(function_id)
+            signature = _lookup_call_signature(local_function_signatures, function_id)
             if signature is not None and not expression.keywords:
                 rendered_args = _apply_local_function_defaults(
                     signature=signature,
@@ -4721,6 +5005,8 @@ def _collect_imported_libraries(
                 root = alias.name.split(".", 1)[0]
                 if root == "__future__":
                     continue
+                if root == "dataclasses":
+                    continue
                 bound_name = alias.asname or root
                 if root in _TRANSLATED_MODULES:
                     imported.add("stdlib")
@@ -4759,6 +5045,15 @@ def _collect_imported_libraries(
             continue
         root = statement.module.split(".", 1)[0]
         if root == "__future__":
+            continue
+        if root == "dataclasses":
+            if all(alias.name in {"dataclass", "field"} for alias in statement.names):
+                continue
+            _add_unsupported(
+                unsupported,
+                statement,
+                f"Imported names are not translated: {statement.module}.",
+            )
             continue
         if root in _TRANSLATED_MODULES:
             imported.add("stdlib")
@@ -4865,12 +5160,51 @@ def _collect_class_signatures(
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef):
             continue
+        has_constructor = any(
+            isinstance(child, ast.FunctionDef) and child.name == "__init__"
+            for child in node.body
+        )
+        is_dataclass_node = any(
+            (decorator.func if isinstance(decorator, ast.Call) else decorator) is not None
+            and (
+                (isinstance((decorator.func if isinstance(decorator, ast.Call) else decorator), ast.Name)
+                 and (decorator.func if isinstance(decorator, ast.Call) else decorator).id == "dataclass")
+                or (isinstance((decorator.func if isinstance(decorator, ast.Call) else decorator), ast.Attribute)
+                    and (decorator.func if isinstance(decorator, ast.Call) else decorator).attr == "dataclass")
+            )
+            for decorator in node.decorator_list
+        )
+        if is_dataclass_node and not has_constructor:
+            dataclass_field_list = _DATACLASS_FIELDS.get(node.name, [])
+            dataclass_names = [field_name for field_name, _ in dataclass_field_list]
+            if dataclass_names:
+                last_required_index = -1
+                for field_index, (_, field_default) in enumerate(dataclass_field_list):
+                    if field_default is None:
+                        last_required_index = field_index
+                required_count = last_required_index + 1
+                defaults = tuple(
+                    field_default
+                    for _, field_default in dataclass_field_list[required_count:]
+                )
+                if all(default is not None for default in defaults):
+                    constructors.setdefault(
+                        node.name,
+                        LocalFunctionSignature(
+                            parameter_names=tuple(dataclass_names),
+                            required_parameter_count=required_count,
+                            default_values=defaults,
+                            positional_parameter_count=len(dataclass_names),
+                            required_positional_count=required_count,
+                        ),
+                    )
         for child in node.body:
             if not isinstance(child, ast.FunctionDef):
                 continue
             arguments = child.args
-            if (arguments.posonlyargs or arguments.kwonlyargs
-                    or arguments.vararg is not None or arguments.kwarg is not None):
+            if (arguments.posonlyargs
+                    or arguments.vararg is not None or arguments.kwarg is not None
+                    or any(default is not None for default in arguments.kw_defaults)):
                 continue
             parameters = arguments.args[1:]
             parameter_names = tuple(argument.arg for argument in parameters)
@@ -4889,6 +5223,16 @@ def _collect_class_signatures(
             elif child.name not in methods:
                 methods[child.name] = signature
     return constructors, methods
+
+
+def _lookup_call_signature(
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    function_id: str,
+) -> LocalFunctionSignature | None:
+    signature = local_function_signatures.get(function_id)
+    if signature is not None:
+        return signature
+    return _CLASS_CONSTRUCTORS.get(function_id)
 
 
 def _apply_local_function_defaults(

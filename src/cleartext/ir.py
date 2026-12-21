@@ -84,6 +84,13 @@ class IRClass(IRNode):
     fields: list[IRField]
     constructor: IRFunction | None
     methods: list[IRFunction]
+    base: str | None = None
+
+
+@dataclass(frozen=True)
+class IRBaseCall(IRNode):
+    method_name: str | None
+    arguments: tuple[IRExpression, ...]
 
 
 @dataclass(frozen=True)
@@ -145,6 +152,7 @@ IRStatement = Union[
     IRFunction,
     IRClass,
     IRSetProperty,
+    IRBaseCall,
     IRIf,
     IRRepeat,
     IRWhileLoop,
@@ -475,6 +483,16 @@ class IRLowerer:
                 span=statement.span,
                 node_id=self._new_node_id("set_property", statement.span),
             )
+        if isinstance(statement, ast.BaseCallStatement):
+            return IRBaseCall(
+                method_name=statement.method_name,
+                arguments=tuple(
+                    self._lower_expression(argument)
+                    for argument in statement.arguments
+                ),
+                span=statement.span,
+                node_id=self._new_node_id("base_call", statement.span),
+            )
         if isinstance(statement, ast.ClassDef):
             fields = [
                 IRField(
@@ -505,6 +523,7 @@ class IRLowerer:
                 fields=fields,
                 constructor=constructor,
                 methods=methods,
+                base=statement.base,
                 span=statement.span,
                 node_id=self._new_node_id("class", statement.span),
             )

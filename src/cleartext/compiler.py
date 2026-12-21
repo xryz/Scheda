@@ -1329,6 +1329,10 @@ class PythonBackend:
             self._collect_expression_symbols(statement.target, used)
             self._collect_expression_symbols(statement.expression, used)
             return
+        if isinstance(statement, ir.IRBaseCall):
+            for argument in statement.arguments:
+                self._collect_expression_symbols(argument, used)
+            return
         if isinstance(statement, ir.IRClass):
             for field in statement.fields:
                 if field.default is not None:
@@ -1459,10 +1463,21 @@ class PythonBackend:
             target_text = self._compile_expression(statement.target)
             value_text = self._compile_expression(statement.expression)
             return [f"{prefix}{target_text}.{statement.property_name} = {value_text}"]
+        if isinstance(statement, ir.IRBaseCall):
+            arguments_text = ", ".join(
+                self._compile_expression(argument)
+                for argument in statement.arguments
+            )
+            if statement.method_name is None:
+                return [f"{prefix}super().__init__({arguments_text})"]
+            return [f"{prefix}super().{statement.method_name}({arguments_text})"]
         if isinstance(statement, ir.IRClass):
             body_indent = indent + 4
             body_prefix = " " * body_indent
-            lines = [f"{prefix}class {statement.python_name}:"]
+            class_header = f"{prefix}class {statement.python_name}"
+            if statement.base is not None:
+                class_header += f"({statement.base})"
+            lines = [f"{class_header}:"]
             emitted_any = False
             for field in statement.fields:
                 if field.default is not None:
@@ -1699,6 +1714,11 @@ class PythonBackend:
             return (
                 self._expression_uses_interop_guard(statement.target)
                 or self._expression_uses_interop_guard(statement.expression)
+            )
+        if isinstance(statement, ir.IRBaseCall):
+            return any(
+                self._expression_uses_interop_guard(argument)
+                for argument in statement.arguments
             )
         if isinstance(statement, ir.IRClass):
             if any(

@@ -232,3 +232,182 @@ To run:
         compile_source(source)
 
     assert "missing required argument `value`" in str(error.value)
+
+
+INHERITANCE_SOURCE = """using core.
+
+Class Animal:
+  Field name as unknown.
+
+  When created:
+    expect name as unknown.
+    Set property name on self to name.
+
+  To speak:
+    return "quiet".
+
+Class Dog from Animal:
+  Field tricks as unknown, default 0.
+
+  When created:
+    expect name as unknown.
+    Call base constructor on self with name.
+
+  To speak:
+    return method describe on self.
+
+  To describe:
+    return property name on self.
+
+To run:
+  Set d to Dog using "Rex".
+  return method speak on d.
+"""
+
+
+def _run_class_source(source: str) -> dict[str, object]:
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(source), "<cleartext>", "exec"), namespace)
+    return namespace
+
+
+def test_class_inheritance_inherits_fields_and_methods() -> None:
+    namespace = _run_class_source(INHERITANCE_SOURCE)
+
+    assert namespace["run"]() == "Rex"
+    assert namespace["Dog"].__bases__[0].__name__ == "Animal"
+    dog = namespace["Dog"]("Rex")
+    assert dog.speak() == "Rex"
+    assert dog.tricks == 0
+
+
+def test_class_inheritance_compiles_to_python_subclass() -> None:
+    compiled = compile_source(INHERITANCE_SOURCE)
+
+    assert "class Animal:" in compiled
+    assert "class Dog(Animal):" in compiled
+    assert "super().__init__(name)" in compiled
+
+
+def test_class_inheritance_checks_base_call_arguments() -> None:
+    source = """using core.
+
+Class Animal:
+  Field name as unknown.
+
+  When created:
+    expect name as unknown.
+    Set property name on self to name.
+
+  To read_name:
+    return property name on self.
+
+Class Dog from Animal:
+  When created:
+    Call base constructor on self with 1, 2.
+"""
+
+    with pytest.raises(ClearTextError) as error:
+        compile_source(source)
+
+    assert "expects 1 argument(s), but got 2." in str(error.value)
+
+
+def test_class_inheritance_base_method_call() -> None:
+    source = """using core.
+
+Class Animal:
+  Field sound as unknown, default "quiet".
+
+  To speak:
+    return property sound on self.
+
+Class Dog from Animal:
+  To loud:
+    return method speak on self.
+"""
+
+    namespace = _run_class_source(source)
+    assert namespace["Dog"]().loud() == "quiet"
+
+    base_method_source = """using core.
+
+Class Animal:
+  Field sound as unknown, default "quiet".
+
+  To describe:
+    return property sound on self.
+
+Class Dog from Animal:
+  To speak:
+    Call base method describe on self.
+    return property sound on self.
+
+To run:
+  Set d to Dog.
+  return method speak on d.
+"""
+
+    namespace = _run_class_source(base_method_source)
+    assert namespace["run"]() == "quiet"
+
+
+def test_class_inheritance_rejects_unknown_base_and_order() -> None:
+    with pytest.raises(ClearTextError) as unknown_error:
+        compile_source(
+            "using core.\n\nClass Dog from Animal:\n  Field x as number.\n"
+        )
+    assert "Unknown base class `Animal`" in str(unknown_error.value)
+
+    with pytest.raises(ClearTextError) as order_error:
+        compile_source(
+            "using core.\n\n"
+            "Class Dog from Animal:\n  Field x as number.\n\n"
+            "Class Animal:\n  Field name as unknown.\n"
+        )
+    assert "must be declared before" in str(order_error.value)
+
+    with pytest.raises(ClearTextError) as self_error:
+        compile_source("using core.\n\nClass Dog from Dog:\n  Field x as number.\n")
+    assert "cannot inherit from itself" in str(self_error.value)
+
+
+def test_class_inheritance_rejects_field_shadowing_and_bad_override() -> None:
+    with pytest.raises(ClearTextError) as shadow_error:
+        compile_source(
+            "using core.\n\n"
+            "Class Animal:\n  Field name as unknown.\n\n"
+            "Class Dog from Animal:\n  Field name as unknown.\n"
+        )
+    assert "already declared in base class `Animal`" in str(shadow_error.value)
+
+    with pytest.raises(ClearTextError) as override_error:
+        compile_source(
+            "using core.\n\n"
+            "Class Animal:\n  To speak:\n    expect times as number.\n    return times.\n\n"
+            "Class Dog from Animal:\n  To speak:\n    return 1.\n"
+        )
+    assert "must match the signature of `Animal.speak`" in str(override_error.value)
+
+
+def test_class_subclass_is_assignable_to_base_parameter() -> None:
+    source = """using core.
+
+Class Animal:
+  Field name as unknown.
+
+Class Dog from Animal:
+  Field tricks as number, default 1.
+
+To read_name:
+  expect animal as Animal.
+  return property name on animal.
+
+To run:
+  Set d to Dog.
+  Set property name on d to "Rex".
+  return read_name using d.
+"""
+
+    namespace = _run_class_source(source)
+    assert namespace["run"]() == "Rex"

@@ -1860,9 +1860,9 @@ def test_transpile_python_source_lowers_classes_and_runs() -> None:
     assert namespace["run"]() == 3
 
 
-def test_transpile_python_source_refuses_decorated_and_inherited_classes() -> None:
+def test_transpile_python_source_refuses_decorated_classes_and_multiple_bases() -> None:
     decorated = transpile_python_source(
-        "@dataclass\n"
+        "@something\n"
         "class Point:\n"
         "    x: int\n"
     )
@@ -1870,15 +1870,164 @@ def test_transpile_python_source_refuses_decorated_and_inherited_classes() -> No
         "Class decorators" in pattern.message for pattern in decorated.unsupported
     )
 
-    inherited = transpile_python_source(
+    multiple = transpile_python_source(
         "class Base:\n"
         "    def run(self):\n"
         "        return 1\n"
         "\n"
-        "class Child(Base):\n"
+        "class Other:\n"
+        "    def walk(self):\n"
+        "        return 1\n"
+        "\n"
+        "class Child(Base, Other):\n"
         "    def run(self):\n"
         "        return 2\n"
     )
     assert any(
-        "Class inheritance" in pattern.message for pattern in inherited.unsupported
+        "Multiple inheritance" in pattern.message for pattern in multiple.unsupported
     )
+
+
+def test_transpile_python_source_lowers_inheritance_and_super_calls() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "class Animal:\n"
+        "    def __init__(self, name):\n"
+        "        self.name = name\n"
+        "\n"
+        "    def speak(self):\n"
+        "        return self.name\n"
+        "\n"
+        "\n"
+        "class Dog(Animal):\n"
+        "    def __init__(self, name, tricks=0):\n"
+        "        super().__init__(name)\n"
+        "        self.tricks = tricks\n"
+        "\n"
+        "    def speak(self):\n"
+        "        return self.name\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    d = Dog(\"Rex\")\n"
+        "    return d.speak()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Class Dog from Animal:" in result.cleartext
+    assert "    Call base constructor on self with name." in result.cleartext
+    assert "    Set property tricks on self to tricks." in result.cleartext
+    assert "  Set d to Dog using \"Rex\", 0." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "Rex"
+
+
+def test_transpile_python_source_lowers_dataclasses() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from dataclasses import dataclass, field\n"
+        "\n"
+        "\n"
+        "@dataclass\n"
+        "class Item:\n"
+        "    name: str\n"
+        "    count: int = 0\n"
+        "    tags: list = field(default_factory=list)\n"
+        "\n"
+        "    def label(self):\n"
+        "        return self.name\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    item = Item(\"a\", 2)\n"
+        "    return item.label()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Class Item:" in result.cleartext
+    assert "  Field name as unknown." in result.cleartext
+    assert "  Field count as unknown." in result.cleartext
+    assert "  Field tags as unknown." in result.cleartext
+    assert "  When created:" in result.cleartext
+    assert "    expect name as unknown." in result.cleartext
+    assert "    expect count as unknown." in result.cleartext
+    assert "    expect tags as unknown." in result.cleartext
+    assert "    Set property count on self to count." in result.cleartext
+    assert "  Set item to Item using \"a\", 2, and []." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "a"
+
+
+
+def test_transpile_python_source_lowers_dataclass_with_boolean_flags() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from dataclasses import dataclass\n"
+        "\n"
+        "\n"
+        "@dataclass(frozen=True, slots=True)\n"
+        "class Point:\n"
+        "    x: int\n"
+        "    y: int = 0\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    p = Point(1, 2)\n"
+        "    return p.x + p.y\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Class Point:" in result.cleartext
+    assert "  Set p to Point using 1, 2." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 3
+
+    refused = transpile_python_source(
+        "from dataclasses import dataclass\n"
+        "\n"
+        "\n"
+        "@dataclass(kw_only=True)\n"
+        "class Point:\n"
+        "    x: int\n"
+    )
+    assert any(
+        "`@dataclass` with these arguments" in pattern.message
+        for pattern in refused.unsupported
+    )
+
+
+def test_transpile_python_source_lowers_keyword_only_method_parameters() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "class Config:\n"
+        "    def __init__(self, name, *, debug):\n"
+        "        self.name = name\n"
+        "        self.debug = debug\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    c = Config(\"a\", debug=True)\n"
+        "    return c.name\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "    expect debug as unknown." in result.cleartext
+    assert "  Set c to Config using \"a\", debug as true." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "a"
