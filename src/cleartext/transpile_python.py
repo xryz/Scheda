@@ -29,6 +29,7 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "next": "next item",
     "setattr": "set property",
     "object": "blank",
+    "tuple": "tuple from",
 }
 
 _ISINSTANCE_HELPERS: dict[str, str] = {
@@ -37,6 +38,12 @@ _ISINSTANCE_HELPERS: dict[str, str] = {
     "list": "is list",
     "int": "is integer",
     "bool": "is boolean",
+    "float": "is float",
+    "set": "is set",
+    "frozenset": "is set",
+    "tuple": "is tuple",
+    "bytes": "is bytes",
+    "bytearray": "is bytes",
 }
 
 _MODULE_LIBRARY_MAP: dict[str, str] = {
@@ -796,13 +803,24 @@ def _render_statement(
 
     if isinstance(statement, ast.While):
         condition = _render_condition(statement.test, local_function_signatures)
+        prelude_lines: list[str] = []
         if condition is None:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "While condition is not in the supported Python subset.",
+            lowered_condition = _render_condition_with_prelude(
+                statement=statement,
+                expression=statement.test,
+                prefix=prefix + "  ",
+                indent=indent + 1,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
             )
-            return None
+            if lowered_condition is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "While condition is not in the supported Python subset.",
+                )
+                return None
+            prelude_lines, condition = lowered_condition
         if statement.orelse:
             _add_unsupported(
                 unsupported,
@@ -810,13 +828,23 @@ def _render_statement(
                 "While-loop else blocks are not supported.",
             )
             return None
-        lines = [f"{prefix}Repeat while {condition}:"]
+        wrapped = bool(prelude_lines)
+        body_indent = indent + (2 if wrapped else 1)
+        body_prefix = prefix + "  " * (body_indent - indent)
+        if wrapped:
+            lines = [
+                f"{prefix}Repeat while true:",
+                *prelude_lines,
+                f"{prefix}  If {condition}:",
+            ]
+        else:
+            lines = [f"{prefix}Repeat while {condition}:"]
         body_lines: list[str] = []
         for child in statement.body:
             rendered_child = _render_statement(
                 statement=child,
                 unsupported=unsupported,
-                indent=indent + 1,
+                indent=body_indent,
                 in_function=in_function,
                 local_function_signatures=local_function_signatures,
             )
@@ -824,8 +852,11 @@ def _render_statement(
                 continue
             body_lines.extend(rendered_child)
         if not body_lines:
-            body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
+            body_lines.append(f"{body_prefix}Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
+        if wrapped:
+            lines.append(f"{prefix}  Otherwise:")
+            lines.append(f"{prefix}    break.")
         return lines
 
     if isinstance(statement, ast.Try):
@@ -1373,21 +1404,46 @@ def _render_expression(
                 if rendered is None or _has_nesting_hazard(rendered):
                     return None
                 rendered_args.append(rendered)
-            sorted_descending = False
-            if function_id == "sorted" and len(expression.keywords) == 1:
-                sorted_keyword = expression.keywords[0]
-                if sorted_keyword.arg != "reverse":
+            if function_id in {"max", "min"} and expression.keywords:
+                if len(expression.keywords) != 1 or expression.keywords[0].arg != "key":
                     return None
-                sorted_flag = sorted_keyword.value
-                if (isinstance(sorted_flag, ast.Constant)
-                        and isinstance(sorted_flag.value, bool)):
-                    sorted_descending = sorted_flag.value
-                    if len(rendered_args) != 1:
-                        return None
-                    if sorted_descending:
-                        return "sorted items descending using " + rendered_args[0]
-                    return "sorted items using " + rendered_args[0]
-                return None
+                if len(rendered_args) != 1:
+                    return None
+                rendered_key = _render_expression(
+                    expression.keywords[0].value, local_function_signatures
+                )
+                if rendered_key is None:
+                    return None
+                helper = "largest item by" if function_id == "max" else "smallest item by"
+                return f"{helper} using {rendered_args[0]}, and {rendered_key}"
+            if function_id == "sorted" and expression.keywords:
+                keyword_names = [keyword.arg for keyword in expression.keywords]
+                if not all(name in {"key", "reverse"} for name in keyword_names):
+                    return None
+                if len(rendered_args) != 1:
+                    return None
+                reverse_flag = False
+                key_text: str | None = None
+                for sorted_keyword in expression.keywords:
+                    if sorted_keyword.arg == "reverse":
+                        sorted_flag = sorted_keyword.value
+                        if not (isinstance(sorted_flag, ast.Constant)
+                                and isinstance(sorted_flag.value, bool)):
+                            return None
+                        reverse_flag = sorted_flag.value
+                    else:
+                        rendered_key = _render_expression(
+                            sorted_keyword.value, local_function_signatures
+                        )
+                        if rendered_key is None:
+                            return None
+                        key_text = rendered_key
+                if key_text is not None:
+                    helper = ("sorted items descending by" if reverse_flag
+                              else "sorted items by")
+                    return f"{helper} using {rendered_args[0]}, and {key_text}"
+                helper = "sorted items descending" if reverse_flag else "sorted items"
+                return f"{helper} using {rendered_args[0]}"
             if expression.keywords:
                 if function_id == "range":
                     return None
@@ -1559,6 +1615,7 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 "str", "len", "list", "dict", "set", "frozenset", "sum", "any", "all",
                 "int", "float", "bool", "max", "min", "abs", "sorted", "isinstance",
                 "round", "enumerate", "zip", "next", "setattr", "object", "getattr",
+                "tuple",
             }:
                 return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):

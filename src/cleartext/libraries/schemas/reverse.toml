@@ -831,6 +831,50 @@ return_type = "boolean"
 python_expression = "isinstance({arg0}, (int, float))"
 
 [[functions]]
+source_name = "is float"
+category = "type checks"
+concepts = ["floating point type check"]
+keywords = ["float", "check type", "number"]
+examples = ["Set ok to is float using value."]
+symbol_name = "reverse.is_float"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, float)"
+
+[[functions]]
+source_name = "is set"
+category = "type checks"
+concepts = ["set type check"]
+keywords = ["set", "check type"]
+examples = ["Set ok to is set using value."]
+symbol_name = "reverse.is_set"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, set)"
+
+[[functions]]
+source_name = "is tuple"
+category = "type checks"
+concepts = ["tuple type check"]
+keywords = ["tuple", "check type"]
+examples = ["Set ok to is tuple using value."]
+symbol_name = "reverse.is_tuple"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, tuple)"
+
+[[functions]]
+source_name = "is bytes"
+category = "type checks"
+concepts = ["bytes type check"]
+keywords = ["bytes", "check type"]
+examples = ["Set ok to is bytes using value."]
+symbol_name = "reverse.is_bytes"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, (bytes, bytearray))"
+
+[[functions]]
 source_name = "is boolean"
 category = "type checks"
 concepts = ["boolean type check"]
@@ -1115,3 +1159,58 @@ symbol_name = "reverse.sorted_items_descending"
 parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = "sorted({arg0}, reverse=True)"
+
+[[functions]]
+source_name = "tuple from"
+category = "collections"
+concepts = ["immutable ordered copy"]
+keywords = ["tuple", "frozen list"]
+examples = ["Set frozen to tuple from using items."]
+symbol_name = "reverse.tuple_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "tuple({arg0})"
+
+[[functions]]
+source_name = "sorted items by"
+category = "collections"
+concepts = ["sorted copy by key function"]
+keywords = ["sort", "key", "callback"]
+examples = ["Set ordered to sorted items by using items and callback key of."]
+symbol_name = "reverse.sorted_items_by"
+parameter_types = ["unknown", "object"]
+return_type = "unknown"
+python_expression = "sorted({arg0}, key={arg1})"
+
+[[functions]]
+source_name = "sorted items descending by"
+category = "collections"
+concepts = ["reverse sorted copy by key function"]
+keywords = ["sort", "descending", "key", "callback"]
+examples = ["Set ordered to sorted items descending by using items and callback key of."]
+symbol_name = "reverse.sorted_items_descending_by"
+parameter_types = ["unknown", "object"]
+return_type = "unknown"
+python_expression = "sorted({arg0}, key={arg1}, reverse=True)"
+
+[[functions]]
+source_name = "largest item by"
+category = "collections"
+concepts = ["maximum by key function"]
+keywords = ["max", "largest", "key", "callback"]
+examples = ["Set best to largest item by using items and callback score of."]
+symbol_name = "reverse.largest_item_by"
+parameter_types = ["unknown", "object"]
+return_type = "unknown"
+python_expression = "max({arg0}, key={arg1})"
+
+[[functions]]
+source_name = "smallest item by"
+category = "collections"
+concepts = ["minimum by key function"]
+keywords = ["min", "smallest", "key", "callback"]
+examples = ["Set best to smallest item by using items and callback score of."]
+symbol_name = "reverse.smallest_item_by"
+parameter_types = ["unknown", "object"]
+return_type = "unknown"
+python_expression = "min({arg0}, key={arg1})"

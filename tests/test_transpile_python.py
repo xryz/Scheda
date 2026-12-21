@@ -1233,3 +1233,76 @@ def test_transpile_python_source_refuses_calling_function_parameters() -> None:
         "Calling a function parameter" in pattern.message
         for pattern in result.unsupported
     )
+
+
+def test_transpile_python_source_maps_isinstance_tuples_and_float() -> None:
+    result = transpile_python_source(
+        "def check(value):\n"
+        "    if isinstance(value, (int, float)):\n"
+        "        return True\n"
+        "    return isinstance(value, float)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "check any using [is integer using value, is float using value]" in result.cleartext
+    assert "is float using value" in result.cleartext
+
+
+def test_transpile_python_source_wraps_while_conditions_with_a_prelude() -> None:
+    result = transpile_python_source(
+        "def count(items):\n"
+        "    index = 0\n"
+        "    while index < len(items):\n"
+        "        index += 1\n"
+        "    return index\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Repeat while true:" in result.cleartext
+    assert "If __ct_cmp_3_10_l is less than __ct_cmp_3_10_r:" in result.cleartext
+    assert "break." in result.cleartext
+
+
+def test_transpile_python_source_lowers_sorted_by_key() -> None:
+    result = transpile_python_source(
+        "def by_a(row):\n"
+        "    return row.get('a')\n"
+        "def run(rows):\n"
+        "    first = sorted(rows, key=lambda row: row.get('a'))\n"
+        "    return sorted(rows, key=by_a, reverse=True)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "sorted items by using rows, and callback __ctlambda1" in result.cleartext
+    assert "sorted items descending by using rows, and callback by a" in result.cleartext
+
+
+def test_transpile_python_source_lowers_min_max_by_key() -> None:
+    result = transpile_python_source(
+        "def best(rows):\n"
+        "    return max(rows, key=lambda row: row.get('score'))\n"
+        "def worst(rows):\n"
+        "    return min(rows, key=lambda row: row.get('score'))\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "largest item by using rows, and callback __ctlambda1" in result.cleartext
+    assert "smallest item by using rows, and callback __ctlambda2" in result.cleartext
+
+
+def test_transpile_python_source_maps_tuple_calls_to_tuple_from() -> None:
+    result = transpile_python_source(
+        "def freeze(values):\n"
+        "    return tuple(values)\n"
+        "def ordered(values):\n"
+        "    return tuple(sorted(values))\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "return tuple from using values." in result.cleartext
+    assert "return values, sorted items, tuple from." in result.cleartext
