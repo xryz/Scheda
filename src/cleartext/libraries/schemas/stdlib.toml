@@ -1147,6 +1147,28 @@ return_type = "unknown"
 python_expression = 'os.environ.get({arg0}, {arg1})'
 
 [[functions]]
+source_name = "write error text"
+category = "text"
+concepts = ["write to standard error"]
+keywords = ["stderr", "write", "error"]
+examples = ["Set written to write error text using text."]
+symbol_name = "stdlib.write_error_text"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = '(sys.stderr.write({arg0}) or 0)'
+
+[[functions]]
+source_name = "write output text"
+category = "text"
+concepts = ["write to standard output"]
+keywords = ["stdout", "write", "output"]
+examples = ["Set written to write output text using text."]
+symbol_name = "stdlib.write_output_text"
+parameter_types = ["string"]
+return_type = "integer"
+python_expression = '(sys.stdout.write({arg0}) or 0)'
+
+[[functions]]
 source_name = "modulename"
 category = "system"
 concepts = ["module name", "main guard"]

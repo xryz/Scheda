@@ -1706,3 +1706,29 @@ def test_transpile_python_source_keeps_unknown_list_items_usable() -> None:
     )
 
     assert result.unsupported == ()
+
+
+def test_transpile_python_source_lowers_stderr_printing_and_stream_writes() -> None:
+    result = transpile_python_source(
+        "import sys\n"
+        "def f(value):\n"
+        "    print('hi', value, file=sys.stderr)\n"
+        "    sys.stderr.write('err')\n"
+        "    sys.stdout.write('out')\n"
+        "    print('msg', file=sys.stdout)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        'Set __ct_print_msg_3 to join text using [text of using __ct_print_3_0, " ", '
+        'text of using __ct_print_3_1] and "".' in result.cleartext
+    )
+    assert (
+        'Set __ct_print_err_3 to join text using [__ct_print_msg_3, "\\n"] and "".'
+        in result.cleartext
+    )
+    assert "Call write error text using __ct_print_err_3." in result.cleartext
+    assert 'Call write error text using "err".' in result.cleartext
+    assert 'Call write output text using "out".' in result.cleartext
+    assert 'Print "msg".' in result.cleartext

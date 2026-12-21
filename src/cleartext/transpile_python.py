@@ -77,6 +77,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("sys", "exit"),
     ("shlex", "quote"), ("shlex", "join"), ("shlex", "split"),
     ("os.environ", "get"),
+    ("sys.stderr", "write"), ("sys.stdout", "write"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -187,6 +188,10 @@ def _module_call_shape(
         return "path directory name", arguments
     if key == ("os.path", "abspath") and count == 1:
         return "absolute path", arguments
+    if key == ("sys.stderr", "write") and count == 1:
+        return "write error text", arguments
+    if key == ("sys.stdout", "write") and count == 1:
+        return "write output text", arguments
     if key == ("shlex", "quote") and count == 1:
         return "shell quote", arguments
     if key == ("shlex", "join") and count == 1:
@@ -460,6 +465,12 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
         if (module_part, attribute_part) in _MODULE_VALUE_TARGETS:
             continue
         if (module_part, attribute_part) in translated_attributes:
+            continue
+        if any(
+            call_module == attribute_path
+            or call_module.startswith(attribute_path + ".")
+            for call_module, _ in _MODULE_KNOWN_CALLS
+        ):
             continue
         if module_part in {"re"} and attribute_part in _RE_FLAG_VALUES:
             continue
@@ -2205,6 +2216,12 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
         if (isinstance(node, ast.Call) and node.keywords
                 and _module_call_parts(node) == ("json", "dumps")):
             return True
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "print"):
+            for print_keyword in node.keywords:
+                if (print_keyword.arg == "file"
+                        and _imported_module_path(print_keyword.value) == "sys.stderr"):
+                    return True
         if isinstance(node, ast.Attribute) and node.attr in {"__name__", "__module__"}:
             if (isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
                     and node.value.func.id == "type"):
@@ -3965,9 +3982,16 @@ def _render_print_statement(
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> str | None:
     destination = None
+    error_output = False
     separator = " "
     for keyword in call.keywords:
         if keyword.arg == "file":
+            file_module_path = _imported_module_path(keyword.value)
+            if file_module_path == "sys.stdout":
+                continue
+            if file_module_path == "sys.stderr":
+                error_output = True
+                continue
             rendered_destination = _render_expression(keyword.value, local_function_signatures)
             if rendered_destination is None:
                 return None
@@ -4003,6 +4027,8 @@ def _render_print_statement(
         rendered_value = (
             "join text using [" + (f", {separator_literal}, ").join(parts) + '] and ""'
         )
+    if error_output:
+        return None
     if destination is None:
         if len(call.args) <= 1:
             return f"Print {rendered_value}."
@@ -4021,9 +4047,16 @@ def _render_print_lines_with_prelude(
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> list[str] | None:
     destination = None
+    error_output = False
     separator = " "
     for keyword in call.keywords:
         if keyword.arg == "file":
+            file_module_path = _imported_module_path(keyword.value)
+            if file_module_path == "sys.stdout":
+                continue
+            if file_module_path == "sys.stderr":
+                error_output = True
+                continue
             lowered_dest = _render_expression_with_prelude(
                 statement=statement, expression=keyword.value, prefix=prefix, indent=indent,
                 in_function=in_function, local_function_signatures=local_function_signatures,
@@ -4077,6 +4110,22 @@ def _render_print_lines_with_prelude(
             + (f", {sep_literal}, ").join(f"text of using {temp}" for temp in temps)
             + '] and ""'
         )
+    if error_output:
+        if destination is not None:
+            return None
+        lines = list(prelude)
+        message_text = printed
+        if _has_nesting_hazard(message_text):
+            message_temp = f"__ct_print_msg_{statement.lineno}"
+            lines.append(f"{prefix}Set {message_temp} to {message_text}.")
+            message_text = message_temp
+        error_temp = f"__ct_print_err_{statement.lineno}"
+        lines.append(
+            f'{prefix}Set {error_temp} to join text using '
+            f'[{message_text}, "\\n"] and "".'
+        )
+        lines.append(f"{prefix}Call write error text using {error_temp}.")
+        return lines
     if destination is None:
         return [*prelude, f"{prefix}Print {printed}."]
     return [*prelude, f"{prefix}Show {printed} in {destination}."]
