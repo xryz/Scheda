@@ -2927,3 +2927,35 @@ def test_transpile_python_source_lowers_pathlib_glob_and_iterdir(tmp_path) -> No
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"](str(tmp_path)) is True
+
+
+def test_transpile_python_source_lowers_contextlib_managers() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import contextlib\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    with contextlib.suppress(ValueError, KeyError):\n"
+        "        int(\"not a number\")\n"
+        "    with contextlib.nullcontext(5) as value:\n"
+        "        got = value\n"
+        "    with contextlib.ExitStack() as stack:\n"
+        "        label = \"ok\"\n"
+        "    return str(got) + \":\" + label\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        "  # ClearText Try catches any error; suppressed types ValueError, KeyError "
+        "are not enforced." in result.cleartext
+    )
+    assert "  Try:" in result.cleartext
+    assert "  With null context with result using 5 as value:" in result.cleartext
+    assert "  With exit stack as stack:" in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "5:ok"

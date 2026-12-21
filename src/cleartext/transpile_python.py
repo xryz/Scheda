@@ -62,7 +62,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 
 _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
-    "logging", "pathlib",
+    "logging", "pathlib", "contextlib",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -93,6 +93,10 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("contextlib", "suppress"), ("contextlib", "contextmanager"),
+    ("contextlib", "nullcontext"),
+    ("contextlib", "closing"), ("contextlib", "redirect_stdout"),
+    ("contextlib", "redirect_stderr"), ("contextlib", "ExitStack"),
     ("pathlib", "Path"), ("pathlib", "PurePath"),
     ("pathlib", "PosixPath"), ("pathlib", "PurePosixPath"),
     ("pathlib.Path", "home"), ("pathlib.Path", "cwd"),
@@ -283,6 +287,18 @@ def _module_call_shape(
         if arguments[1] == "utc timezone":
             return "utc datetime from unix seconds", [arguments[0]]
         return "datetime from unix seconds in zone", arguments
+    if key == ("contextlib", "nullcontext") and count == 0:
+        return "null context", []
+    if key == ("contextlib", "nullcontext") and count == 1:
+        return "null context with result", arguments
+    if key == ("contextlib", "closing") and count == 1:
+        return "closing context", arguments
+    if key == ("contextlib", "redirect_stdout") and count == 1:
+        return "redirect output text", arguments
+    if key == ("contextlib", "redirect_stderr") and count == 1:
+        return "redirect error text", arguments
+    if key == ("contextlib", "ExitStack") and count == 0:
+        return "exit stack", []
     if key in {("pathlib", "Path"), ("pathlib", "PurePath"),
                ("pathlib", "PosixPath"), ("pathlib", "PurePosixPath")}:
         if count == 0:
@@ -2889,6 +2905,53 @@ def _render_statement(
                 "With must have at least one context item.",
             )
             return None
+        first_item = statement.items[0]
+        if (len(statement.items) == 1
+                and first_item.optional_vars is None
+                and isinstance(first_item.context_expr, ast.Call)
+                and _module_call_parts(first_item.context_expr) == ("contextlib", "suppress")):
+            suppress_call = first_item.context_expr
+            suppress_labels: list[str] = []
+            for suppress_argument in suppress_call.args:
+                suppress_label = _exception_type_label(suppress_argument)
+                if suppress_label is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "With context expression is not in the supported Python subset.",
+                    )
+                    return None
+                suppress_labels.append(suppress_label)
+            if not suppress_labels or suppress_call.keywords:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "With context expression is not in the supported Python subset.",
+                )
+                return None
+            suppress_comment = (
+                f"{prefix}# ClearText Try catches any error; suppressed types "
+                f"{', '.join(suppress_labels)} are not enforced."
+            )
+            suppress_lines: list[str] = [suppress_comment, f"{prefix}Try:"]
+            suppress_body: list[str] = []
+            for child in statement.body:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent + 1,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                suppress_body.extend(rendered_child)
+            if not suppress_body:
+                suppress_body.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
+            suppress_lines.extend(suppress_body)
+            suppress_lines.append(f"{prefix}Otherwise:")
+            suppress_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno}_caught to 0.")
+            return suppress_lines
         lines: list[str] = []
         nested_indent = indent
         for index, item in enumerate(statement.items):
