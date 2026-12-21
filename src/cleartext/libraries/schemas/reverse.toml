@@ -1084,6 +1084,28 @@ return_type = "string"
 python_expression = "({arg0}).upper()"
 
 [[functions]]
+source_name = "text starts with any"
+category = "text"
+concepts = ["prefix check against several choices"]
+keywords = ["startswith", "prefix", "any"]
+examples = ["Set ok to text starts with any using text and [\"a\", \"b\"]."]
+symbol_name = "reverse.text_starts_with_any"
+parameter_types = ["string", "unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).startswith(tuple({arg1}))"
+
+[[functions]]
+source_name = "text ends with any"
+category = "text"
+concepts = ["suffix check against several choices"]
+keywords = ["endswith", "suffix", "any"]
+examples = ["Set ok to text ends with any using text and [\"a\", \"b\"]."]
+symbol_name = "reverse.text_ends_with_any"
+parameter_types = ["string", "unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).endswith(tuple({arg1}))"
+
+[[functions]]
 source_name = "text starts with"
 category = "text"
 concepts = ["prefix check"]

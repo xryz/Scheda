@@ -69,6 +69,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("json", "dumps"), ("json", "loads"),
     ("re", "match"), ("re", "search"), ("re", "fullmatch"),
     ("re", "findall"), ("re", "sub"), ("re", "escape"), ("re", "compile"),
+    ("re", "split"), ("re", "finditer"),
     ("os", "getenv"), ("os", "getpid"),
     ("os.path", "join"), ("os.path", "exists"), ("os.path", "isfile"),
     ("os.path", "isdir"), ("os.path", "basename"), ("os.path", "dirname"),
@@ -156,6 +157,12 @@ def _module_call_shape(
         return "replace regular expression", [arguments[2], arguments[0], arguments[1]]
     if key == ("re", "escape") and count == 1:
         return "escape regular expression", arguments
+    if key == ("re", "split") and count == 2:
+        return "split regular expression", [arguments[1], arguments[0]]
+    if key == ("re", "split") and count == 3:
+        return "split regular expression limited", [arguments[1], arguments[0], arguments[2]]
+    if key == ("re", "finditer") and count == 2:
+        return "iterate regular expression", [arguments[1], arguments[0]]
     if key in {("os", "getenv"), ("os.environ", "get")} and count == 1:
         return "environment variable raw", arguments
     if key in {("os", "getenv"), ("os.environ", "get")} and count == 2:
@@ -206,6 +213,69 @@ def _module_call_parts(expression: ast.Call) -> tuple[str, str] | None:
         if module_path is not None:
             return module_path, func.attr
     return None
+
+
+_JSON_DUMPS_KEYWORDS: frozenset[str] = frozenset({
+    "ensure_ascii", "sort_keys", "indent", "default",
+})
+
+
+def _render_json_dumps_options(
+    expression: ast.Call,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    hoist: tuple[ast.stmt, str, int, bool] | None,
+) -> tuple[str, list[str]] | None:
+    if len(expression.args) != 1:
+        return None
+    if any(isinstance(argument, ast.Starred) for argument in expression.args):
+        return None
+    keyword_names = [keyword.arg for keyword in expression.keywords]
+    if any(name is None or name not in _JSON_DUMPS_KEYWORDS for name in keyword_names):
+        return None
+    prelude: list[str] = []
+    rendered_values: dict[str, str] = {}
+
+    def render(node: ast.expr) -> str | None:
+        if hoist is None:
+            rendered = _render_expression(node, local_function_signatures)
+            if rendered is None or _has_nesting_hazard(rendered):
+                return None
+            return rendered
+        statement, prefix, indent, in_function = hoist
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=node, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        node_prelude, node_text = lowered
+        prelude.extend(node_prelude)
+        if _has_nesting_hazard(node_text):
+            temp = f"__ct_arg_{expression.lineno}_{expression.col_offset}_{len(rendered_values)}"
+            prelude.append(f"{prefix}Set {temp} to {node_text}.")
+            node_text = temp
+        return node_text
+
+    rendered_value = render(expression.args[0])
+    if rendered_value is None:
+        return None
+    rendered_values["value"] = rendered_value
+    for keyword in expression.keywords:
+        rendered_keyword = render(keyword.value)
+        if rendered_keyword is None:
+            return None
+        rendered_values[keyword.arg] = rendered_keyword
+    call_text = (
+        "json text options using "
+        + _join_call_arguments([
+            rendered_values["value"],
+            rendered_values.get("ensure_ascii", "true"),
+            rendered_values.get("sort_keys", "false"),
+            rendered_values.get("indent", "nil"),
+            rendered_values.get("default", "nil"),
+        ])
+    )
+    return call_text, prelude
 
 
 def _render_module_call(shape: tuple[str, list[str]]) -> str:
@@ -1657,6 +1727,41 @@ def _render_expression(
         if composition is not None:
             return composition
         module_parts = _module_call_parts(expression)
+        if (module_parts is not None and module_parts[0] == "re"
+                and module_parts[1] in {
+                    "search", "match", "fullmatch", "findall",
+                }
+                and not expression.keywords and len(expression.args) == 3):
+            if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                return None
+            rendered_text = _render_expression(expression.args[1], local_function_signatures)
+            rendered_pattern = _render_expression(expression.args[0], local_function_signatures)
+            flags_value = _evaluate_re_flags(expression.args[2])
+            if (rendered_text is None or rendered_pattern is None
+                    or flags_value is None
+                    or _has_nesting_hazard(rendered_text)
+                    or _has_nesting_hazard(rendered_pattern)):
+                return None
+            helper_prefix = {
+                "search": "search regular expression",
+                "match": "match regular expression",
+                "fullmatch": "full match regular expression",
+                "findall": "find all regular expression",
+            }[module_parts[1]]
+            return (
+                f"{helper_prefix} with flags using {rendered_text}, "
+                f"{rendered_pattern}, and {flags_value}"
+            )
+        if module_parts == ("json", "dumps") and expression.keywords:
+            json_options = _render_json_dumps_options(
+                expression, local_function_signatures, hoist=None
+            )
+            if json_options is None:
+                return None
+            options_arguments, options_prelude = json_options
+            if options_prelude:
+                return None
+            return options_arguments
         if module_parts == ("re", "compile"):
             if expression.keywords or len(expression.args) not in (1, 2):
                 return None
@@ -1878,6 +1983,17 @@ def _render_expression(
                                 [expression.func.value.id, *rendered_args]
                             )
                         )
+                if (expression.func.attr in {"startswith", "endswith"}
+                        and len(rendered_args) == 1
+                        and len(expression.args) == 1
+                        and isinstance(expression.args[0], (ast.Tuple, ast.List))):
+                    helper = (
+                        "text starts with any" if expression.func.attr == "startswith"
+                        else "text ends with any"
+                    )
+                    return (
+                        f"{helper} using {rendered_collection} and {rendered_args[0]}"
+                    )
                 lowered_method = _render_string_method_call(
                     expression.func.attr, rendered_collection, rendered_args
                 )
@@ -2010,6 +2126,9 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             }:
                 return True
         if isinstance(node, ast.IfExp):
+            return True
+        if (isinstance(node, ast.Call) and node.keywords
+                and _module_call_parts(node) == ("json", "dumps")):
             return True
         if isinstance(node, ast.Attribute) and node.attr in {"__name__", "__module__"}:
             if (isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
@@ -2670,6 +2789,61 @@ def _render_expression_with_prelude(
     if isinstance(expression, ast.Call):
         prelude: list[str] = []
         module_parts = _module_call_parts(expression)
+        if (module_parts is not None and module_parts[0] == "re"
+                and module_parts[1] in {
+                    "search", "match", "fullmatch", "findall",
+                }
+                and not expression.keywords and len(expression.args) == 3):
+            if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                return None
+            flags_value = _evaluate_re_flags(expression.args[2])
+            if flags_value is None:
+                return None
+            lowered_text = _render_expression_with_prelude(
+                statement=statement, expression=expression.args[1], prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            lowered_pattern = _render_expression_with_prelude(
+                statement=statement, expression=expression.args[0], prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_text is None or lowered_pattern is None:
+                return None
+            text_prelude, text_value = lowered_text
+            pattern_prelude, pattern_value = lowered_pattern
+            prelude.extend(text_prelude)
+            prelude.extend(pattern_prelude)
+            for index, (key_name, key_text) in enumerate(
+                (("text", text_value), ("pattern", pattern_value))
+            ):
+                if _has_nesting_hazard(key_text):
+                    temp = f"__ct_arg_{line}_{col}_{index}"
+                    prelude.append(f"{prefix}Set {temp} to {key_text}.")
+                    if key_name == "text":
+                        text_value = temp
+                    else:
+                        pattern_value = temp
+            helper_prefix = {
+                "search": "search regular expression",
+                "match": "match regular expression",
+                "fullmatch": "full match regular expression",
+                "findall": "find all regular expression",
+            }[module_parts[1]]
+            return prelude, (
+                f"{helper_prefix} with flags using {text_value}, "
+                f"{pattern_value}, and {flags_value}"
+            )
+        if module_parts == ("json", "dumps") and expression.keywords:
+            json_options = _render_json_dumps_options(
+                expression, local_function_signatures, hoist=(statement, prefix, indent, in_function)
+            )
+            if json_options is None:
+                return None
+            options_arguments, options_prelude = json_options
+            prelude.extend(options_prelude)
+            return prelude, options_arguments
         if module_parts == ("re", "compile"):
             if expression.keywords or len(expression.args) not in (1, 2):
                 return None
@@ -2970,6 +3144,15 @@ def _render_expression_with_prelude(
                             pattern_helper + " using "
                             + _join_call_arguments([recv_temp, *rendered_args])
                         )
+                if (expression.func.attr in {"startswith", "endswith"}
+                        and len(rendered_args) == 1
+                        and len(expanded_args) == 1
+                        and isinstance(expanded_args[0], (ast.Tuple, ast.List))):
+                    helper = (
+                        "text starts with any" if expression.func.attr == "startswith"
+                        else "text ends with any"
+                    )
+                    return prelude, f"{helper} using {recv_temp} and {rendered_args[0]}"
                 lowered_method = _render_string_method_call(
                     expression.func.attr, recv_temp, rendered_args
                 )

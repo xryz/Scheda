@@ -960,6 +960,17 @@ return_type = "string"
 python_expression = 'json.dumps({arg0})'
 
 [[functions]]
+source_name = "json text options"
+category = "json"
+concepts = ["json encode with options"]
+keywords = ["json", "dumps", "encode", "ensure_ascii", "sort_keys", "indent"]
+examples = ["Set text to json text options using value and false and true and 2 and nil."]
+symbol_name = "stdlib.json_text_options"
+parameter_types = ["unknown", "boolean", "boolean", "unknown", "unknown"]
+return_type = "string"
+python_expression = "json.dumps({arg0}, ensure_ascii={arg1}, sort_keys={arg2}, indent={arg3}, default={arg4})"
+
+[[functions]]
 source_name = "json value from text"
 category = "json"
 concepts = ["json decode"]
@@ -969,6 +980,83 @@ symbol_name = "stdlib.json_value_from_text"
 parameter_types = ["string"]
 return_type = "unknown"
 python_expression = 'json.loads({arg0})'
+
+[[functions]]
+source_name = "search regular expression with flags"
+category = "text"
+concepts = ["regex search with flags"]
+keywords = ["regex", "search", "flags"]
+examples = ["Set found to search regular expression with flags using text and pattern and 2."]
+symbol_name = "stdlib.search_regular_expression_with_flags"
+parameter_types = ["string", "string", "integer"]
+return_type = "unknown"
+python_expression = 're.search({arg1}, {arg0}, {arg2})'
+
+[[functions]]
+source_name = "match regular expression with flags"
+category = "text"
+concepts = ["regex match at start with flags"]
+keywords = ["regex", "match", "flags"]
+examples = ["Set found to match regular expression with flags using text and pattern and 2."]
+symbol_name = "stdlib.match_regular_expression_with_flags"
+parameter_types = ["string", "string", "integer"]
+return_type = "unknown"
+python_expression = 're.match({arg1}, {arg0}, {arg2})'
+
+[[functions]]
+source_name = "full match regular expression with flags"
+category = "text"
+concepts = ["regex full match with flags"]
+keywords = ["regex", "fullmatch", "flags"]
+examples = ["Set found to full match regular expression with flags using text and pattern and 2."]
+symbol_name = "stdlib.full_match_regular_expression_with_flags"
+parameter_types = ["string", "string", "integer"]
+return_type = "unknown"
+python_expression = 're.fullmatch({arg1}, {arg0}, {arg2})'
+
+[[functions]]
+source_name = "find all regular expression with flags"
+category = "text"
+concepts = ["regex find all with flags"]
+keywords = ["regex", "findall", "flags"]
+examples = ["Set found to find all regular expression with flags using text and pattern and 2."]
+symbol_name = "stdlib.find_all_regular_expression_with_flags"
+parameter_types = ["string", "string", "integer"]
+return_type = "unknown"
+python_expression = 're.findall({arg1}, {arg0}, {arg2})'
+
+[[functions]]
+source_name = "split regular expression"
+category = "text"
+concepts = ["regex split"]
+keywords = ["regex", "split", "pattern"]
+examples = ["Set parts to split regular expression using text and pattern."]
+symbol_name = "stdlib.split_regular_expression"
+parameter_types = ["string", "string"]
+return_type = "unknown"
+python_expression = 're.split({arg1}, {arg0})'
+
+[[functions]]
+source_name = "split regular expression limited"
+category = "text"
+concepts = ["regex split with limit"]
+keywords = ["regex", "split", "limit"]
+examples = ["Set parts to split regular expression limited using text and pattern and 1."]
+symbol_name = "stdlib.split_regular_expression_limited"
+parameter_types = ["string", "string", "integer"]
+return_type = "unknown"
+python_expression = 're.split({arg1}, {arg0}, {arg2})'
+
+[[functions]]
+source_name = "iterate regular expression"
+category = "text"
+concepts = ["regex find iterator"]
+keywords = ["regex", "finditer", "pattern"]
+examples = ["Set found to iterate regular expression using text and pattern."]
+symbol_name = "stdlib.iterate_regular_expression"
+parameter_types = ["string", "string"]
+return_type = "unknown"
+python_expression = 're.finditer({arg1}, {arg0})'
 
 [[functions]]
 source_name = "search regular expression"

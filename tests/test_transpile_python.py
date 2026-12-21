@@ -1494,3 +1494,64 @@ def test_transpile_python_source_list_literal_with_bracket_escapes_compiles() ->
 
     assert result.unsupported == ()
     assert 'Repeat for each wrapper in [' in result.cleartext
+
+
+def test_transpile_python_source_lowers_json_dumps_options() -> None:
+    result = transpile_python_source(
+        "import json\n"
+        "\n"
+        "def run(value):\n"
+        "    simple = json.dumps(value, ensure_ascii=False)\n"
+        "    styled = json.dumps(value, indent=2, sort_keys=True, default=str)\n"
+        "    return simple, styled\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        "Set simple to json text options using value, false, false, nil, and nil."
+        in result.cleartext
+    )
+    assert (
+        "Set styled to json text options using value, true, true, 2, "
+        "and callback __ctcall_str." in result.cleartext
+    )
+
+
+def test_transpile_python_source_lowers_regex_flags_split_and_finditer() -> None:
+    result = transpile_python_source(
+        "import re\n"
+        "\n"
+        "def run(text):\n"
+        "    found = re.search('[a-z]+', text, re.IGNORECASE | re.MULTILINE)\n"
+        "    parts = re.split('[,;]', text, 1)\n"
+        "    return parts, found\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        'Set found to search regular expression with flags using text, "[a-z]+", and 10.'
+        in result.cleartext
+    )
+    assert 'split regular expression limited using text, "[,;]", and 1' in result.cleartext
+
+
+def test_transpile_python_source_lowers_startswith_tuple_arguments() -> None:
+    result = transpile_python_source(
+        "def run(text):\n"
+        "    return text.startswith(('a', 'b'))\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert 'return text starts with any using text and ["a", "b"].' in result.cleartext
+    from cleartext.compiler import compile_source
+
+    compiled = compile_source(result.cleartext)
+    namespace: dict[str, object] = {}
+    exec(compile(compiled, "<cleartext>", "exec"), namespace)
+    run = namespace["run"]
+    assert run("apple") is True
+    assert run("berry") is True
+    assert run("cat") is False
