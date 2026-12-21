@@ -90,6 +90,7 @@ OBJECT_LIKE_TYPE_NAMES = {
 }
 STRING_LIKE_TYPE_NAMES = {"string", "path", "dashboard_html"}
 ITERABLE_DECLARED_TYPE_RE = re.compile(r"iterable\[(.+)\]\Z")
+_DECLARED_CLASS_NAMES: set[str] = set()
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,79 @@ class TypeChecker:
             for statement in self.program.statements
             if isinstance(statement, nodes.FunctionDef)
         }
+        _DECLARED_CLASS_NAMES.clear()
+        self._class_defs: dict[str, nodes.ClassDef] = {}
+        self._class_fields: dict[str, dict[str, str]] = {}
+        self._class_methods: dict[str, dict[str, FunctionSignature]] = {}
+        self._class_constructors: dict[str, FunctionSignature] = {}
+        seen_class_names: set[str] = set()
+        for statement in self.program.statements:
+            if not isinstance(statement, nodes.ClassDef):
+                continue
+            if statement.name in SUPPORTED_TYPE_NAMES:
+                raise type_error(
+                    f"Class name `{statement.name}` collides with a built-in type.",
+                    statement.span,
+                )
+            if statement.name in self._local_function_names:
+                raise type_error(
+                    f"Class name `{statement.name}` collides with a function name.",
+                    statement.span,
+                )
+            if statement.name in seen_class_names:
+                raise type_error(
+                    f"Duplicate class `{statement.name}`.",
+                    statement.span,
+                )
+            seen_class_names.add(statement.name)
+            self._class_defs[statement.name] = statement
+        _DECLARED_CLASS_NAMES.update(self._class_defs)
+        for class_name, class_def in self._class_defs.items():
+            field_types: dict[str, str] = {}
+            for field in class_def.fields:
+                self._validate_declared_type(field.type_name, field.span)
+                if field.name in field_types:
+                    raise type_error(
+                        f"Duplicate field `{field.name}` in class `{class_name}`.",
+                        field.span,
+                    )
+                field_types[field.name] = field.type_name
+            self._class_fields[class_name] = field_types
+            constructor = class_def.constructor
+            constructor_expects = constructor.expects if constructor is not None else []
+            for expect in constructor_expects:
+                self._validate_declared_type(expect.type_name, expect.span)
+            self._class_constructors[class_name] = FunctionSignature(
+                name=class_name,
+                symbol_name=class_def.python_name,
+                parameter_names=[expect.name for expect in constructor_expects],
+                parameter_types=[expect.type_name for expect in constructor_expects],
+                required_parameter_count=len(constructor_expects),
+                return_type=class_name,
+            )
+            methods: dict[str, FunctionSignature] = {}
+            for method in class_def.methods:
+                if method.name in methods:
+                    raise type_error(
+                        f"Duplicate method `{method.name}` in class `{class_name}`.",
+                        method.span,
+                    )
+                if method.name in field_types:
+                    raise type_error(
+                        f"Method `{method.name}` collides with a field in class `{class_name}`.",
+                        method.span,
+                    )
+                for expect in method.expects:
+                    self._validate_declared_type(expect.type_name, expect.span)
+                methods[method.name] = FunctionSignature(
+                    name=method.name,
+                    symbol_name=method.python_name,
+                    parameter_names=[expect.name for expect in method.expects],
+                    parameter_types=[expect.type_name for expect in method.expects],
+                    required_parameter_count=len(method.expects),
+                    return_type="unknown",
+                )
+            self._class_methods[class_name] = methods
         functions = self._initial_function_signatures(library_contracts)
         for statement in self.program.statements:
             if isinstance(statement, nodes.FunctionDef):
@@ -132,6 +206,8 @@ class TypeChecker:
                     required_parameter_count=len(statement.expects),
                     return_type="unknown",
                 )
+        for class_name, constructor_signature in self._class_constructors.items():
+            functions[class_name] = constructor_signature
         for statement in self.program.statements:
             self._check_statement(statement, env, functions, set(library_contracts.keys()))
         return TypeCheckResult(expression_types=dict(self._expression_types))
@@ -213,6 +289,25 @@ class TypeChecker:
                 return None
             env[statement.name] = self._check_expression(statement.expression, env, functions)
             return None
+        if isinstance(statement, nodes.SetPropertyStatement):
+            target_type = self._check_expression(statement.target, env, functions)
+            value_type = self._check_expression(statement.expression, env, functions)
+            expected_type = target_type
+            if target_type in self._class_fields:
+                field_type = self._class_fields[target_type].get(statement.property_name)
+                if field_type is None:
+                    raise type_error(
+                        f"`{target_type}` has no field `{statement.property_name}`.",
+                        statement.span,
+                    )
+                expected_type = field_type
+            elif target_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+                raise type_error(
+                    "Property assignment requires an object value.",
+                    statement.span,
+                )
+            self._ensure_assignable(expected_type, value_type, statement.expression.span)
+            return None
         if isinstance(statement, nodes.ShowStatement):
             if "io" not in loaded_libraries:
                 raise type_error("`Show` requires `using io.`.", statement.span)
@@ -222,6 +317,30 @@ class TypeChecker:
             return None
         if isinstance(statement, nodes.CallStatement):
             self._check_expression(statement.expression, env, functions)
+            return None
+        if isinstance(statement, nodes.ClassDef):
+            for field in statement.fields:
+                if field.default is not None:
+                    default_type = self._check_expression(field.default, env, functions)
+                    self._ensure_assignable(field.type_name, default_type, field.default.span)
+            if statement.constructor is not None:
+                self._check_class_member(
+                    statement,
+                    statement.constructor,
+                    env,
+                    functions,
+                    loaded_libraries,
+                    is_constructor=True,
+                )
+            for method in statement.methods:
+                self._check_class_member(
+                    statement,
+                    method,
+                    env,
+                    functions,
+                    loaded_libraries,
+                    is_constructor=False,
+                )
             return None
         if isinstance(statement, nodes.FunctionDef):
             for expect in statement.expects:
@@ -389,6 +508,73 @@ class TypeChecker:
             return self._resolve_return_type(return_types, statement.span)
         raise AssertionError(f"Unhandled statement: {statement!r}")
 
+    def _check_class_member(
+        self,
+        class_def: nodes.ClassDef,
+        member: nodes.FunctionDef,
+        env: dict[str, str],
+        functions: dict[str, FunctionSignature],
+        loaded_libraries: set[str],
+        *,
+        is_constructor: bool,
+    ) -> None:
+        local_env = dict(env)
+        local_env["self"] = class_def.name
+        for expect in member.expects:
+            local_env[expect.name] = expect.type_name
+        return_types: list[str] = []
+        for body_statement in member.body:
+            current_return = self._check_statement(
+                body_statement,
+                local_env,
+                functions,
+                loaded_libraries,
+            )
+            if current_return is not None:
+                return_types.append(current_return)
+        if is_constructor:
+            if return_types:
+                raise type_error(
+                    "`When created:` must not return a value.",
+                    member.span,
+                )
+            return
+        signature = self._class_methods[class_def.name][member.name]
+        self._class_methods[class_def.name][member.name] = FunctionSignature(
+            name=signature.name,
+            symbol_name=signature.symbol_name,
+            parameter_names=signature.parameter_names,
+            parameter_types=signature.parameter_types,
+            required_parameter_count=signature.required_parameter_count,
+            return_type=self._resolve_return_type(return_types, member.span),
+        )
+
+    def _check_class_method_arguments(
+        self,
+        signature: FunctionSignature,
+        method_name: str,
+        expression: nodes.MethodCall,
+        env: dict[str, str],
+        functions: dict[str, FunctionSignature],
+    ) -> str:
+        bound_arguments, overflow_count = self._bind_call_arguments(signature, expression)
+        actual_count = len(bound_arguments) + overflow_count
+        min_count = signature.required_parameter_count
+        max_count = len(signature.parameter_types)
+        if not (min_count <= actual_count <= max_count):
+            if min_count == max_count:
+                expected_message = f"{max_count} argument(s)"
+            else:
+                expected_message = f"between {min_count} and {max_count} argument(s)"
+            raise type_error(
+                f"`{method_name}` expects {expected_message}, but got {actual_count}.",
+                expression.span,
+            )
+        for expected, argument in zip(signature.parameter_types, bound_arguments):
+            actual = self._check_expression(argument, env, functions)
+            self._ensure_assignable(expected, actual, argument.span)
+        return signature.return_type
+
     def _merge_branch_envs(
         self,
         env: dict[str, str],
@@ -466,6 +652,14 @@ class TypeChecker:
             return self._remember_expression_type(expression, "unknown")
         if isinstance(expression, nodes.PropertyAccess):
             collection_type = self._check_expression(expression.collection, env, functions)
+            if collection_type in self._class_fields:
+                field_type = self._class_fields[collection_type].get(expression.property_name)
+                if field_type is None:
+                    raise type_error(
+                        f"`{collection_type}` has no field `{expression.property_name}`.",
+                        expression.span,
+                    )
+                return self._remember_expression_type(expression, field_type)
             if collection_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
                 raise type_error(
                     "Property access requires an object value.",
@@ -474,6 +668,25 @@ class TypeChecker:
             return self._remember_expression_type(expression, "unknown")
         if isinstance(expression, nodes.MethodCall):
             collection_type = self._check_expression(expression.collection, env, functions)
+            if collection_type in self._class_methods:
+                method_signature = self._class_methods[collection_type].get(
+                    expression.method_name
+                )
+                if method_signature is None:
+                    raise type_error(
+                        f"`{collection_type}` has no method `{expression.method_name}`.",
+                        expression.span,
+                    )
+                return self._remember_expression_type(
+                    expression,
+                    self._check_class_method_arguments(
+                        method_signature,
+                        f"{collection_type}.{expression.method_name}",
+                        expression,
+                        env,
+                        functions,
+                    ),
+                )
             if collection_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
                 raise type_error(
                     "Method calls require an object value.",
@@ -567,6 +780,8 @@ class TypeChecker:
     def _validate_declared_type(self, type_name: str, span: SourceSpan) -> None:
         if type_name == "unknown":
             return
+        if type_name in _DECLARED_CLASS_NAMES:
+            return
         if _is_supported_declared_type(type_name):
             return
         if type_name not in SUPPORTED_TYPE_NAMES:
@@ -607,8 +822,13 @@ class TypeChecker:
     def _bind_call_arguments(
         self,
         signature: FunctionSignature,
-        expression: nodes.FunctionCall,
+        expression: nodes.FunctionCall | nodes.MethodCall,
     ) -> tuple[list[nodes.Expression], int]:
+        call_label = getattr(
+            expression,
+            "name",
+            getattr(expression, "method_name", "call"),
+        )
         total = len(signature.parameter_types)
         slots: list[nodes.Expression | None] = [None] * total
         overflow_count = 0
@@ -641,13 +861,13 @@ class TypeChecker:
             seen_keyword = True
             if argument_name not in signature.parameter_names:
                 raise type_error(
-                    f"`{expression.name}` has no parameter named `{argument_name}`.",
+                    f"`{call_label}` has no parameter named `{argument_name}`.",
                     argument_expression.span,
                 )
             target_index = signature.parameter_names.index(argument_name)
             if slots[target_index] is not None:
                 raise type_error(
-                    f"`{expression.name}` received multiple values for `{argument_name}`.",
+                    f"`{call_label}` received multiple values for `{argument_name}`.",
                     argument_expression.span,
                 )
             slots[target_index] = argument_expression
@@ -656,7 +876,7 @@ class TypeChecker:
             if slots[index] is None:
                 missing_name = signature.parameter_names[index]
                 raise type_error(
-                    f"`{expression.name}` is missing required argument `{missing_name}`.",
+                    f"`{call_label}` is missing required argument `{missing_name}`.",
                     expression.span,
                 )
 
@@ -728,6 +948,8 @@ def _is_assignable(expected: str, actual: str) -> bool:
     if expected == "dashboard_html" and actual in {"dashboard_html", "string"}:
         return True
     if expected in OBJECT_LIKE_TYPE_NAMES and actual in OBJECT_LIKE_TYPE_NAMES:
+        return True
+    if expected in OBJECT_LIKE_TYPE_NAMES and actual in _DECLARED_CLASS_NAMES:
         return True
 
     expected_item = _iterable_item_type(expected)

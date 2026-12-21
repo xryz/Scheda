@@ -73,6 +73,29 @@ class FunctionDef(Node):
 
 
 @dataclass(frozen=True)
+class FieldDef(Node):
+    name: str
+    type_name: str
+    default: Expression | None = None
+
+
+@dataclass(frozen=True)
+class ClassDef(Node):
+    name: str
+    python_name: str
+    fields: list[FieldDef]
+    constructor: FunctionDef | None
+    methods: list[FunctionDef]
+
+
+@dataclass(frozen=True)
+class SetPropertyStatement(Node):
+    target: Expression
+    property_name: str
+    expression: Expression
+
+
+@dataclass(frozen=True)
 class IfStatement(Node):
     condition: Expression
     then_body: list[Statement]
@@ -129,6 +152,8 @@ Statement = Union[
     ContinueStatement,
     TryStatement,
     WithStatement,
+    ClassDef,
+    SetPropertyStatement,
 ]
 
 

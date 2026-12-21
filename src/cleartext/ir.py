@@ -71,6 +71,29 @@ class IRFunction(IRNode):
 
 
 @dataclass(frozen=True)
+class IRField(IRNode):
+    name: str
+    type_name: str
+    default: IRExpression | None
+
+
+@dataclass(frozen=True)
+class IRClass(IRNode):
+    name: str
+    python_name: str
+    fields: list[IRField]
+    constructor: IRFunction | None
+    methods: list[IRFunction]
+
+
+@dataclass(frozen=True)
+class IRSetProperty(IRNode):
+    target: IRExpression
+    property_name: str
+    expression: IRExpression
+
+
+@dataclass(frozen=True)
 class IRIf(IRNode):
     condition: IRExpression
     then_body: list[IRStatement]
@@ -120,6 +143,8 @@ IRStatement = Union[
     IRCallStatement,
     IRReturn,
     IRFunction,
+    IRClass,
+    IRSetProperty,
     IRIf,
     IRRepeat,
     IRWhileLoop,
@@ -307,6 +332,22 @@ class IRLowerer:
                     default_arguments=(),
                     return_type="unknown",
                 )
+            elif isinstance(statement, ast.ClassDef):
+                constructor_expects = (
+                    statement.constructor.expects
+                    if statement.constructor is not None
+                    else []
+                )
+                targets[statement.name] = FunctionTarget(
+                    symbol_name=statement.python_name,
+                    target_id=f"local:{statement.python_name}",
+                    parameter_names=tuple(expect.name for expect in constructor_expects),
+                    parameter_types=tuple(expect.type_name for expect in constructor_expects),
+                    required_parameter_count=len(constructor_expects),
+                    default_arguments=(),
+                    return_type=statement.name,
+                    python_expression="",
+                )
         return targets
 
     def _collect_assigned_names(self, statements: list[ast.Statement]) -> set[str]:
@@ -336,6 +377,38 @@ class IRLowerer:
 
     def _resolved_type(self, expression: ast.Expression, fallback: str = "unknown") -> str:
         return self._expression_types.get(id(expression), fallback)
+
+    def _lower_class_member(
+        self,
+        class_def: ast.ClassDef,
+        member: ast.FunctionDef,
+        symbol_name: str,
+    ) -> IRFunction:
+        parameters = [
+            IRParameter(
+                name=expect.name,
+                type_name=expect.type_name,
+                span=expect.span,
+                node_id=self._new_node_id("param", expect.span),
+            )
+            for expect in member.expects
+        ]
+        saved_vars = self._local_vars
+        member_vars = {"self"}
+        member_vars.update(expect.name for expect in member.expects)
+        member_vars.update(self._collect_assigned_names(member.body))
+        self._local_vars = member_vars
+        lowered_body = [self._lower_statement(child) for child in member.body]
+        self._local_vars = saved_vars
+        return IRFunction(
+            source_name=member.name,
+            symbol_name=symbol_name,
+            function_id=f"local:{class_def.python_name}.{symbol_name}",
+            parameters=parameters,
+            body=lowered_body,
+            span=member.span,
+            node_id=self._new_node_id("function", member.span),
+        )
 
     def _lower_statement(self, statement: ast.Statement) -> IRStatement:
         if isinstance(statement, ast.SetStatement):
@@ -393,6 +466,47 @@ class IRLowerer:
                 body=lowered_body,
                 span=statement.span,
                 node_id=self._new_node_id("function", statement.span),
+            )
+        if isinstance(statement, ast.SetPropertyStatement):
+            return IRSetProperty(
+                target=self._lower_expression(statement.target),
+                property_name=statement.property_name,
+                expression=self._lower_expression(statement.expression),
+                span=statement.span,
+                node_id=self._new_node_id("set_property", statement.span),
+            )
+        if isinstance(statement, ast.ClassDef):
+            fields = [
+                IRField(
+                    name=field.name,
+                    type_name=field.type_name,
+                    default=(
+                        self._lower_expression(field.default)
+                        if field.default is not None
+                        else None
+                    ),
+                    span=field.span,
+                    node_id=self._new_node_id("field", field.span),
+                )
+                for field in statement.fields
+            ]
+            constructor = (
+                self._lower_class_member(statement, statement.constructor, "__init__")
+                if statement.constructor is not None
+                else None
+            )
+            methods = [
+                self._lower_class_member(statement, method, method.python_name)
+                for method in statement.methods
+            ]
+            return IRClass(
+                name=statement.name,
+                python_name=statement.python_name,
+                fields=fields,
+                constructor=constructor,
+                methods=methods,
+                span=statement.span,
+                node_id=self._new_node_id("class", statement.span),
             )
         if isinstance(statement, ast.IfStatement):
             return IRIf(

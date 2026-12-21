@@ -80,6 +80,8 @@ class Parser:
         line = self._peek()
         if line.indent != indent:
             raise syntax_error("Unexpected indentation.", line.span)
+        if line.text.startswith("Set property "):
+            return self._parse_set_property(self._advance())
         if line.text.startswith("Set "):
             return self._parse_set(self._advance())
         if line.text.startswith("Show "):
@@ -90,6 +92,8 @@ class Parser:
             return self._parse_call(self._advance())
         if line.text.startswith("To "):
             return self._parse_function(indent)
+        if line.text.startswith("Class "):
+            return self._parse_class(indent)
         if line.text.startswith("expect "):
             return self._parse_expect_as_statement(self._advance())
         if line.text.startswith("return "):
@@ -178,6 +182,141 @@ class Parser:
             )
 
         raise syntax_error("Expected `Set name to expression.`.", line.span)
+
+    def _parse_set_property(self, line: LexedLine) -> nodes.SetPropertyStatement:
+        match = re.fullmatch(
+            r"Set property ([A-Za-z_][A-Za-z0-9_]*) on (.+?) to (.+)\.",
+            line.text,
+        )
+        if not match:
+            raise syntax_error(
+                "Expected `Set property name on object to expression.`.",
+                line.span,
+            )
+        target_text = match.group(2)
+        value_text = match.group(3)
+        return nodes.SetPropertyStatement(
+            target=self._parse_expression(
+                target_text,
+                self._span_for(line, target_text),
+            ),
+            property_name=match.group(1),
+            expression=self._parse_expression(
+                value_text,
+                self._span_for(line, value_text),
+            ),
+            span=line.span,
+        )
+
+    def _parse_class(self, indent: int) -> nodes.ClassDef:
+        line = self._advance()
+        match = re.fullmatch(r"Class ([A-Za-z_][A-Za-z0-9_]*):", line.text)
+        if not match:
+            raise syntax_error("Expected `Class Name:`.", line.span)
+        name = match.group(1)
+        body_indent = self._require_child_indent(indent, line)
+        fields: list[nodes.FieldDef] = []
+        constructor: nodes.FunctionDef | None = None
+        methods: list[nodes.FunctionDef] = []
+        while not self._at_end() and self._peek().indent == body_indent:
+            member_line = self._peek()
+            if member_line.text.startswith("Field "):
+                fields.append(self._parse_field(self._advance()))
+            elif member_line.text == "When created:":
+                if constructor is not None:
+                    raise syntax_error(
+                        "A class may define `When created:` only once.",
+                        member_line.span,
+                    )
+                constructor = self._parse_when_created(self._advance())
+            elif member_line.text.startswith("To "):
+                methods.append(self._parse_method(self._advance()))
+            else:
+                raise syntax_error(
+                    "Expected `Field`, `When created:` or `To` inside a class.",
+                    member_line.span,
+                )
+        if not fields and constructor is None and not methods:
+            raise syntax_error(
+                "Class definitions must contain at least one member.",
+                line.span,
+            )
+        return nodes.ClassDef(
+            name=name,
+            python_name=_python_name(name),
+            fields=fields,
+            constructor=constructor,
+            methods=methods,
+            span=line.span,
+        )
+
+    def _parse_field(self, line: LexedLine) -> nodes.FieldDef:
+        match = re.fullmatch(
+            r"Field ([A-Za-z_][A-Za-z0-9_]*) as "
+            r"([A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z_][A-Za-z0-9_]*\])?)"
+            r"(?:, default (.+))?\.",
+            line.text,
+        )
+        if not match:
+            raise syntax_error(
+                "Expected `Field name as type.` or `Field name as type, default expression.`.",
+                line.span,
+            )
+        default_text = match.group(3)
+        return nodes.FieldDef(
+            name=match.group(1),
+            type_name=match.group(2),
+            default=(
+                self._parse_expression(
+                    default_text,
+                    self._span_for(line, default_text),
+                )
+                if default_text is not None
+                else None
+            ),
+            span=line.span,
+        )
+
+    def _parse_when_created(self, line: LexedLine) -> nodes.FunctionDef:
+        return self._parse_class_callable(line, "created", "__init__")
+
+    def _parse_method(self, line: LexedLine) -> nodes.FunctionDef:
+        match = re.fullmatch(r"To ([A-Za-z_][A-Za-z0-9_]*):", line.text)
+        if not match:
+            raise syntax_error(
+                "Expected `To method_name:`. Method names must be one word.",
+                line.span,
+            )
+        method_name = match.group(1)
+        return self._parse_class_callable(line, method_name, method_name)
+
+    def _parse_class_callable(
+        self,
+        line: LexedLine,
+        name: str,
+        python_name: str,
+    ) -> nodes.FunctionDef:
+        body_indent = self._require_child_indent(line.indent, line)
+        expects: list[nodes.Expect] = []
+        body: list[nodes.Statement] = []
+        while not self._at_end() and self._peek().indent == body_indent:
+            current = self._peek()
+            if current.text.startswith("expect "):
+                expects.append(self._parse_expect(self._advance()))
+            else:
+                body.append(self._parse_statement(body_indent))
+        if not body:
+            raise syntax_error(
+                "Class members must contain at least one statement.",
+                line.span,
+            )
+        return nodes.FunctionDef(
+            name=name,
+            python_name=python_name,
+            expects=expects,
+            body=body,
+            span=line.span,
+        )
 
     def _parse_module_use(self, line: LexedLine) -> nodes.ModuleUse:
         match = re.fullmatch(

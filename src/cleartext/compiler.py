@@ -1325,6 +1325,21 @@ class PythonBackend:
             for child in statement.body:
                 self._collect_statement_symbols(child, used)
             return
+        if isinstance(statement, ir.IRSetProperty):
+            self._collect_expression_symbols(statement.target, used)
+            self._collect_expression_symbols(statement.expression, used)
+            return
+        if isinstance(statement, ir.IRClass):
+            for field in statement.fields:
+                if field.default is not None:
+                    self._collect_expression_symbols(field.default, used)
+            if statement.constructor is not None:
+                for child in statement.constructor.body:
+                    self._collect_statement_symbols(child, used)
+            for method in statement.methods:
+                for child in method.body:
+                    self._collect_statement_symbols(child, used)
+            return
         if isinstance(statement, ir.IRIf):
             self._collect_expression_symbols(statement.condition, used)
             for child in statement.then_body:
@@ -1432,37 +1447,55 @@ class PythonBackend:
                          f"{statement.span.line})")
             return [f"{prefix}return {value}"]
         if isinstance(statement, ir.IRFunction):
-            saved_state = (self._byte_vars, self._current_function, self._returns_byte)
-            self._byte_vars = {
-                parameter.name for parameter in statement.parameters
-                if parameter.type_name == "byte"
-            }
-            self._current_function = statement.symbol_name
-            self._returns_byte = self._body_returns_byte(statement.body)
-            parameters = ", ".join(parameter.name for parameter in statement.parameters)
-            lines = [f"{prefix}def {statement.symbol_name}({parameters}):"]
-            lines.append(f"{prefix}    try:")
-            for parameter in statement.parameters:
-                if parameter.type_name == "byte":
+            return self._compile_callable(
+                def_name=statement.symbol_name,
+                parameters=statement.parameters,
+                body=statement.body,
+                indent=indent,
+                label=statement.symbol_name,
+                span=statement.span,
+            )
+        if isinstance(statement, ir.IRSetProperty):
+            target_text = self._compile_expression(statement.target)
+            value_text = self._compile_expression(statement.expression)
+            return [f"{prefix}{target_text}.{statement.property_name} = {value_text}"]
+        if isinstance(statement, ir.IRClass):
+            body_indent = indent + 4
+            body_prefix = " " * body_indent
+            lines = [f"{prefix}class {statement.python_name}:"]
+            emitted_any = False
+            for field in statement.fields:
+                if field.default is not None:
                     lines.append(
-                        f"{prefix}        {parameter.name} = _ct_byte("
-                        f"{parameter.name}, {parameter.name!r}, "
-                        f"{statement.symbol_name!r}, {parameter.span.line})"
+                        f"{body_prefix}{field.name} = "
+                        f"{self._compile_expression(field.default)}"
                     )
-            for child in statement.body:
-                lines.extend(self._compile_statement(child, indent + 8))
-            lines.append(f"{prefix}    except Exception as __ct_exc:")
-            lines.append(
-                f"{prefix}        if isinstance(__ct_exc, RuntimeError) and "
-                f"str(__ct_exc).startswith(\"ClearText runtime error\"):"
-            )
-            lines.append(f"{prefix}            raise")
-            lines.append(
-                f"{prefix}        raise RuntimeError("
-                f"f\"ClearText runtime error in {statement.symbol_name} at line "
-                f"{statement.span.line}: {{__ct_exc}}\") from __ct_exc"
-            )
-            self._byte_vars, self._current_function, self._returns_byte = saved_state
+                    emitted_any = True
+            members: list[tuple[str, ir.IRFunction]] = []
+            if statement.constructor is not None:
+                members.append(("__init__", statement.constructor))
+            for method in statement.methods:
+                members.append((method.symbol_name, method))
+            for def_name, member in members:
+                self_parameter = ir.IRParameter(
+                    name="self",
+                    type_name=statement.name,
+                    span=member.span,
+                    node_id=f"{member.node_id}:self",
+                )
+                lines.extend(
+                    self._compile_callable(
+                        def_name=def_name,
+                        parameters=[self_parameter, *member.parameters],
+                        body=member.body,
+                        indent=body_indent,
+                        label=f"{statement.python_name}.{def_name}",
+                        span=member.span,
+                    )
+                )
+                emitted_any = True
+            if not emitted_any:
+                lines.append(f"{body_prefix}pass")
             return lines
         if isinstance(statement, ir.IRIf):
             lines = [f"{prefix}if {self._compile_expression(statement.condition)}:"]
@@ -1506,6 +1539,50 @@ class PythonBackend:
             lines.extend(self._compile_block(statement.body, indent + 4))
             return lines
         raise AssertionError(f"Unhandled IR statement: {statement!r}")
+
+    def _compile_callable(
+        self,
+        *,
+        def_name: str,
+        parameters: list[ir.IRParameter],
+        body: list[IRStatement],
+        indent: int,
+        label: str,
+        span: SourceSpan,
+    ) -> list[str]:
+        prefix = " " * indent
+        saved_state = (self._byte_vars, self._current_function, self._returns_byte)
+        self._byte_vars = {
+            parameter.name for parameter in parameters
+            if parameter.type_name == "byte"
+        }
+        self._current_function = label
+        self._returns_byte = self._body_returns_byte(body)
+        parameters_text = ", ".join(parameter.name for parameter in parameters)
+        lines = [f"{prefix}def {def_name}({parameters_text}):"]
+        lines.append(f"{prefix}    try:")
+        for parameter in parameters:
+            if parameter.type_name == "byte":
+                lines.append(
+                    f"{prefix}        {parameter.name} = _ct_byte("
+                    f"{parameter.name}, {parameter.name!r}, "
+                    f"{label!r}, {parameter.span.line})"
+                )
+        for child in body:
+            lines.extend(self._compile_statement(child, indent + 8))
+        lines.append(f"{prefix}    except Exception as __ct_exc:")
+        lines.append(
+            f"{prefix}        if isinstance(__ct_exc, RuntimeError) and "
+            f"str(__ct_exc).startswith(\"ClearText runtime error\"):"
+        )
+        lines.append(f"{prefix}            raise")
+        lines.append(
+            f"{prefix}        raise RuntimeError("
+            f"f\"ClearText runtime error in {label} at line "
+            f"{span.line}: {{__ct_exc}}\") from __ct_exc"
+        )
+        self._byte_vars, self._current_function, self._returns_byte = saved_state
+        return lines
 
     def _compile_block(self, statements: list[IRStatement], indent: int) -> list[str]:
         if not statements:
@@ -1618,6 +1695,24 @@ class PythonBackend:
             return self._expression_uses_interop_guard(statement.expression)
         if isinstance(statement, ir.IRFunction):
             return any(self._statement_uses_interop_guard(child) for child in statement.body)
+        if isinstance(statement, ir.IRSetProperty):
+            return (
+                self._expression_uses_interop_guard(statement.target)
+                or self._expression_uses_interop_guard(statement.expression)
+            )
+        if isinstance(statement, ir.IRClass):
+            if any(
+                field.default is not None
+                and self._expression_uses_interop_guard(field.default)
+                for field in statement.fields
+            ):
+                return True
+            for member in ([statement.constructor] if statement.constructor else []) + list(
+                statement.methods
+            ):
+                if any(self._statement_uses_interop_guard(child) for child in member.body):
+                    return True
+            return False
         if isinstance(statement, ir.IRIf):
             if self._expression_uses_interop_guard(statement.condition):
                 return True
@@ -1964,6 +2059,21 @@ def _collect_statement_references(statement: nodes.Statement, referenced: set[st
         return
     if isinstance(statement, nodes.FunctionDef):
         return
+    if isinstance(statement, nodes.SetPropertyStatement):
+        _collect_expression_references(statement.target, referenced)
+        _collect_expression_references(statement.expression, referenced)
+        return
+    if isinstance(statement, nodes.ClassDef):
+        for field in statement.fields:
+            if field.default is not None:
+                _collect_expression_references(field.default, referenced)
+        members = ([statement.constructor] if statement.constructor else []) + list(
+            statement.methods
+        )
+        for member in members:
+            for child in member.body:
+                _collect_statement_references(child, referenced)
+        return
     if isinstance(statement, nodes.IfStatement):
         _collect_expression_references(statement.condition, referenced)
         for child in statement.then_body:
@@ -2015,6 +2125,21 @@ def _collect_called_functions(statement: nodes.Statement, called: set[str]) -> N
     if isinstance(statement, nodes.FunctionDef):
         for child in statement.body:
             _collect_called_functions(child, called)
+        return
+    if isinstance(statement, nodes.SetPropertyStatement):
+        _collect_called_functions_in_expression(statement.target, called)
+        _collect_called_functions_in_expression(statement.expression, called)
+        return
+    if isinstance(statement, nodes.ClassDef):
+        for field in statement.fields:
+            if field.default is not None:
+                _collect_called_functions_in_expression(field.default, called)
+        members = ([statement.constructor] if statement.constructor else []) + list(
+            statement.methods
+        )
+        for member in members:
+            for child in member.body:
+                _collect_called_functions(child, called)
         return
     if isinstance(statement, nodes.IfStatement):
         _collect_called_functions_in_expression(statement.condition, called)
