@@ -759,12 +759,7 @@ def _format_compile_error(exc: Exception) -> str:
     return f"Generated ClearText does not compile{where}: {detail}"
 
 
-def _module_export_lines(
-    dotted: str,
-    path: Path,
-    requested: list[str],
-    unsupported: list[UnsupportedPattern],
-) -> list[str]:
+def _module_kinds(path: Path) -> dict[str, str]:
     kinds_key = (str(path.resolve()), path.stat().st_mtime)
     kinds = _MODULE_KINDS_CACHE.get(kinds_key)
     if kinds is None:
@@ -782,6 +777,16 @@ def _module_export_lines(
             elif isinstance(top, ast.AnnAssign) and isinstance(top.target, ast.Name):
                 kinds.setdefault(top.target.id, "value")
         _MODULE_KINDS_CACHE[kinds_key] = kinds
+    return kinds
+
+
+def _module_export_lines(
+    dotted: str,
+    path: Path,
+    requested: list[str],
+    unsupported: list[UnsupportedPattern],
+) -> list[str]:
+    kinds = _module_kinds(path)
     export_lines: list[str] = []
     for name in requested:
         kind = kinds.get(name)
@@ -5424,7 +5429,6 @@ def _rewrite_project_imports(
 
     class _Rewriter(ast.NodeTransformer):
         def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-            self.generic_visit(node)
             if (isinstance(node.value, ast.Name)
                     and node.value.id in _PROJECT_MODULE_BINDINGS):
                 replacement = ast.Name(
@@ -5432,9 +5436,17 @@ def _rewrite_project_imports(
                     ctx=node.ctx,
                 )
                 return ast.copy_location(replacement, node)
+            self.generic_visit(node)
             return node
 
         def visit_Name(self, node: ast.Name) -> ast.Name:
+            if node.id in _PROJECT_MODULE_BINDINGS and isinstance(node.ctx, ast.Load):
+                _add_unsupported(
+                    unsupported,
+                    node,
+                    "Project module used as a value is not supported in transpile subset.",
+                )
+                return node
             replacement_name = _PROJECT_IMPORT_RENAMES.get(node.id)
             if replacement_name is None:
                 return node
@@ -5551,15 +5563,40 @@ def _collect_imported_libraries(
                             f"Wildcard import from module `{project_dotted}` is not supported in transpile subset.",
                         )
                         continue
-                    _register_project_module(
-                        unsupported, project_dotted, project_path
-                    )
-                    bucket = _PROJECT_IMPORTED_NAMES.setdefault(project_dotted, [])
+                    parent_kinds = _module_kinds(project_path)
+                    plain_names = [
+                        alias for alias in statement.names
+                        if not (
+                            _resolve_project_module(
+                                effective_root, f"{project_dotted}.{alias.name}"
+                            ) is not None
+                            and alias.name not in parent_kinds
+                        )
+                    ]
+                    if plain_names:
+                        _register_project_module(
+                            unsupported, project_dotted, project_path
+                        )
+                        bucket = _PROJECT_IMPORTED_NAMES.setdefault(project_dotted, [])
+                        for alias in plain_names:
+                            if alias.name not in bucket:
+                                bucket.append(alias.name)
+                            if alias.asname and alias.asname != alias.name:
+                                _PROJECT_IMPORT_RENAMES[alias.asname] = alias.name
                     for alias in statement.names:
-                        if alias.name not in bucket:
-                            bucket.append(alias.name)
-                        if alias.asname and alias.asname != alias.name:
-                            _PROJECT_IMPORT_RENAMES[alias.asname] = alias.name
+                        if alias in plain_names:
+                            continue
+                        sub_dotted = f"{project_dotted}.{alias.name}"
+                        sub_path = _resolve_project_module(effective_root, sub_dotted)
+                        if sub_path is None:
+                            continue
+                        _register_project_module(unsupported, sub_dotted, sub_path)
+                        sub_binding = alias.asname or alias.name
+                        _PROJECT_MODULE_BINDINGS[sub_binding] = sub_dotted
+                        sub_bucket = _PROJECT_IMPORTED_NAMES.setdefault(sub_dotted, [])
+                        for attribute_name in _module_attribute_names(tree, sub_binding):
+                            if attribute_name not in sub_bucket:
+                                sub_bucket.append(attribute_name)
                     continue
         if root in _TRANSLATED_MODULES:
             imported.add("stdlib")

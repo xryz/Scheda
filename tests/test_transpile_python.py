@@ -2187,3 +2187,84 @@ def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: P
         "import util\n\n\ndef run():\n    return util.helper.inner(1)\n"
     )
     assert any("Nested project module attribute" in message for message in nested)
+
+
+def test_transpile_python_source_resolves_package_submodule_imports(tmp_path: Path) -> None:
+    from cleartext.compiler import compile_file
+
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "inner.py").write_text(
+        "def twice(x):\n"
+        "    return x * 2\n",
+        encoding="utf-8",
+    )
+    (package / "helper.py").write_text(
+        "import pkg.inner as inner\n"
+        "\n"
+        "\n"
+        "def doubled(x):\n"
+        "    return inner.twice(x)\n",
+        encoding="utf-8",
+    )
+    main_path = package / "main.py"
+    main_path.write_text(
+        "from pkg import helper\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return helper.doubled(2)\n",
+        encoding="utf-8",
+    )
+
+    result = transpile_python_source(
+        main_path.read_text(encoding="utf-8"),
+        source_path=main_path,
+        project_root=tmp_path,
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "use pkg.helper." in result.cleartext
+    assert "return doubled using 2." in result.cleartext
+    module_names = sorted(module.name for module in result.modules)
+    assert module_names == ["pkg.helper", "pkg.inner"]
+    helper_module = next(module for module in result.modules if module.name == "pkg.helper")
+    assert "use pkg.inner." in helper_module.cleartext
+    assert "Export doubled." in helper_module.cleartext
+
+    project = tmp_path / "built"
+    for module in result.modules:
+        target = project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    entry_path = project / "pkg" / "main.ct"
+    entry_path.parent.mkdir(parents=True, exist_ok=True)
+    entry_path.write_text(result.cleartext, encoding="utf-8")
+    python = compile_file(entry_path, module_root=project)
+    namespace: dict[str, object] = {}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 4
+
+
+def test_transpile_python_source_refuses_module_used_as_value(tmp_path: Path) -> None:
+    (tmp_path / "util.py").write_text(
+        "def helper(x):\n    return x\n", encoding="utf-8"
+    )
+    entry = tmp_path / "main.py"
+    source = (
+        "import util as util_alias\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return util_alias\n"
+    )
+    entry.write_text(source, encoding="utf-8")
+    result = transpile_python_source(
+        source, source_path=entry, project_root=tmp_path
+    )
+    assert any(
+        "Project module used as a value" in pattern.message
+        for pattern in result.unsupported
+    )
