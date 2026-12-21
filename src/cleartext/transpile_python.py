@@ -4251,7 +4251,7 @@ def _render_statement(
         return [*prelude, f"{prefix}Set {target_name} to {target_name} {operator} {right}."]
 
     if isinstance(statement, ast.Expr):
-        if isinstance(statement.value, ast.Constant) and isinstance(statement.value.value, str):
+        if isinstance(statement.value, ast.Constant):
             return []
         if (isinstance(statement.value, ast.Call)
                 and isinstance(statement.value.func, ast.Attribute)

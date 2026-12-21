@@ -3315,6 +3315,28 @@ def test_transpile_python_source_lowers_try_except_else_finally() -> None:
     assert namespace["run"](False) == ["try", "else", "finally"]
 
 
+def test_transpile_python_source_ignores_constant_expression_statements() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def stub():\n"
+        "    ...\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    stub()\n"
+        "    return 1\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Set __ct_noop_1 to 0." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == 1
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
