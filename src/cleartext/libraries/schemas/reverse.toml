@@ -1161,6 +1161,28 @@ return_type = "unknown"
 python_expression = "sorted({arg0}, reverse=True)"
 
 [[functions]]
+source_name = "type name"
+category = "type checks"
+concepts = ["runtime type name"]
+keywords = ["type", "name", "class"]
+examples = ["Set name to type name using value."]
+symbol_name = "reverse.type_name"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "type({arg0}).__name__"
+
+[[functions]]
+source_name = "type module"
+category = "type checks"
+concepts = ["runtime type module"]
+keywords = ["type", "module", "class"]
+examples = ["Set module to type module using value."]
+symbol_name = "reverse.type_module"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "type({arg0}).__module__"
+
+[[functions]]
 source_name = "invoke callback"
 category = "concurrency"
 concepts = ["call a callback value", "indirect call"]

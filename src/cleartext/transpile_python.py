@@ -59,6 +59,116 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 }
 
 
+_TRANSLATED_MODULES: frozenset[str] = frozenset({"os", "sys", "re", "time", "json"})
+
+_MODULE_ALIASES: dict[str, str] = {}
+_FROM_IMPORTS: dict[str, tuple[str, str]] = {}
+
+_MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
+    ("time", "time"), ("time", "monotonic"), ("time", "sleep"),
+    ("json", "dumps"), ("json", "loads"),
+    ("re", "match"), ("re", "search"), ("re", "fullmatch"),
+    ("re", "findall"), ("re", "sub"), ("re", "escape"),
+    ("os", "getenv"), ("os", "getpid"),
+    ("os.path", "join"), ("os.path", "exists"), ("os.path", "isfile"),
+    ("os.path", "isdir"), ("os.path", "basename"), ("os.path", "dirname"),
+    ("os.path", "abspath"),
+    ("sys", "exit"),
+})
+
+_MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
+    ("sys", "argv"): "argv",
+}
+
+
+def _module_call_shape(
+    module_path: str,
+    attribute: str,
+    arguments: list[str],
+) -> tuple[str, list[str]] | None:
+    key = (module_path, attribute)
+    count = len(arguments)
+    if key == ("time", "time") and count == 0:
+        return "unixtime", []
+    if key == ("time", "monotonic") and count == 0:
+        return "monotonic", []
+    if key == ("time", "sleep") and count == 1:
+        return "sleep seconds", arguments
+    if key == ("json", "dumps") and count == 1:
+        return "json text", arguments
+    if key == ("json", "loads") and count == 1:
+        return "json value from text", arguments
+    if key == ("re", "search") and count == 2:
+        return "search regular expression", [arguments[1], arguments[0]]
+    if key == ("re", "match") and count == 2:
+        return "match regular expression", [arguments[1], arguments[0]]
+    if key == ("re", "fullmatch") and count == 2:
+        return "full match regular expression", [arguments[1], arguments[0]]
+    if key == ("re", "findall") and count == 2:
+        return "find all regular expression", [arguments[1], arguments[0]]
+    if key == ("re", "sub") and count == 3:
+        return "replace regular expression", [arguments[2], arguments[0], arguments[1]]
+    if key == ("re", "escape") and count == 1:
+        return "escape regular expression", arguments
+    if key in {("os", "getenv"), ("os.environ", "get")} and count == 1:
+        return "environment variable raw", arguments
+    if key in {("os", "getenv"), ("os.environ", "get")} and count == 2:
+        return "environment variable or", arguments
+    if key == ("os", "getpid") and count == 0:
+        return "pid", []
+    if key == ("os.path", "join") and count == 2:
+        return "path join", arguments
+    if key == ("os.path", "join") and count == 3:
+        return "path join three", arguments
+    if key == ("os.path", "exists") and count == 1:
+        return "path exists", arguments
+    if key == ("os.path", "isfile") and count == 1:
+        return "path is file", arguments
+    if key == ("os.path", "isdir") and count == 1:
+        return "path is directory", arguments
+    if key == ("os.path", "basename") and count == 1:
+        return "path base name", arguments
+    if key == ("os.path", "dirname") and count == 1:
+        return "path directory name", arguments
+    if key == ("os.path", "abspath") and count == 1:
+        return "absolute path", arguments
+    if key == ("sys", "exit") and count == 0:
+        return "finish with status", ["0"]
+    if key == ("sys", "exit") and count == 1:
+        return "finish with status", arguments
+    return None
+
+
+def _imported_module_path(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return _MODULE_ALIASES.get(node.id)
+    if isinstance(node, ast.Attribute):
+        base = _imported_module_path(node.value)
+        if base is not None:
+            return f"{base}.{node.attr}"
+    return None
+
+
+def _module_call_parts(expression: ast.Call) -> tuple[str, str] | None:
+    func = expression.func
+    if isinstance(func, ast.Name):
+        if func.id in _FROM_IMPORTS:
+            return _FROM_IMPORTS[func.id]
+        return None
+    if isinstance(func, ast.Attribute):
+        module_path = _imported_module_path(func.value)
+        if module_path is not None:
+            return module_path, func.attr
+    return None
+
+
+def _render_module_call(shape: tuple[str, list[str]]) -> str:
+    helper, ordered = shape
+    if not ordered:
+        return helper
+    return helper + " using " + _join_call_arguments(ordered)
+
+
 _LAMBDA_HELPERS: list[str] = []
 _LAMBDA_COUNTER = 0
 
@@ -1195,6 +1305,10 @@ def _render_expression(
         return None
 
     if isinstance(expression, ast.Name):
+        if expression.id in _FROM_IMPORTS:
+            value_target = _MODULE_VALUE_TARGETS.get(_FROM_IMPORTS[expression.id])
+            if value_target is not None:
+                return value_target
         if (expression.id in _BUILTIN_VALUE_HELPERS
                 and expression.id not in _ASSIGNED_NAMES):
             return _builtin_callback_reference(expression.id)
@@ -1203,6 +1317,25 @@ def _render_expression(
         return expression.id
 
     if isinstance(expression, ast.Attribute):
+        type_attribute = _type_attribute_parts(expression)
+        if type_attribute is not None:
+            helper, type_argument = type_attribute
+            rendered_type_argument = _render_expression(
+                type_argument, local_function_signatures
+            )
+            if (rendered_type_argument is not None
+                    and not _has_nesting_hazard(rendered_type_argument)):
+                return f"{helper} using {rendered_type_argument}"
+            return None
+        module_path = _imported_module_path(expression)
+        if module_path is not None:
+            module_path_parts = module_path.rsplit(".", 1)
+            if len(module_path_parts) == 2:
+                value_target = _MODULE_VALUE_TARGETS.get(
+                    (module_path_parts[0], module_path_parts[1])
+                )
+                if value_target is not None:
+                    return value_target
         rendered_collection = _render_expression(expression.value, local_function_signatures)
         if rendered_collection is None or _has_nesting_hazard(rendered_collection):
             return None
@@ -1352,6 +1485,27 @@ def _render_expression(
         composition = _render_call_composition(expression, local_function_signatures)
         if composition is not None:
             return composition
+        module_parts = _module_call_parts(expression)
+        if module_parts is not None:
+            if expression.keywords:
+                return None
+            module_arguments: list[str] = []
+            for module_argument in expression.args:
+                if isinstance(module_argument, ast.Starred):
+                    return None
+                rendered_module_argument = _render_expression(
+                    module_argument, local_function_signatures
+                )
+                if (rendered_module_argument is None
+                        or _has_nesting_hazard(rendered_module_argument)):
+                    return None
+                module_arguments.append(rendered_module_argument)
+            module_shape = _module_call_shape(
+                module_parts[0], module_parts[1], module_arguments
+            )
+            if module_shape is not None:
+                return _render_module_call(module_shape)
+            return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
             if function_id in {"list", "dict", "set", "frozenset"} and not expression.args and not expression.keywords:
@@ -1635,6 +1789,10 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 return True
         if isinstance(node, ast.IfExp):
             return True
+        if isinstance(node, ast.Attribute) and node.attr in {"__name__", "__module__"}:
+            if (isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+                    and node.value.func.id == "type"):
+                return True
         if isinstance(node, ast.Subscript) and not isinstance(node.ctx, (ast.Store, ast.Del)):
             if not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
                 return True
@@ -1958,6 +2116,24 @@ def _render_expression_with_prelude(
             return None
         return lines, temp
     if isinstance(expression, ast.Attribute):
+        type_attribute = _type_attribute_parts(expression)
+        if type_attribute is not None:
+            helper, type_argument = type_attribute
+            lowered_type_argument = _render_expression_with_prelude(
+                statement=statement, expression=type_argument, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered_type_argument is None:
+                return None
+            type_prelude, type_text = lowered_type_argument
+            if _has_nesting_hazard(type_text):
+                type_temp = f"__ct_attr_{line}_{col}"
+                type_prelude = [
+                    *type_prelude,
+                    f"{prefix}Set {type_temp} to {type_text}.",
+                ]
+                type_text = type_temp
+            return type_prelude, f"{helper} using {type_text}"
         base = _render_expression_with_prelude(
             statement=statement, expression=expression.value, prefix=prefix, indent=indent,
             in_function=in_function, local_function_signatures=local_function_signatures,
@@ -2255,6 +2431,32 @@ def _render_expression_with_prelude(
         return prelude, "[" + ", ".join(elements) + "]"
     if isinstance(expression, ast.Call):
         prelude: list[str] = []
+        module_parts = _module_call_parts(expression)
+        if module_parts is not None:
+            if expression.keywords:
+                return None
+            if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                return None
+            module_arguments: list[str] = []
+            for module_index, module_argument in enumerate(expression.args):
+                lowered_module_argument = _render_expression_with_prelude(
+                    statement=statement, expression=module_argument, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_module_argument is None:
+                    return None
+                module_prelude, module_text = lowered_module_argument
+                prelude.extend(module_prelude)
+                module_temp = f"__ct_arg_{line}_{col}_{module_index}"
+                prelude.append(f"{prefix}Set {module_temp} to {module_text}.")
+                module_arguments.append(module_temp)
+            module_shape = _module_call_shape(
+                module_parts[0], module_parts[1], module_arguments
+            )
+            if module_shape is not None:
+                return prelude, _render_module_call(module_shape)
+            return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
             if function_id in {"list", "dict", "set"} and not expression.args and not expression.keywords:
@@ -2976,6 +3178,21 @@ def _render_invoke_callback(
     )
 
 
+def _type_attribute_parts(expression: ast.Attribute) -> tuple[str, ast.expr] | None:
+    if expression.attr == "__name__":
+        helper = "type name"
+    elif expression.attr == "__module__":
+        helper = "type module"
+    else:
+        return None
+    value = expression.value
+    if (isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+            and value.func.id == "type" and len(value.args) == 1
+            and not value.keywords and not isinstance(value.args[0], ast.Starred)):
+        return helper, value.args[0]
+    return None
+
+
 def _render_condition(
     expression: ast.expr,
     local_function_signatures: dict[str, LocalFunctionSignature],
@@ -3300,6 +3517,8 @@ def _collect_imported_libraries(
 ) -> tuple[str, ...]:
     imported: set[str] = set()
     used_names = _runtime_used_names(tree)
+    _MODULE_ALIASES.clear()
+    _FROM_IMPORTS.clear()
     import_nodes = [
         node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
     ]
@@ -3311,6 +3530,11 @@ def _collect_imported_libraries(
                 if root == "__future__":
                     continue
                 bound_name = alias.asname or root
+                if root in _TRANSLATED_MODULES:
+                    imported.add("stdlib")
+                    module_path = alias.name if alias.asname else root
+                    _MODULE_ALIASES[bound_name] = module_path
+                    continue
                 mapped = _MODULE_LIBRARY_MAP.get(root)
                 if mapped is None:
                     if bound_name not in used_names:
@@ -3343,6 +3567,29 @@ def _collect_imported_libraries(
             continue
         root = statement.module.split(".", 1)[0]
         if root == "__future__":
+            continue
+        if root in _TRANSLATED_MODULES:
+            imported.add("stdlib")
+            if any(alias.name == "*" for alias in statement.names):
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    f"Unsupported import module: {statement.module}.",
+                )
+                continue
+            module_path = statement.module
+            for alias in statement.names:
+                local_name = alias.asname or alias.name
+                if (module_path, alias.name) in _MODULE_KNOWN_CALLS or (
+                    module_path, alias.name
+                ) in _MODULE_VALUE_TARGETS:
+                    _FROM_IMPORTS[local_name] = (module_path, alias.name)
+                elif local_name in used_names:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        f"Imported names are not translated: {statement.module}.",
+                    )
             continue
         mapped = _MODULE_LIBRARY_MAP.get(root)
         if mapped is not None:

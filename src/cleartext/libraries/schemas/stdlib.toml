@@ -934,3 +934,214 @@ symbol_name = "stdlib.run_tasks_together"
 parameter_types = ["iterable[object]"]
 return_type = "unknown"
 python_expression = '_ct_run_tasks_together({arg0})'
+
+# --- Python module story (2026-12-21): stdlib module call targets ---
+
+[[functions]]
+source_name = "unixtime"
+category = "time"
+concepts = ["unix time seconds", "epoch seconds"]
+keywords = ["time", "epoch", "seconds"]
+examples = ["Set now to unixtime."]
+symbol_name = "stdlib.unixtime"
+parameter_types = []
+return_type = "number"
+python_expression = 'time.time()'
+
+[[functions]]
+source_name = "json text"
+category = "json"
+concepts = ["json encode"]
+keywords = ["json", "dumps", "encode"]
+examples = ["Set text to json text using value."]
+symbol_name = "stdlib.json_text"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'json.dumps({arg0})'
+
+[[functions]]
+source_name = "json value from text"
+category = "json"
+concepts = ["json decode"]
+keywords = ["json", "loads", "decode"]
+examples = ["Set value to json value from text using text."]
+symbol_name = "stdlib.json_value_from_text"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = 'json.loads({arg0})'
+
+[[functions]]
+source_name = "search regular expression"
+category = "text"
+concepts = ["regex search"]
+keywords = ["regex", "search", "pattern"]
+examples = ["Set found to search regular expression using text and pattern."]
+symbol_name = "stdlib.search_regular_expression"
+parameter_types = ["string", "string"]
+return_type = "unknown"
+python_expression = 're.search({arg1}, {arg0})'
+
+[[functions]]
+source_name = "match regular expression"
+category = "text"
+concepts = ["regex match at start"]
+keywords = ["regex", "match", "pattern"]
+examples = ["Set found to match regular expression using text and pattern."]
+symbol_name = "stdlib.match_regular_expression"
+parameter_types = ["string", "string"]
+return_type = "unknown"
+python_expression = 're.match({arg1}, {arg0})'
+
+[[functions]]
+source_name = "full match regular expression"
+category = "text"
+concepts = ["regex full match"]
+keywords = ["regex", "fullmatch", "pattern"]
+examples = ["Set found to full match regular expression using text and pattern."]
+symbol_name = "stdlib.full_match_regular_expression"
+parameter_types = ["string", "string"]
+return_type = "unknown"
+python_expression = 're.fullmatch({arg1}, {arg0})'
+
+[[functions]]
+source_name = "find all regular expression"
+category = "text"
+concepts = ["regex find all"]
+keywords = ["regex", "findall", "pattern"]
+examples = ["Set found to find all regular expression using text and pattern."]
+symbol_name = "stdlib.find_all_regular_expression"
+parameter_types = ["string", "string"]
+return_type = "unknown"
+python_expression = 're.findall({arg1}, {arg0})'
+
+[[functions]]
+source_name = "escape regular expression"
+category = "text"
+concepts = ["regex escape"]
+keywords = ["regex", "escape"]
+examples = ["Set safe to escape regular expression using text."]
+symbol_name = "stdlib.escape_regular_expression"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 're.escape({arg0})'
+
+[[functions]]
+source_name = "environment variable raw"
+category = "system"
+concepts = ["environment lookup without default"]
+keywords = ["environ", "env", "getenv"]
+examples = ["Set value to environment variable raw using name."]
+symbol_name = "stdlib.environment_variable_raw"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = 'os.environ.get({arg0})'
+
+[[functions]]
+source_name = "environment variable or"
+category = "system"
+concepts = ["environment lookup with default"]
+keywords = ["environ", "env", "getenv", "default"]
+examples = ["Set value to environment variable or using name and default."]
+symbol_name = "stdlib.environment_variable_or"
+parameter_types = ["string", "unknown"]
+return_type = "unknown"
+python_expression = 'os.environ.get({arg0}, {arg1})'
+
+[[functions]]
+source_name = "pid"
+category = "system"
+concepts = ["process id"]
+keywords = ["process", "pid"]
+examples = ["Set id to pid."]
+symbol_name = "stdlib.pid"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.getpid()'
+
+[[functions]]
+source_name = "path join"
+category = "filesystem"
+concepts = ["join two path parts"]
+keywords = ["path", "join"]
+examples = ["Set path to path join using folder and name."]
+symbol_name = "stdlib.path_join"
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = 'os.path.join({arg0}, {arg1})'
+
+[[functions]]
+source_name = "path join three"
+category = "filesystem"
+concepts = ["join three path parts"]
+keywords = ["path", "join"]
+examples = ["Set path to path join three using a and b and c."]
+symbol_name = "stdlib.path_join_three"
+parameter_types = ["string", "string", "string"]
+return_type = "string"
+python_expression = 'os.path.join({arg0}, {arg1}, {arg2})'
+
+[[functions]]
+source_name = "path exists"
+category = "filesystem"
+concepts = ["path existence"]
+keywords = ["path", "exists"]
+examples = ["Set ok to path exists using path."]
+symbol_name = "stdlib.path_exists"
+parameter_types = ["string"]
+return_type = "boolean"
+python_expression = 'os.path.exists({arg0})'
+
+[[functions]]
+source_name = "path is file"
+category = "filesystem"
+concepts = ["regular file check"]
+keywords = ["path", "file", "isfile"]
+examples = ["Set ok to path is file using path."]
+symbol_name = "stdlib.path_is_file"
+parameter_types = ["string"]
+return_type = "boolean"
+python_expression = 'os.path.isfile({arg0})'
+
+[[functions]]
+source_name = "path base name"
+category = "filesystem"
+concepts = ["last path component"]
+keywords = ["path", "basename"]
+examples = ["Set name to path base name using path."]
+symbol_name = "stdlib.path_base_name"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'os.path.basename({arg0})'
+
+[[functions]]
+source_name = "path directory name"
+category = "filesystem"
+concepts = ["parent path"]
+keywords = ["path", "dirname"]
+examples = ["Set folder to path directory name using path."]
+symbol_name = "stdlib.path_directory_name"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'os.path.dirname({arg0})'
+
+[[functions]]
+source_name = "absolute path"
+category = "filesystem"
+concepts = ["absolute path"]
+keywords = ["path", "abspath"]
+examples = ["Set full to absolute path using path."]
+symbol_name = "stdlib.absolute_path"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'os.path.abspath({arg0})'
+
+[[functions]]
+source_name = "argv"
+category = "system"
+concepts = ["process argument list"]
+keywords = ["argv", "arguments"]
+examples = ["Set args to argv."]
+symbol_name = "stdlib.argv"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sys.argv'

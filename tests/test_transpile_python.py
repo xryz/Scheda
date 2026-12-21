@@ -1204,21 +1204,21 @@ def test_transpile_python_source_fills_keyword_only_defaults_at_call_sites() -> 
 
 def test_transpile_python_source_reports_used_mapped_and_nested_imports() -> None:
     mapped = transpile_python_source(
-        "import json\n"
+        "import csv\n"
         "def run(value):\n"
-        "    return json.dumps(value)\n"
+        "    return csv.reader(value)\n"
     )
     assert any("not translated" in pattern.message for pattern in mapped.unsupported)
     nested = transpile_python_source(
         "def run(data):\n"
-        "    from json import dumps\n"
-        "    return dumps(data)\n"
+        "    from csv import reader\n"
+        "    return reader(data)\n"
     )
     assert any("not translated" in pattern.message for pattern in nested.unsupported)
     unmapped_nested = transpile_python_source(
         "def run():\n"
-        "    from os.path import join\n"
-        "    return join('a', 'b')\n"
+        "    from logging import getLogger\n"
+        "    return getLogger('x')\n"
     )
     assert any("Unsupported import module" in pattern.message
                for pattern in unmapped_nested.unsupported)
@@ -1319,3 +1319,66 @@ def test_transpile_python_source_lowers_calling_a_lambda_variable() -> None:
     assert result.unsupported == ()
     assert "Set double to callback __ctlambda1." in result.cleartext
     assert "return invoke callback using double and [4]." in result.cleartext
+
+
+def test_transpile_python_source_translates_stdlib_module_calls() -> None:
+    result = transpile_python_source(
+        "import json\n"
+        "import os\n"
+        "import re\n"
+        "import sys\n"
+        "import time\n"
+        "\n"
+        "def run(text, folder, name):\n"
+        "    started = time.time()\n"
+        "    time.sleep(1)\n"
+        "    path = os.path.join(folder, name)\n"
+        "    found = re.search('[0-9]+', text)\n"
+        "    value = json.loads(text)\n"
+        "    print(sys.argv)\n"
+        "    print(os.environ.get('X', 'd'))\n"
+        "    if not os.path.exists(path):\n"
+        "        sys.exit(1)\n"
+        "    return json.dumps(value), found\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Set started to unixtime." in result.cleartext
+    assert "Call sleep seconds using 1." in result.cleartext
+    assert "Set path to path join using folder, name." in result.cleartext
+    assert 'Set found to search regular expression using text, "[0-9]+".' in result.cleartext
+    assert "Set value to json value from text using text." in result.cleartext
+    assert "return [json text using value, found]." in result.cleartext
+    assert "environment variable or" in result.cleartext
+    assert "finish with status using 1." in result.cleartext
+
+
+def test_transpile_python_source_translates_from_imports_and_argv() -> None:
+    result = transpile_python_source(
+        "from os.path import join\n"
+        "from sys import argv\n"
+        "\n"
+        "def run(folder, name):\n"
+        "    print(argv)\n"
+        "    return join(folder, name)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "return path join using folder, name." in result.cleartext
+    assert "using stdlib." in result.cleartext
+
+
+def test_transpile_python_source_lowers_type_attributes() -> None:
+    result = transpile_python_source(
+        "def check(value):\n"
+        "    return type(value).__name__\n"
+        "def module_of(value):\n"
+        "    return type(value).__module__\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "return type name using value." in result.cleartext
+    assert "return type module using value." in result.cleartext
