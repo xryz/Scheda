@@ -3141,3 +3141,49 @@ def test_transpile_python_source_lowers_subprocess_calls() -> None:
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() is True
+
+
+def test_transpile_python_source_lowers_base64_platform_and_math_modules() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import base64\n"
+        "import math\n"
+        "import platform\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    coded = base64.b64encode(b\"hello\")\n"
+        "    raw = base64.b64decode(coded).decode(\"utf-8\")\n"
+        "    url = base64.urlsafe_b64encode(b\"a?b\").decode(\"ascii\")\n"
+        "    back = base64.urlsafe_b64decode(url).decode(\"ascii\")\n"
+        "    return (raw == \"hello\" and \"x\" in platform.system().lower()\n"
+        "            and platform.machine() != \"\" and platform.python_version() != \"\"\n"
+        "            and math.isfinite(1.5) and not math.isnan(1.5) and math.ceil(1.2) == 2\n"
+        "            and math.floor(1.8) == 1 and abs(math.sqrt(4) - 2.0) < 1e-9\n"
+        "            and abs(math.pi - 3.14159) < 0.001 and back == \"a?b\")\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert " to encode base64 using " in result.cleartext
+    assert " to decode base64 using " in result.cleartext
+    assert " to encode base64 url using " in result.cleartext
+    assert " to finite number using 1.5." in result.cleartext
+    assert " to ceiling number using 1.2." in result.cleartext
+    assert " to square root number using 4." in result.cleartext
+    assert "1e-09" not in result.cleartext
+    assert "0.000000001" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() is True
+
+
+def test_transpile_python_source_renders_scientific_float_literals_as_decimals() -> None:
+    result = transpile_python_source(
+        "def threshold():\n"
+        "    return 1e-9\n",
+        verify=True,
+    )
+    assert result.unsupported == ()
+    assert "  return 0.000000001." in result.cleartext

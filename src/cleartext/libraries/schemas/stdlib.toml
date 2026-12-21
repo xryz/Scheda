@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import asyncio", "import builtins", "import contextlib", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import asyncio", "import base64", "import builtins", "import contextlib", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import math", "import platform", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -2603,3 +2603,313 @@ symbol_name = "stdlib.merged_output_option"
 parameter_types = []
 return_type = "unknown"
 python_expression = 'subprocess.STDOUT'
+
+# --- Python module story (2026-12-21): base64, platform, math ---
+
+[[functions]]
+source_name = "encode base64"
+category = "encoding"
+concepts = ["base64 encode"]
+keywords = ["base64", "b64encode"]
+examples = ["Set coded to encode base64 using raw."]
+symbol_name = "stdlib.encode_base64"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'base64.b64encode(bytes(int(item) & 255 for item in {arg0}))'
+
+[[functions]]
+source_name = "decode base64"
+category = "encoding"
+concepts = ["base64 decode"]
+keywords = ["base64", "b64decode"]
+examples = ["Set raw to decode base64 using coded."]
+symbol_name = "stdlib.decode_base64"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'base64.b64decode({arg0})'
+
+[[functions]]
+source_name = "encode base64 url"
+category = "encoding"
+concepts = ["url-safe base64 encode"]
+keywords = ["base64", "urlsafe_b64encode"]
+examples = ["Set coded to encode base64 url using raw."]
+symbol_name = "stdlib.encode_base64_url"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'base64.urlsafe_b64encode(bytes(int(item) & 255 for item in {arg0}))'
+
+[[functions]]
+source_name = "decode base64 url"
+category = "encoding"
+concepts = ["url-safe base64 decode"]
+keywords = ["base64", "urlsafe_b64decode"]
+examples = ["Set raw to decode base64 url using coded."]
+symbol_name = "stdlib.decode_base64_url"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'base64.urlsafe_b64decode({arg0})'
+
+[[functions]]
+source_name = "encode base32"
+category = "encoding"
+concepts = ["base32 encode"]
+keywords = ["base64", "b32encode"]
+examples = ["Set coded to encode base32 using raw."]
+symbol_name = "stdlib.encode_base32"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'base64.b32encode(bytes(int(item) & 255 for item in {arg0}))'
+
+[[functions]]
+source_name = "decode base32"
+category = "encoding"
+concepts = ["base32 decode"]
+keywords = ["base64", "b32decode"]
+examples = ["Set raw to decode base32 using coded."]
+symbol_name = "stdlib.decode_base32"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'base64.b32decode({arg0})'
+
+[[functions]]
+source_name = "system platform name"
+category = "system"
+concepts = ["operating system name"]
+keywords = ["platform", "system"]
+examples = ["Set name to system platform name."]
+symbol_name = "stdlib.system_platform_name"
+parameter_types = []
+return_type = "string"
+python_expression = 'platform.system()'
+
+[[functions]]
+source_name = "machine platform name"
+category = "system"
+concepts = ["machine architecture"]
+keywords = ["platform", "machine"]
+examples = ["Set arch to machine platform name."]
+symbol_name = "stdlib.machine_platform_name"
+parameter_types = []
+return_type = "string"
+python_expression = 'platform.machine()'
+
+[[functions]]
+source_name = "release platform name"
+category = "system"
+concepts = ["os release"]
+keywords = ["platform", "release"]
+examples = ["Set rel to release platform name."]
+symbol_name = "stdlib.release_platform_name"
+parameter_types = []
+return_type = "string"
+python_expression = 'platform.release()'
+
+[[functions]]
+source_name = "python version text"
+category = "system"
+concepts = ["python version"]
+keywords = ["platform", "python_version"]
+examples = ["Set version to python version text."]
+symbol_name = "stdlib.python_version_text"
+parameter_types = []
+return_type = "string"
+python_expression = 'platform.python_version()'
+
+[[functions]]
+source_name = "platform description"
+category = "system"
+concepts = ["platform description"]
+keywords = ["platform", "describe"]
+examples = ["Set text to platform description."]
+symbol_name = "stdlib.platform_description"
+parameter_types = []
+return_type = "string"
+python_expression = 'platform.platform()'
+
+[[functions]]
+source_name = "finite number"
+category = "math"
+concepts = ["finiteness check"]
+keywords = ["math", "isfinite"]
+examples = ["Set ok to finite number using 1.5."]
+symbol_name = "stdlib.finite_number"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.isfinite({arg0})'
+
+[[functions]]
+source_name = "not a number check"
+category = "math"
+concepts = ["nan check"]
+keywords = ["math", "isnan"]
+examples = ["Set ok to not a number check using 1.5."]
+symbol_name = "stdlib.not_a_number_check"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.isnan({arg0})'
+
+[[functions]]
+source_name = "infinite number check"
+category = "math"
+concepts = ["infinity check"]
+keywords = ["math", "isinf"]
+examples = ["Set ok to infinite number check using 1.5."]
+symbol_name = "stdlib.infinite_number_check"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.isinf({arg0})'
+
+[[functions]]
+source_name = "ceiling number"
+category = "math"
+concepts = ["ceiling"]
+keywords = ["math", "ceil"]
+examples = ["Set up to ceiling number using 1.2."]
+symbol_name = "stdlib.ceiling_number"
+parameter_types = ["unknown"]
+return_type = "integer"
+python_expression = 'math.ceil({arg0})'
+
+[[functions]]
+source_name = "floor number"
+category = "math"
+concepts = ["rounding down"]
+keywords = ["math", "floor"]
+examples = ["Set down to floor number using 1.2."]
+symbol_name = "stdlib.floor_number"
+parameter_types = ["unknown"]
+return_type = "integer"
+python_expression = 'math.floor({arg0})'
+
+[[functions]]
+source_name = "square root number"
+category = "math"
+concepts = ["square root"]
+keywords = ["math", "sqrt"]
+examples = ["Set root to square root using 4."]
+symbol_name = "stdlib.square_root_number"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.sqrt({arg0})'
+
+[[functions]]
+source_name = "sine number"
+category = "math"
+concepts = ["sine"]
+keywords = ["math", "sin"]
+examples = ["Set value to sine number using 0."]
+symbol_name = "stdlib.sine_number"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.sin({arg0})'
+
+[[functions]]
+source_name = "cosine number"
+category = "math"
+concepts = ["cosine"]
+keywords = ["math", "cos"]
+examples = ["Set value to cosine number using 0."]
+symbol_name = "stdlib.cosine_number"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.cos({arg0})'
+
+[[functions]]
+source_name = "tangent number"
+category = "math"
+concepts = ["tangent"]
+keywords = ["math", "tan"]
+examples = ["Set value to tangent number using 0."]
+symbol_name = "stdlib.tangent_number"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.tan({arg0})'
+
+[[functions]]
+source_name = "radians from degrees"
+category = "math"
+concepts = ["degree to radian conversion"]
+keywords = ["math", "radians"]
+examples = ["Set angle to radians from degrees using 180."]
+symbol_name = "stdlib.radians_from_degrees"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.radians({arg0})'
+
+[[functions]]
+source_name = "degrees from radians"
+category = "math"
+concepts = ["radian to degree conversion"]
+keywords = ["math", "degrees"]
+examples = ["Set angle to degrees from radians using 3.14."]
+symbol_name = "stdlib.degrees_from_radians"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.degrees({arg0})'
+
+[[functions]]
+source_name = "natural logarithm"
+category = "math"
+concepts = ["logarithm"]
+keywords = ["math", "log"]
+examples = ["Set value to natural logarithm using 1."]
+symbol_name = "stdlib.natural_logarithm"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.log({arg0})'
+
+[[functions]]
+source_name = "exponential number"
+category = "math"
+concepts = ["exponential"]
+keywords = ["math", "exp"]
+examples = ["Set value to exponential number using 1."]
+symbol_name = "stdlib.exponential_number"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'math.exp({arg0})'
+
+[[functions]]
+source_name = "pi constant"
+category = "math"
+concepts = ["circle constant"]
+keywords = ["math", "pi"]
+examples = ["Set pi to pi constant."]
+symbol_name = "stdlib.pi_constant"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'math.pi'
+
+[[functions]]
+source_name = "e constant"
+category = "math"
+concepts = ["euler number"]
+keywords = ["math", "e"]
+examples = ["Set e to e constant."]
+symbol_name = "stdlib.e_constant"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'math.e'
+
+[[functions]]
+source_name = "infinity constant"
+category = "math"
+concepts = ["infinity"]
+keywords = ["math", "inf"]
+examples = ["Set far to infinity constant."]
+symbol_name = "stdlib.infinity_constant"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'math.inf'
+
+[[functions]]
+source_name = "nan constant"
+category = "math"
+concepts = ["not a number value"]
+keywords = ["math", "nan"]
+examples = ["Set bad to nan constant."]
+symbol_name = "stdlib.nan_constant"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'math.nan'

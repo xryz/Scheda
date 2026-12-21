@@ -63,7 +63,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
-    "threading", "subprocess",
+    "threading", "subprocess", "base64", "platform", "math",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -94,6 +94,16 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("base64", "b64encode"), ("base64", "b64decode"),
+    ("base64", "urlsafe_b64encode"), ("base64", "urlsafe_b64decode"),
+    ("base64", "standard_b64encode"), ("base64", "standard_b64decode"),
+    ("base64", "b32encode"), ("base64", "b32decode"),
+    ("platform", "system"), ("platform", "machine"), ("platform", "release"),
+    ("platform", "python_version"), ("platform", "platform"),
+    ("math", "isfinite"), ("math", "isnan"), ("math", "isinf"),
+    ("math", "ceil"), ("math", "floor"), ("math", "sqrt"),
+    ("math", "sin"), ("math", "cos"), ("math", "tan"),
+    ("math", "radians"), ("math", "degrees"), ("math", "log"), ("math", "exp"),
     ("subprocess", "run"), ("subprocess", "Popen"), ("subprocess", "check_output"),
     ("subprocess", "check_call"), ("subprocess", "call"),
     ("threading", "Lock"), ("threading", "RLock"), ("threading", "Event"),
@@ -128,6 +138,10 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "name"): "os name",
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
+    ("math", "pi"): "pi constant",
+    ("math", "e"): "e constant",
+    ("math", "inf"): "infinity constant",
+    ("math", "nan"): "nan constant",
     ("subprocess", "PIPE"): "pipe option",
     ("subprocess", "DEVNULL"): "devnull option",
     ("subprocess", "STDOUT"): "merged output option",
@@ -386,6 +400,54 @@ def _module_call_shape(
         return "redirect error text", arguments
     if key == ("contextlib", "ExitStack") and count == 0:
         return "exit stack", []
+    if key in {("base64", "b64encode"), ("base64", "standard_b64encode")} and count == 1:
+        return "encode base64", arguments
+    if key in {("base64", "b64decode"), ("base64", "standard_b64decode")} and count == 1:
+        return "decode base64", arguments
+    if key == ("base64", "urlsafe_b64encode") and count == 1:
+        return "encode base64 url", arguments
+    if key == ("base64", "urlsafe_b64decode") and count == 1:
+        return "decode base64 url", arguments
+    if key == ("base64", "b32encode") and count == 1:
+        return "encode base32", arguments
+    if key == ("base64", "b32decode") and count == 1:
+        return "decode base32", arguments
+    if key == ("platform", "system") and count == 0:
+        return "system platform name", []
+    if key == ("platform", "machine") and count == 0:
+        return "machine platform name", []
+    if key == ("platform", "release") and count == 0:
+        return "release platform name", []
+    if key == ("platform", "python_version") and count == 0:
+        return "python version text", []
+    if key == ("platform", "platform") and count == 0:
+        return "platform description", []
+    if key == ("math", "isfinite") and count == 1:
+        return "finite number", arguments
+    if key == ("math", "isnan") and count == 1:
+        return "not a number check", arguments
+    if key == ("math", "isinf") and count == 1:
+        return "infinite number check", arguments
+    if key == ("math", "ceil") and count == 1:
+        return "ceiling number", arguments
+    if key == ("math", "floor") and count == 1:
+        return "floor number", arguments
+    if key == ("math", "sqrt") and count == 1:
+        return "square root number", arguments
+    if key == ("math", "sin") and count == 1:
+        return "sine number", arguments
+    if key == ("math", "cos") and count == 1:
+        return "cosine number", arguments
+    if key == ("math", "tan") and count == 1:
+        return "tangent number", arguments
+    if key == ("math", "radians") and count == 1:
+        return "radians from degrees", arguments
+    if key == ("math", "degrees") and count == 1:
+        return "degrees from radians", arguments
+    if key == ("math", "log") and count == 1:
+        return "natural logarithm", arguments
+    if key == ("math", "exp") and count == 1:
+        return "exponential number", arguments
     if key in {("pathlib", "Path"), ("pathlib", "PurePath"),
                ("pathlib", "PosixPath"), ("pathlib", "PurePosixPath")}:
         if count == 0:
@@ -3374,7 +3436,12 @@ def _render_expression(
         if isinstance(expression.value, int):
             return str(expression.value)
         if isinstance(expression.value, float):
-            return repr(expression.value)
+            rendered_float = repr(expression.value)
+            if "e" in rendered_float or "E" in rendered_float:
+                rendered_float = format(expression.value, ".17f").rstrip("0")
+                if rendered_float.endswith("."):
+                    rendered_float += "0"
+            return rendered_float
         if expression.value is None:
             return "nil"
         return None
