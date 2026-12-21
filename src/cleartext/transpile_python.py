@@ -91,6 +91,8 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("os.path", "expanduser"), ("os.path", "normcase"), ("os.path", "realpath"),
     ("time", "strftime"), ("hashlib", "sha256"), ("datetime", "fromisoformat"),
     ("datetime.datetime", "fromisoformat"),
+    ("datetime", "now"), ("datetime", "fromtimestamp"),
+    ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
     ("logging", "getLogger"), ("logging", "debug"), ("logging", "info"),
     ("logging", "warning"), ("logging", "error"), ("logging", "critical"),
     ("logging", "exception"),
@@ -103,6 +105,9 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "name"): "os name",
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
+    ("datetime", "UTC"): "utc timezone",
+    ("datetime", "timezone"): "datetime timezone type",
+    ("datetime.timezone", "utc"): "utc timezone",
     ("logging", "NOTSET"): "log level not set",
     ("logging", "DEBUG"): "log level debug",
     ("logging", "INFO"): "log level info",
@@ -261,6 +266,20 @@ def _module_call_shape(
         return "real path", arguments
     if key == ("time", "strftime") and count == 1:
         return "format local time", arguments
+    if key in {("datetime", "now"), ("datetime.datetime", "now")} and count == 0:
+        return "current local datetime", []
+    if key in {("datetime", "now"), ("datetime.datetime", "now")} and count == 1:
+        if arguments[0] == "utc timezone":
+            return "current utc datetime", []
+        return "datetime now in zone", arguments
+    if (key in {("datetime", "fromtimestamp"), ("datetime.datetime", "fromtimestamp")}
+            and count == 1):
+        return "local datetime from unix seconds", arguments
+    if (key in {("datetime", "fromtimestamp"), ("datetime.datetime", "fromtimestamp")}
+            and count == 2):
+        if arguments[1] == "utc timezone":
+            return "utc datetime from unix seconds", [arguments[0]]
+        return "datetime from unix seconds in zone", arguments
     if key == ("logging", "getLogger") and count == 0:
         return "root log channel", []
     if key == ("logging", "getLogger") and count == 1:
@@ -3190,8 +3209,23 @@ def _render_expression(
                 f"{rendered_pattern} and {flags_value}"
             )
         if module_parts is not None:
+            tz_keyword_text: str | None = None
             if expression.keywords:
-                return None
+                if (module_parts in {
+                        ("datetime", "now"), ("datetime", "fromtimestamp"),
+                        ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+                    }
+                        and len(expression.keywords) == 1
+                        and expression.keywords[0].arg == "tz"):
+                    rendered_tz_keyword = _render_expression(
+                        expression.keywords[0].value, local_function_signatures
+                    )
+                    if (rendered_tz_keyword is None
+                            or _has_nesting_hazard(rendered_tz_keyword)):
+                        return None
+                    tz_keyword_text = rendered_tz_keyword
+                else:
+                    return None
             module_arguments: list[str] = []
             for module_argument in expression.args:
                 if isinstance(module_argument, ast.Starred):
@@ -3203,6 +3237,16 @@ def _render_expression(
                         or _has_nesting_hazard(rendered_module_argument)):
                     return None
                 module_arguments.append(rendered_module_argument)
+            if tz_keyword_text is not None:
+                if (module_parts in {("datetime", "now"), ("datetime.datetime", "now")}
+                        and not module_arguments):
+                    module_arguments.append(tz_keyword_text)
+                elif (module_parts in {
+                        ("datetime", "fromtimestamp"), ("datetime.datetime", "fromtimestamp"),
+                    } and len(module_arguments) == 1):
+                    module_arguments.append(tz_keyword_text)
+                else:
+                    return None
             module_shape = _module_call_shape(
                 module_parts[0], module_parts[1], module_arguments
             )
@@ -4469,12 +4513,24 @@ def _render_expression_with_prelude(
                 f"{pattern_text} and {flags_value}"
             )
         if module_parts is not None:
-            if expression.keywords:
-                return None
             if any(isinstance(argument, ast.Starred) for argument in expression.args):
                 return None
+            tz_keyword_index: int | None = None
+            if expression.keywords:
+                if (module_parts in {
+                        ("datetime", "now"), ("datetime", "fromtimestamp"),
+                        ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+                    }
+                        and len(expression.keywords) == 1
+                        and expression.keywords[0].arg == "tz"):
+                    tz_keyword_index = len(expression.args)
+                else:
+                    return None
             module_arguments: list[str] = []
-            for module_index, module_argument in enumerate(expression.args):
+            module_nodes: list[ast.expr] = list(expression.args)
+            if tz_keyword_index is not None:
+                module_nodes.append(expression.keywords[0].value)
+            for module_index, module_argument in enumerate(module_nodes):
                 lowered_module_argument = _render_expression_with_prelude(
                     statement=statement, expression=module_argument, prefix=prefix,
                     indent=indent, in_function=in_function,

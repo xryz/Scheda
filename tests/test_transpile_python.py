@@ -2768,3 +2768,61 @@ def test_transpile_python_source_renders_nested_function_references_as_callbacks
     )
     assert '  Set property hooks on agent to {"response": [callback handler]}.' in result.cleartext
     assert "  return callback handler." in result.cleartext
+
+
+def test_transpile_python_source_lowers_datetime_now_and_fromtimestamp() -> None:
+    import datetime as dt
+
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from datetime import datetime, UTC\n"
+        "\n"
+        "\n"
+        "def now_text():\n"
+        "    return datetime.now(UTC).isoformat()\n"
+        "\n"
+        "\n"
+        "def zoned():\n"
+        "    return datetime.now(tz=UTC).isoformat()\n"
+        "\n"
+        "\n"
+        "def epoch():\n"
+        "    return datetime.fromtimestamp(0, tz=UTC).isoformat()\n"
+        "\n"
+        "\n"
+        "def local_epoch():\n"
+        "    return datetime.fromtimestamp(0).isoformat()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  return method isoformat on current utc datetime." in result.cleartext
+    assert " to utc datetime from unix seconds using 0." in result.cleartext
+    assert " to local datetime from unix seconds using 0." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["epoch"]() == "1970-01-01T00:00:00+00:00"
+    assert namespace["local_epoch"]() == dt.datetime.fromtimestamp(0).isoformat()
+    assert namespace["now_text"]().endswith("+00:00")
+    assert namespace["zoned"]().endswith("+00:00")
+
+
+def test_transpile_python_source_lowers_module_datetime_and_alias_forms() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import datetime as dt\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return dt.datetime.fromtimestamp(0, tz=dt.timezone.utc).isoformat()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert " to utc datetime from unix seconds using 0." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "1970-01-01T00:00:00+00:00"

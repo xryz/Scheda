@@ -1770,3 +1770,93 @@ symbol_name = "stdlib.log_level_critical"
 parameter_types = []
 return_type = "integer"
 python_expression = 'logging.CRITICAL'
+
+# --- Python module story (2026-12-21): datetime now / fromtimestamp / UTC ---
+
+[[functions]]
+source_name = "current local datetime"
+category = "time"
+concepts = ["local datetime now"]
+keywords = ["datetime", "now", "local"]
+examples = ["Set moment to current local datetime."]
+symbol_name = "stdlib.current_local_datetime"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'datetime.datetime.now()'
+
+[[functions]]
+source_name = "current utc datetime"
+category = "time"
+concepts = ["utc datetime now"]
+keywords = ["datetime", "now", "utc"]
+examples = ["Set moment to current utc datetime."]
+symbol_name = "stdlib.current_utc_datetime"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'datetime.datetime.now(datetime.timezone.utc)'
+
+[[functions]]
+source_name = "datetime now in zone"
+category = "time"
+concepts = ["zoned datetime now"]
+keywords = ["datetime", "now", "zone", "tz"]
+examples = ["Set moment to datetime now in zone using zone."]
+symbol_name = "stdlib.datetime_now_in_zone"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'datetime.datetime.now({arg0})'
+
+[[functions]]
+source_name = "utc timezone"
+category = "time"
+concepts = ["utc timezone object"]
+keywords = ["datetime", "utc", "timezone"]
+examples = ["Set zone to utc timezone."]
+symbol_name = "stdlib.utc_timezone"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'datetime.timezone.utc'
+
+[[functions]]
+source_name = "datetime timezone type"
+category = "time"
+concepts = ["timezone class"]
+keywords = ["datetime", "timezone"]
+examples = ["Set zonetype to datetime timezone type."]
+symbol_name = "stdlib.datetime_timezone_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'datetime.timezone'
+
+[[functions]]
+source_name = "local datetime from unix seconds"
+category = "time"
+concepts = ["local datetime from timestamp"]
+keywords = ["datetime", "fromtimestamp", "local"]
+examples = ["Set moment to local datetime from unix seconds using 0."]
+symbol_name = "stdlib.local_datetime_from_unix_seconds"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'datetime.datetime.fromtimestamp({arg0})'
+
+[[functions]]
+source_name = "utc datetime from unix seconds"
+category = "time"
+concepts = ["utc datetime from timestamp"]
+keywords = ["datetime", "fromtimestamp", "utc"]
+examples = ["Set moment to utc datetime from unix seconds using 0."]
+symbol_name = "stdlib.utc_datetime_from_unix_seconds"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'datetime.datetime.fromtimestamp({arg0}, datetime.timezone.utc)'
+
+[[functions]]
+source_name = "datetime from unix seconds in zone"
+category = "time"
+concepts = ["zoned datetime from timestamp"]
+keywords = ["datetime", "fromtimestamp", "zone"]
+examples = ["Set moment to datetime from unix seconds in zone using 0 and zone."]
+symbol_name = "stdlib.datetime_from_unix_seconds_in_zone"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'datetime.datetime.fromtimestamp({arg0}, {arg1})'
