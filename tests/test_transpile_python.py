@@ -1224,8 +1224,8 @@ def test_transpile_python_source_reports_used_mapped_and_nested_imports() -> Non
     assert any("not translated" in pattern.message for pattern in nested.unsupported)
     unmapped_nested = transpile_python_source(
         "def run():\n"
-        "    from sqlite3 import connect\n"
-        "    return connect()\n"
+        "    from ftplib import FTP\n"
+        "    return FTP()\n"
     )
     assert any("Unsupported import module" in pattern.message
                for pattern in unmapped_nested.unsupported)
@@ -3386,3 +3386,48 @@ def test_transpile_python_source_lowers_path_open_and_text_options(tmp_path) -> 
     fd = os.open(str(tmp_path / "fd.txt"), os.O_WRONLY | os.O_CREAT, 0o644)
     namespace["write_fd"](fd)
     assert (tmp_path / "fd.txt").read_text(encoding="utf-8") == "hello"
+
+
+def test_transpile_python_source_lowers_sqlite3_and_hmac(tmp_path) -> None:
+    import hashlib as py_hashlib
+    import hmac as py_hmac
+
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import hmac\n"
+        "import hashlib\n"
+        "import sqlite3\n"
+        "\n"
+        "\n"
+        "def store(path):\n"
+        "    conn = sqlite3.connect(path)\n"
+        "    conn.row_factory = sqlite3.Row\n"
+        "    conn.execute(\"CREATE TABLE t (a INTEGER)\")\n"
+        "    conn.execute(\"INSERT INTO t VALUES (?)\", (5,))\n"
+        "    rows = conn.execute(\"SELECT a FROM t\").fetchall()\n"
+        "    conn.commit()\n"
+        "    conn.close()\n"
+        "    return rows[0][\"a\"]\n"
+        "\n"
+        "\n"
+        "def sign(key, msg):\n"
+        "    sig = hmac.new(key, msg, hashlib.sha256).hexdigest()\n"
+        "    return hmac.compare_digest(sig, sig)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert '  Set conn to open database using path, {}.' in result.cleartext
+    assert "  Set property row_factory on conn to database row type." in result.cleartext
+    assert " to new message signature using " in result.cleartext
+    assert "  return signature matches using sig, sig." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["store"](str(tmp_path / "data.db")) == 5
+    key = bytes.fromhex("6b6579")
+    message = bytes.fromhex("626f6479")
+    assert namespace["sign"](key, message) is True
+    expected = py_hmac.new(key, message, py_hashlib.sha256).hexdigest()
+    assert namespace["sign"](key, message) == py_hmac.compare_digest(expected, expected)

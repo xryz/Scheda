@@ -64,7 +64,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
-    "argparse",
+    "argparse", "sqlite3", "hmac",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -96,6 +96,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("sqlite3", "connect"), ("hmac", "new"), ("hmac", "compare_digest"),
     ("argparse", "ArgumentParser"), ("argparse", "Namespace"),
     ("contextvars", "ContextVar"), ("contextvars", "copy_context"),
     ("contextvars", "Context"),
@@ -143,6 +144,12 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "name"): "os name",
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
+    ("sqlite3", "Row"): "database row type",
+    ("hashlib", "sha256"): "sha256 constructor",
+    ("hashlib", "sha1"): "sha1 constructor",
+    ("hashlib", "sha512"): "sha512 constructor",
+    ("hashlib", "sha384"): "sha384 constructor",
+    ("hashlib", "md5"): "md5 constructor",
     ("argparse", "RawDescriptionHelpFormatter"): "raw description help formatter",
     ("argparse", "ArgumentDefaultsHelpFormatter"): "argument defaults help formatter",
     ("argparse", "SUPPRESS"): "suppress default",
@@ -409,6 +416,10 @@ def _module_call_shape(
         return "redirect error text", arguments
     if key == ("contextlib", "ExitStack") and count == 0:
         return "exit stack", []
+    if key == ("hmac", "new") and count in (2, 3):
+        return "new message signature", arguments
+    if key == ("hmac", "compare_digest") and count == 2:
+        return "signature matches", arguments
     if key == ("contextvars", "copy_context") and count == 0:
         return "context snapshot", []
     if key == ("contextvars", "Context") and count == 0:
@@ -3968,6 +3979,31 @@ def _render_expression(
             return argparse_helper + " using " + _join_call_arguments(
                 [argparse_positional_text, argparse_options_text]
             )
+        if module_parts == ("sqlite3", "connect"):
+            if (len(expression.args) != 1
+                    or isinstance(expression.args[0], ast.Starred)):
+                return None
+            rendered_db_path = _render_expression(
+                expression.args[0], local_function_signatures
+            )
+            if rendered_db_path is None or _has_nesting_hazard(rendered_db_path):
+                return None
+            db_option_entries: list[str] = []
+            for db_keyword in expression.keywords:
+                if db_keyword.arg is None:
+                    return None
+                rendered_db_option = _render_expression(
+                    db_keyword.value, local_function_signatures
+                )
+                if (rendered_db_option is None
+                        or _has_nesting_hazard(rendered_db_option)):
+                    return None
+                db_option_entries.append(
+                    f"{json.dumps(db_keyword.arg)}: {rendered_db_option}"
+                )
+            return "open database using " + _join_call_arguments(
+                [rendered_db_path, _render_option_map(db_option_entries)]
+            )
         if module_parts == ("os", "fdopen"):
             if (len(expression.args) not in (1, 2)
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -5557,6 +5593,44 @@ def _render_expression_with_prelude(
             prelude.extend(argparse_prelude)
             return prelude, argparse_helper + " using " + _join_call_arguments(
                 [argparse_positional_text, argparse_options_text]
+            )
+        if module_parts == ("sqlite3", "connect"):
+            if (len(expression.args) != 1
+                    or isinstance(expression.args[0], ast.Starred)):
+                return None
+            db_prelude: list[str] = []
+            lowered_db_path = _render_expression_with_prelude(
+                statement=statement, expression=expression.args[0], prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_db_path is None:
+                return None
+            db_path_prelude, db_path_text = lowered_db_path
+            db_prelude.extend(db_path_prelude)
+            db_path_temp = f"__ct_arg_{line}_{col}_0"
+            db_prelude.append(f"{prefix}Set {db_path_temp} to {db_path_text}.")
+            db_option_entries: list[str] = []
+            for db_index, db_keyword in enumerate(expression.keywords, start=1):
+                if db_keyword.arg is None:
+                    return None
+                lowered_db_option = _render_expression_with_prelude(
+                    statement=statement, expression=db_keyword.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_db_option is None:
+                    return None
+                db_option_prelude, db_option_text = lowered_db_option
+                db_prelude.extend(db_option_prelude)
+                db_option_temp = f"__ct_arg_{line}_{col}_{db_index}"
+                db_prelude.append(f"{prefix}Set {db_option_temp} to {db_option_text}.")
+                db_option_entries.append(
+                    f"{json.dumps(db_keyword.arg)}: {db_option_temp}"
+                )
+            prelude.extend(db_prelude)
+            return prelude, "open database using " + _join_call_arguments(
+                [db_path_temp, _render_option_map(db_option_entries)]
             )
         if module_parts == ("os", "fdopen"):
             if (len(expression.args) not in (1, 2)

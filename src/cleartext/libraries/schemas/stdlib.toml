@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import math", "import platform", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import sqlite3", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -75,6 +75,10 @@ def _ct_run_tasks_together(callbacks):
     return asyncio.run(runner())
 
 
+def _ct_bytes(value):
+    if isinstance(value, (bytes, bytearray, str)):
+        return value
+    return bytes(int(item) & 255 for item in value)
 """
 
 [[functions]]
@@ -3098,3 +3102,104 @@ symbol_name = "stdlib.open_file_descriptor"
 parameter_types = ["unknown", "unknown", "unknown"]
 return_type = "unknown"
 python_expression = 'os.fdopen({arg0}, {arg1}, **dict({arg2}))'
+
+# --- Python module story (2026-12-21): sqlite3, hmac, hashlib constructors ---
+
+[[functions]]
+source_name = "open database"
+category = "module story"
+concepts = ["sqlite database connection"]
+keywords = ["sqlite3", "connect"]
+examples = ["Set conn to open database using path, and {}."]
+symbol_name = "stdlib.open_database"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'sqlite3.connect({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "database row type"
+category = "module story"
+concepts = ["sqlite row type"]
+keywords = ["sqlite3", "Row"]
+examples = ["Set rowtype to database row type."]
+symbol_name = "stdlib.database_row_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sqlite3.Row'
+
+[[functions]]
+source_name = "new message signature"
+category = "module story"
+concepts = ["hmac signature"]
+keywords = ["hmac", "new"]
+examples = ["Set sig to new message signature using key, body, and digest."]
+symbol_name = "stdlib.new_message_signature"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'hmac.new(_ct_bytes({arg0}), _ct_bytes({arg1}), {arg2})'
+
+[[functions]]
+source_name = "signature matches"
+category = "module story"
+concepts = ["hmac comparison"]
+keywords = ["hmac", "compare_digest"]
+examples = ["Set same to signature matches using left and right."]
+symbol_name = "stdlib.signature_matches"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = 'hmac.compare_digest(_ct_bytes({arg0}), _ct_bytes({arg1}))'
+
+[[functions]]
+source_name = "sha256 constructor"
+category = "module story"
+concepts = ["sha256 hash constructor"]
+keywords = ["hashlib", "sha256"]
+examples = ["Set maker to sha256 constructor."]
+symbol_name = "stdlib.sha256_constructor"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'hashlib.sha256'
+
+[[functions]]
+source_name = "sha1 constructor"
+category = "module story"
+concepts = ["sha1 hash constructor"]
+keywords = ["hashlib", "sha1"]
+examples = ["Set maker to sha1 constructor."]
+symbol_name = "stdlib.sha1_constructor"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'hashlib.sha1'
+
+[[functions]]
+source_name = "sha512 constructor"
+category = "module story"
+concepts = ["sha512 hash constructor"]
+keywords = ["hashlib", "sha512"]
+examples = ["Set maker to sha512 constructor."]
+symbol_name = "stdlib.sha512_constructor"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'hashlib.sha512'
+
+[[functions]]
+source_name = "sha384 constructor"
+category = "module story"
+concepts = ["sha384 hash constructor"]
+keywords = ["hashlib", "sha384"]
+examples = ["Set maker to sha384 constructor."]
+symbol_name = "stdlib.sha384_constructor"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'hashlib.sha384'
+
+[[functions]]
+source_name = "md5 constructor"
+category = "module story"
+concepts = ["md5 hash constructor"]
+keywords = ["hashlib", "md5"]
+examples = ["Set maker to md5 constructor."]
+symbol_name = "stdlib.md5_constructor"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'hashlib.md5'
