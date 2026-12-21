@@ -2547,3 +2547,53 @@ def test_transpile_python_source_refuses_sys_stdin_value_use() -> None:
         "Unsupported module attribute: sys.stdin." in pattern.message
         for pattern in result.unsupported
     )
+
+
+def test_transpile_python_source_lowers_attribute_and_chained_assignment_targets() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "class Box:\n"
+        "    def __init__(self):\n"
+        "        self.x = 0\n"
+        "        self.y = 0\n"
+        "\n"
+        "\n"
+        "def take():\n"
+        "    return (1, 2)\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    box = Box()\n"
+        "    box.x: int = 5\n"
+        "    box.y: int\n"
+        "    box.x, box.y = take()\n"
+        "    box.x = box.y = 7\n"
+        "    counts = {}\n"
+        "    counts[\"a\"] = box.x = 3\n"
+        "    return box.x + box.y\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Set property x on box to 5." in result.cleartext
+    assert "  Set __ct_unpack_15_0 to item at using __ct_unpack_15 and 0." in result.cleartext
+    assert "  Set property x on box to __ct_unpack_16." in result.cleartext
+    assert "  Set property y on box to __ct_unpack_16." in result.cleartext
+    assert (
+        '  Set counts to map put using counts and "a" and __ct_unpack_18.'
+        in result.cleartext
+    )
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 10
+
+
+def test_transpile_python_source_refuses_text_percent_formatting() -> None:
+    result = transpile_python_source(
+        "def render(rows, cols):\n"
+        "    return b\"\\x1b[8;%d;%dt\" % (rows, cols)\n"
+    )
+    assert result.unsupported != ()
+    assert "remainder" not in result.cleartext

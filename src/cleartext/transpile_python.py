@@ -1595,6 +1595,47 @@ def _render_class_statement(
     return lines
 
 
+def _is_simple_assignment_target(target: ast.expr) -> bool:
+    if isinstance(target, ast.Name):
+        return True
+    if isinstance(target, ast.Attribute):
+        return isinstance(target.value, ast.Name)
+    if isinstance(target, ast.Subscript):
+        return isinstance(target.value, ast.Name) and not isinstance(target.slice, ast.Slice)
+    return False
+
+
+def _render_simple_target_assignment(
+    *,
+    target: ast.expr,
+    value_text: str,
+    prefix: str,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    if isinstance(target, ast.Name):
+        return [f"{prefix}Set {target.id} to {value_text}."]
+    if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name):
+        return [
+            f"{prefix}Set property {target.attr} on {target.value.id} to {value_text}."
+        ]
+    if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+        collection_name = target.value.id
+        if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
+            key = json.dumps(target.slice.value, ensure_ascii=False)
+            return [
+                f"{prefix}Set {collection_name} to map put using {collection_name} "
+                f"and {key} and {value_text}."
+            ]
+        rendered_index = _render_expression(target.slice, local_function_signatures)
+        if rendered_index is None or _has_nesting_hazard(rendered_index):
+            return None
+        return [
+            f"{prefix}Set {collection_name} to put item using {collection_name} "
+            f"and {rendered_index} and {value_text}."
+        ]
+    return None
+
+
 def _render_statement(
     *,
     statement: ast.stmt,
@@ -1611,16 +1652,14 @@ def _render_statement(
         if len(statement.targets) == 1 and isinstance(
             statement.targets[0], (ast.Tuple, ast.List)
         ):
-            names: list[str] = []
-            for element in statement.targets[0].elts:
-                if not isinstance(element, ast.Name):
-                    _add_unsupported(
-                        unsupported,
-                        statement,
-                        "Only flat tuple/list assignment targets of simple names are supported.",
-                    )
-                    return None
-                names.append(element.id)
+            elements = statement.targets[0].elts
+            if any(not _is_simple_assignment_target(element) for element in elements):
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Only flat tuple/list assignment targets of simple names are supported.",
+                )
+                return None
             expression = _render_expression(statement.value, local_function_signatures)
             prelude: list[str] = []
             if expression is None:
@@ -1639,10 +1678,30 @@ def _render_statement(
                 prelude, expression = lowered
             temp = f"__ct_unpack_{statement.lineno}"
             lines = [*prelude, f"{prefix}Set {temp} to {expression}."]
-            for index, name in enumerate(names):
+            for index, element in enumerate(elements):
+                if isinstance(element, ast.Name):
+                    lines.append(
+                        f"{prefix}Set {element.id} to item at using {temp} and {index}."
+                    )
+                    continue
+                value_temp = f"__ct_unpack_{statement.lineno}_{index}"
                 lines.append(
-                    f"{prefix}Set {name} to item at using {temp} and {index}."
+                    f"{prefix}Set {value_temp} to item at using {temp} and {index}."
                 )
+                element_lines = _render_simple_target_assignment(
+                    target=element,
+                    value_text=value_temp,
+                    prefix=prefix,
+                    local_function_signatures=local_function_signatures,
+                )
+                if element_lines is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Only flat tuple/list assignment targets of simple names are supported.",
+                    )
+                    return None
+                lines.extend(element_lines)
             return lines
         if len(statement.targets) == 1 and isinstance(
             statement.targets[0], ast.Attribute
@@ -1744,7 +1803,7 @@ def _render_statement(
                 f"and {rendered_index} and {expression}.",
             ]
         if len(statement.targets) > 1:
-            if not all(isinstance(target, ast.Name) for target in statement.targets):
+            if not all(_is_simple_assignment_target(target) for target in statement.targets):
                 _add_unsupported(
                     unsupported,
                     statement,
@@ -1770,7 +1829,23 @@ def _render_statement(
             temp = f"__ct_unpack_{statement.lineno}"
             lines = [*prelude, f"{prefix}Set {temp} to {expression}."]
             for target in statement.targets:
-                lines.append(f"{prefix}Set {target.id} to {temp}.")
+                if isinstance(target, ast.Name):
+                    lines.append(f"{prefix}Set {target.id} to {temp}.")
+                    continue
+                target_lines = _render_simple_target_assignment(
+                    target=target,
+                    value_text=temp,
+                    prefix=prefix,
+                    local_function_signatures=local_function_signatures,
+                )
+                if target_lines is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Multiple assignment targets must all be simple names.",
+                    )
+                    return None
+                lines.extend(target_lines)
             return lines
         if (
             len(statement.targets) == 1
@@ -1845,12 +1920,20 @@ def _render_statement(
 
     if isinstance(statement, ast.AnnAssign):
         if not isinstance(statement.target, ast.Name):
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Only single-name annotated assignment targets are supported.",
+            if statement.value is None:
+                return []
+            rewritten_assign = ast.Assign(
+                targets=[statement.target],
+                value=statement.value,
             )
-            return None
+            ast.copy_location(rewritten_assign, statement)
+            return _render_statement(
+                statement=rewritten_assign,
+                unsupported=unsupported,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
         if statement.value is None:
             return []
         if isinstance(statement.value, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
@@ -3932,6 +4015,11 @@ def _render_expression_with_prelude(
         op_name = op_names.get(type(expression.op))
         if op_name is None:
             return None
+        if isinstance(expression.op, ast.Mod) and (
+            _is_text_or_bytes_literal(expression.left)
+            or _is_text_or_bytes_literal(expression.right)
+        ):
+            return None
         prelude: list[str] = []
         left_temp = f"__ct_op_{line}_{col}_l"
         right_temp = f"__ct_op_{line}_{col}_r"
@@ -5125,6 +5213,18 @@ def _is_textish_literal(node: ast.expr) -> bool:
     if isinstance(node, ast.Constant):
         return isinstance(node.value, str)
     if isinstance(node, ast.JoinedStr):
+        return True
+    return False
+
+
+def _is_text_or_bytes_literal(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (str, bytes))
+    if isinstance(node, ast.JoinedStr):
+        return True
+    if (isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"bytes", "bytearray"}):
         return True
     return False
 
