@@ -29,6 +29,8 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "zip": "zipped items",
     "iter": "iterator from",
     "next": "next value",
+    "map": "mapped items",
+    "filter": "filtered items",
     "ord": "character code",
     "chr": "from character code",
     "__import__": "import module",
@@ -69,7 +71,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
-    "argparse", "sqlite3", "hmac", "socket",
+    "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -125,6 +127,16 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("math", "radians"), ("math", "degrees"), ("math", "log"), ("math", "exp"),
     ("subprocess", "run"), ("subprocess", "Popen"), ("subprocess", "check_output"),
     ("subprocess", "check_call"), ("subprocess", "call"),
+    ("collections", "Counter"), ("collections", "deque"),
+    ("collections", "defaultdict"), ("collections", "OrderedDict"),
+    ("dataclasses", "replace"), ("dataclasses", "asdict"),
+    ("dataclasses", "is_dataclass"), ("dataclasses", "fields"),
+    ("urllib.parse", "urlparse"), ("urllib.parse", "urlsplit"),
+    ("urllib.parse", "quote"), ("urllib.parse", "unquote"),
+    ("urllib.parse", "urlencode"), ("urllib.parse", "parse_qs"),
+    ("urllib.parse", "parse_qsl"), ("urllib.parse", "urljoin"),
+    ("urllib.parse", "urlunsplit"), ("urllib.parse", "urlunparse"),
+    ("urllib.request", "urlopen"), ("urllib.request", "Request"),
     ("threading", "Lock"), ("threading", "RLock"), ("threading", "Event"),
     ("threading", "local"), ("threading", "current_thread"),
     ("threading", "main_thread"), ("threading", "get_ident"),
@@ -158,6 +170,8 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
     ("sys", "modules"): "module table",
+    ("urllib.error", "HTTPError"): "http error type",
+    ("urllib.error", "URLError"): "url error type",
     ("sys", "path"): "search path entries",
     ("os", "O_CREAT"): "create flag",
     ("os", "O_WRONLY"): "write only flag",
@@ -510,6 +524,52 @@ def _module_call_shape(
         return "new message signature", arguments
     if key == ("hmac", "compare_digest") and count == 2:
         return "signature matches", arguments
+    if key == ("collections", "Counter") and count == 0:
+        return "new counter", []
+    if key == ("collections", "Counter") and count == 1:
+        return "new counter from", arguments
+    if key == ("collections", "deque") and count == 0:
+        return "new deque", []
+    if key == ("collections", "deque") and count == 1:
+        return "new deque from", arguments
+    if key == ("collections", "defaultdict") and count == 1:
+        return "new default map", arguments
+    if key == ("collections", "OrderedDict") and count == 0:
+        return "new ordered map", []
+    if key == ("collections", "OrderedDict") and count == 1:
+        return "new ordered map from", arguments
+    if key == ("dataclasses", "asdict") and count == 1:
+        return "dataclass as dict", arguments
+    if key == ("dataclasses", "is_dataclass") and count == 1:
+        return "is dataclass", arguments
+    if key == ("dataclasses", "fields") and count == 1:
+        return "dataclass fields", arguments
+    if key == ("urllib.parse", "urlparse") and count == 1:
+        return "parse url", arguments
+    if key == ("urllib.parse", "urlparse") and count == 2:
+        return "parse url with default scheme", arguments
+    if key == ("urllib.parse", "urlsplit") and count == 1:
+        return "parse url split", arguments
+    if key == ("urllib.parse", "urlsplit") and count == 2:
+        return "parse url split with default scheme", arguments
+    if key == ("urllib.parse", "quote") and count == 1:
+        return "quote url text", arguments
+    if key == ("urllib.parse", "quote") and count == 2:
+        return "quote url text safe", arguments
+    if key == ("urllib.parse", "unquote") and count == 1:
+        return "unquote url text", arguments
+    if key == ("urllib.parse", "urlencode") and count == 1:
+        return "encode url query", arguments
+    if key == ("urllib.parse", "parse_qs") and count == 1:
+        return "parse url query", arguments
+    if key == ("urllib.parse", "parse_qsl") and count == 1:
+        return "parse url query list", arguments
+    if key == ("urllib.parse", "urljoin") and count == 2:
+        return "join url", arguments
+    if key == ("urllib.parse", "urlunsplit") and count == 1:
+        return "build url split", arguments
+    if key == ("urllib.parse", "urlunparse") and count == 1:
+        return "build url", arguments
     if key == ("contextvars", "copy_context") and count == 0:
         return "context snapshot", []
     if key == ("contextvars", "Context") and count == 0:
@@ -1525,6 +1585,12 @@ def transpile_python_source(
             allowed_intermediate_attributes.add(id(call_node.func.value))
     exception_type_nodes: set[int] = set()
     annotation_nodes: set[int] = set()
+    decorator_nodes: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            for decorator in node.decorator_list:
+                for sub_node in ast.walk(decorator):
+                    decorator_nodes.add(id(sub_node))
     for node in ast.walk(tree):
         if isinstance(node, ast.Try):
             for handler in node.handlers:
@@ -1560,6 +1626,8 @@ def transpile_python_source(
         if id(attribute_node) in exception_type_nodes:
             continue
         if id(attribute_node) in annotation_nodes:
+            continue
+        if id(attribute_node) in decorator_nodes:
             continue
         attribute_path = _imported_module_path(attribute_node)
         if attribute_path is None or "." not in attribute_path:
@@ -1617,7 +1685,7 @@ def transpile_python_source(
             and _imported_module_path(name_node.value) == "os.environ")
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
-            and (name_node.func.id in {"open", "SystemExit", "__import__", "globals", "input"}
+            and (name_node.func.id in {"open", "SystemExit", "__import__", "globals", "input", "map", "filter"}
                  or (name_node.func.id in _BUILTIN_EXCEPTION_BASES
                      and id(name_node) not in raised_exception_calls)))
         or (isinstance(name_node, ast.Assign)
@@ -2463,6 +2531,8 @@ def _render_class_statement(
         )
 
     if dataclass_mode:
+        if base_name is None or base_name not in _DATACLASS_FIELDS:
+            lines.append(f"{member_prefix}Field ct_dataclass_marker as boolean, default true.")
         for member in members:
             if member.name == "__post_init__":
                 _add_unsupported(
@@ -4773,11 +4843,101 @@ def _render_expression(
                     rendered_rmtree_path,
                     "{" + ", ".join(rmtree_entries) + "}",
                 ])
-        if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk")}:
+        if (module_parts in {("urllib.request", "urlopen"), ("urllib.request", "Request")}
+                and all(keyword.arg is not None for keyword in expression.keywords)
+                and not any(isinstance(argument, ast.Starred) for argument in expression.args)):
+            urllib_request_helper = (
+                "open url request" if module_parts[1] == "urlopen"
+                else "new http request"
+            )
+            rendered_request_args: list[str] = []
+            for request_argument in expression.args:
+                rendered_request_arg = _render_expression(
+                    request_argument, local_function_signatures
+                )
+                if (rendered_request_arg is None
+                        or _has_nesting_hazard(rendered_request_arg)):
+                    rendered_request_args = []
+                    break
+                rendered_request_args.append(rendered_request_arg)
+            request_entries: list[str] = []
+            for request_keyword in expression.keywords:
+                rendered_request_option = _render_expression(
+                    request_keyword.value, local_function_signatures
+                )
+                if (rendered_request_option is None
+                        or _has_nesting_hazard(rendered_request_option)):
+                    request_entries = []
+                    break
+                request_entries.append(
+                    f"{json.dumps(request_keyword.arg)}: {rendered_request_option}"
+                )
+            if rendered_request_args or not expression.args:
+                return urllib_request_helper + " using " + _join_call_arguments([
+                    "[" + ", ".join(rendered_request_args) + "]",
+                    "{" + ", ".join(request_entries) + "}",
+                ])
+        if (module_parts == ("collections", "deque")
+                and len(expression.args) in (0, 1) and expression.keywords
+                and all(keyword.arg is not None for keyword in expression.keywords)
+                and not any(isinstance(argument, ast.Starred) for argument in expression.args)):
+            deque_args: list[str] = []
+            for deque_argument in expression.args:
+                rendered_deque_arg = _render_expression(deque_argument, local_function_signatures)
+                if rendered_deque_arg is None or _has_nesting_hazard(rendered_deque_arg):
+                    deque_args = []
+                    break
+                deque_args.append(rendered_deque_arg)
+            deque_entries: list[str] = []
+            for deque_keyword in expression.keywords:
+                rendered_deque_option = _render_expression(deque_keyword.value, local_function_signatures)
+                if rendered_deque_option is None or _has_nesting_hazard(rendered_deque_option):
+                    deque_entries = []
+                    break
+                deque_entries.append(f"{json.dumps(deque_keyword.arg)}: {rendered_deque_option}")
+            if (not deque_args or deque_args) and deque_entries:
+                return "new deque options using " + _join_call_arguments([
+                    "[" + ", ".join(deque_args) + "]",
+                    "{" + ", ".join(deque_entries) + "}",
+                ])
+        if (module_parts == ("collections", "defaultdict")
+                and len(expression.args) == 1
+                and not expression.keywords
+                and isinstance(expression.args[0], ast.Name)
+                and expression.args[0].id in {"list", "dict", "set", "int", "float", "str", "tuple"}):
+            return (
+                "new default map from builtin using "
+                + json.dumps(expression.args[0].id)
+            )
+        if (module_parts in {("urllib.parse", "urlencode"), ("urllib.parse", "parse_qs"), ("urllib.parse", "parse_qsl")}
+                and len(expression.args) == 1 and expression.keywords
+                and all(keyword.arg is not None for keyword in expression.keywords)):
+            urllib_helper_name = {
+                ("urllib.parse", "urlencode"): "encode url query options",
+                ("urllib.parse", "parse_qs"): "parse url query options",
+                ("urllib.parse", "parse_qsl"): "parse url query list options",
+            }[module_parts]
+            rendered_url_value = _render_expression(expression.args[0], local_function_signatures)
+            urllib_entries: list[str] = []
+            for urllib_keyword in expression.keywords:
+                rendered_urllib_option = _render_expression(urllib_keyword.value, local_function_signatures)
+                if rendered_urllib_option is None or _has_nesting_hazard(rendered_urllib_option):
+                    urllib_entries = []
+                    break
+                urllib_entries.append(f"{json.dumps(urllib_keyword.arg)}: {rendered_urllib_option}")
+            if (rendered_url_value is not None
+                    and not _has_nesting_hazard(rendered_url_value)
+                    and urllib_entries):
+                return urllib_helper_name + " using " + _join_call_arguments([
+                    rendered_url_value,
+                    "{" + ", ".join(urllib_entries) + "}",
+                ])
+        if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk"), ("dataclasses", "replace")}:
             helper_name = {
                 ("os", "makedirs"): "make directories",
                 ("json", "dump"): "write json value to file",
                 ("os", "walk"): "walk directory",
+                ("dataclasses", "replace"): "replace dataclass fields",
             }[module_parts]
             required_count = 2 if module_parts == ("json", "dump") else 1
             if (len(expression.args) != required_count
@@ -5414,13 +5574,36 @@ def _render_expression(
                     return None
             if (isinstance(expression.func.value, ast.Name)
                     and expression.func.value.id == "self"
-                    and not expression.keywords
                     and expression.func.attr not in _RENDERING_CLASS_METHODS):
-                return (
-                    "call method using self, "
-                    + json.dumps(expression.func.attr)
-                    + ", [" + ", ".join(rendered_args) + "]"
-                )
+                self_positional = rendered_args[:len(expression.args)]
+                self_keyword_entries: list[str] = []
+                self_keywords_ok = True
+                for self_keyword_text in rendered_args[len(expression.args):]:
+                    self_keyword_name, self_keyword_sep, self_keyword_value = (
+                        self_keyword_text.partition(" as ")
+                    )
+                    if not self_keyword_sep:
+                        self_keywords_ok = False
+                        break
+                    self_keyword_entries.append(
+                        f"{json.dumps(self_keyword_name)}: {self_keyword_value}"
+                    )
+                if self_keywords_ok:
+                    if not self_keyword_entries:
+                        return (
+                            "call method using self, "
+                            + json.dumps(expression.func.attr)
+                            + ", [" + ", ".join(self_positional) + "]"
+                        )
+                    return (
+                        "call method with options using "
+                        + _join_call_arguments([
+                            "self",
+                            json.dumps(expression.func.attr),
+                            "[" + ", ".join(self_positional) + "]",
+                            "{" + ", ".join(self_keyword_entries) + "}",
+                        ])
+                    )
             if not expression.keywords and expression.func.attr not in _CLASS_METHOD_NAMES:
                 if (isinstance(expression.func.value, ast.Name)
                         and expression.func.value.id in _COMPILED_PATTERN_NAMES):
@@ -6750,11 +6933,167 @@ def _render_expression_with_prelude(
                     rmtree_path_text,
                     "{" + ", ".join(rmtree_entries) + "}",
                 ])
-        if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk")}:
+        if (module_parts in {("urllib.request", "urlopen"), ("urllib.request", "Request")}
+                and all(keyword.arg is not None for keyword in expression.keywords)
+                and not any(isinstance(argument, ast.Starred) for argument in expression.args)):
+            urllib_request_helper = (
+                "open url request" if module_parts[1] == "urlopen"
+                else "new http request"
+            )
+            request_prelude: list[str] = []
+            request_arg_texts: list[str] = []
+            request_ok = True
+            for request_index, request_argument in enumerate(expression.args):
+                lowered_request_arg = _render_expression_with_prelude(
+                    statement=statement, expression=request_argument, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_request_arg is None:
+                    request_ok = False
+                    break
+                request_arg_prelude, request_arg_text = lowered_request_arg
+                request_prelude.extend(request_arg_prelude)
+                if _has_nesting_hazard(request_arg_text):
+                    request_arg_temp = f"__ct_arg_{line}_{col}_rq{request_index}"
+                    request_prelude.append(
+                        f"{prefix}Set {request_arg_temp} to {request_arg_text}."
+                    )
+                    request_arg_text = request_arg_temp
+                request_arg_texts.append(request_arg_text)
+            request_entries: list[str] = []
+            for request_index, request_keyword in enumerate(expression.keywords):
+                lowered_request_option = _render_expression_with_prelude(
+                    statement=statement, expression=request_keyword.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_request_option is None:
+                    request_ok = False
+                    break
+                request_option_prelude, request_option_text = lowered_request_option
+                request_prelude.extend(request_option_prelude)
+                if _has_nesting_hazard(request_option_text):
+                    request_option_temp = f"__ct_arg_{line}_{col}_rko{request_index}"
+                    request_prelude.append(
+                        f"{prefix}Set {request_option_temp} to {request_option_text}."
+                    )
+                    request_option_text = request_option_temp
+                request_entries.append(
+                    f"{json.dumps(request_keyword.arg)}: {request_option_text}"
+                )
+            if request_ok:
+                prelude.extend(request_prelude)
+                return prelude, urllib_request_helper + " using " + _join_call_arguments([
+                    "[" + ", ".join(request_arg_texts) + "]",
+                    "{" + ", ".join(request_entries) + "}",
+                ])
+        if (module_parts == ("collections", "deque")
+                and len(expression.args) in (0, 1) and expression.keywords
+                and all(keyword.arg is not None for keyword in expression.keywords)
+                and not any(isinstance(argument, ast.Starred) for argument in expression.args)):
+            deque_prelude: list[str] = []
+            deque_arg_texts: list[str] = []
+            for deque_index, deque_argument in enumerate(expression.args):
+                lowered_deque_arg = _render_expression_with_prelude(
+                    statement=statement, expression=deque_argument, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_deque_arg is None:
+                    return None
+                deque_arg_prelude, deque_arg_text = lowered_deque_arg
+                deque_prelude.extend(deque_arg_prelude)
+                if _has_nesting_hazard(deque_arg_text):
+                    deque_arg_temp = f"__ct_arg_{line}_{col}_dq{deque_index}"
+                    deque_prelude.append(f"{prefix}Set {deque_arg_temp} to {deque_arg_text}.")
+                    deque_arg_text = deque_arg_temp
+                deque_arg_texts.append(deque_arg_text)
+            deque_entries: list[str] = []
+            deque_ok = True
+            for deque_index, deque_keyword in enumerate(expression.keywords):
+                lowered_deque_option = _render_expression_with_prelude(
+                    statement=statement, expression=deque_keyword.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_deque_option is None:
+                    deque_ok = False
+                    break
+                deque_option_prelude, deque_option_text = lowered_deque_option
+                deque_prelude.extend(deque_option_prelude)
+                if _has_nesting_hazard(deque_option_text):
+                    deque_option_temp = f"__ct_arg_{line}_{col}_dko{deque_index}"
+                    deque_prelude.append(f"{prefix}Set {deque_option_temp} to {deque_option_text}.")
+                    deque_option_text = deque_option_temp
+                deque_entries.append(f"{json.dumps(deque_keyword.arg)}: {deque_option_text}")
+            if deque_ok and deque_entries:
+                prelude.extend(deque_prelude)
+                return prelude, "new deque options using " + _join_call_arguments([
+                    "[" + ", ".join(deque_arg_texts) + "]",
+                    "{" + ", ".join(deque_entries) + "}",
+                ])
+        if (module_parts == ("collections", "defaultdict")
+                and len(expression.args) == 1
+                and not expression.keywords
+                and isinstance(expression.args[0], ast.Name)
+                and expression.args[0].id in {"list", "dict", "set", "int", "float", "str", "tuple"}):
+            return prelude, (
+                "new default map from builtin using "
+                + json.dumps(expression.args[0].id)
+            )
+        if (module_parts in {("urllib.parse", "urlencode"), ("urllib.parse", "parse_qs"), ("urllib.parse", "parse_qsl")}
+                and len(expression.args) == 1 and expression.keywords
+                and all(keyword.arg is not None for keyword in expression.keywords)):
+            urllib_helper_name = {
+                ("urllib.parse", "urlencode"): "encode url query options",
+                ("urllib.parse", "parse_qs"): "parse url query options",
+                ("urllib.parse", "parse_qsl"): "parse url query list options",
+            }[module_parts]
+            urllib_prelude: list[str] = []
+            lowered_url_value = _render_expression_with_prelude(
+                statement=statement, expression=expression.args[0], prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_url_value is None:
+                return None
+            url_value_prelude, url_value_text = lowered_url_value
+            urllib_prelude.extend(url_value_prelude)
+            if _has_nesting_hazard(url_value_text):
+                url_value_temp = f"__ct_arg_{line}_{col}_uv"
+                urllib_prelude.append(f"{prefix}Set {url_value_temp} to {url_value_text}.")
+                url_value_text = url_value_temp
+            urllib_entries: list[str] = []
+            urllib_ok = True
+            for urllib_index, urllib_keyword in enumerate(expression.keywords):
+                lowered_urllib_option = _render_expression_with_prelude(
+                    statement=statement, expression=urllib_keyword.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_urllib_option is None:
+                    urllib_ok = False
+                    break
+                urllib_option_prelude, urllib_option_text = lowered_urllib_option
+                urllib_prelude.extend(urllib_option_prelude)
+                if _has_nesting_hazard(urllib_option_text):
+                    urllib_option_temp = f"__ct_arg_{line}_{col}_uo{urllib_index}"
+                    urllib_prelude.append(f"{prefix}Set {urllib_option_temp} to {urllib_option_text}.")
+                    urllib_option_text = urllib_option_temp
+                urllib_entries.append(f"{json.dumps(urllib_keyword.arg)}: {urllib_option_text}")
+            if urllib_ok and urllib_entries:
+                prelude.extend(urllib_prelude)
+                return prelude, urllib_helper_name + " using " + _join_call_arguments([
+                    url_value_text,
+                    "{" + ", ".join(urllib_entries) + "}",
+                ])
+        if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk"), ("dataclasses", "replace")}:
             helper_name = {
                 ("os", "makedirs"): "make directories",
                 ("json", "dump"): "write json value to file",
                 ("os", "walk"): "walk directory",
+                ("dataclasses", "replace"): "replace dataclass fields",
             }[module_parts]
             required_count = 2 if module_parts == ("json", "dump") else 1
             if (len(expression.args) != required_count
@@ -7588,13 +7927,36 @@ def _render_expression_with_prelude(
                 return prelude, path_call
             if (isinstance(expression.func.value, ast.Name)
                     and expression.func.value.id == "self"
-                    and not expanded_keywords
                     and expression.func.attr not in _RENDERING_CLASS_METHODS):
-                return prelude, (
-                    "call method using self, "
-                    + json.dumps(expression.func.attr)
-                    + ", [" + ", ".join(rendered_args) + "]"
-                )
+                prelude_positional = rendered_args[:len(expanded_args)]
+                prelude_keyword_entries: list[str] = []
+                prelude_keywords_ok = True
+                for prelude_keyword_text in rendered_args[len(expanded_args):]:
+                    prelude_keyword_name, prelude_keyword_sep, prelude_keyword_value = (
+                        prelude_keyword_text.partition(" as ")
+                    )
+                    if not prelude_keyword_sep:
+                        prelude_keywords_ok = False
+                        break
+                    prelude_keyword_entries.append(
+                        f"{json.dumps(prelude_keyword_name)}: {prelude_keyword_value}"
+                    )
+                if prelude_keywords_ok:
+                    if not prelude_keyword_entries:
+                        return prelude, (
+                            "call method using self, "
+                            + json.dumps(expression.func.attr)
+                            + ", [" + ", ".join(prelude_positional) + "]"
+                        )
+                    return prelude, (
+                        "call method with options using "
+                        + _join_call_arguments([
+                            "self",
+                            json.dumps(expression.func.attr),
+                            "[" + ", ".join(prelude_positional) + "]",
+                            "{" + ", ".join(prelude_keyword_entries) + "}",
+                        ])
+                    )
             if not expanded_keywords and expression.func.attr not in _CLASS_METHOD_NAMES:
                 if (isinstance(expression.func.value, ast.Name)
                         and expression.func.value.id in _COMPILED_PATTERN_NAMES):
@@ -8509,6 +8871,8 @@ def _flatten_call_chain(
     own_signature = local_function_signatures.get(call.func.id)
     if own_signature is not None and len(own_signature.parameter_names) != 1:
         return None
+    if call.func.id in _FROM_IMPORTS or call.func.id in _MODULE_ALIASES:
+        return None
     current_seed = call.args[0]
     step_names = [_render_function_name(call.func.id)]
     while isinstance(current_seed, ast.Call):
@@ -8518,6 +8882,8 @@ def _flatten_call_chain(
             return None
         step_signature = local_function_signatures.get(current_seed.func.id)
         if step_signature is not None and len(step_signature.parameter_names) != 1:
+            return None
+        if current_seed.func.id in _FROM_IMPORTS or current_seed.func.id in _MODULE_ALIASES:
             return None
         step_names.append(_render_function_name(current_seed.func.id))
         current_seed = current_seed.args[0]
@@ -8721,6 +9087,9 @@ def _collect_imported_libraries(
                 if root == "abc":
                     continue
                 if root == "dataclasses":
+                    imported.add("stdlib")
+                    bound_name = alias.asname or root
+                    _MODULE_ALIASES[bound_name] = "dataclasses"
                     continue
                 bound_name = alias.asname or root
                 if effective_root is not None:
@@ -8792,13 +9161,39 @@ def _collect_imported_libraries(
                     )
             continue
         if root == "dataclasses":
-            if all(alias.name in {"dataclass", "field"} for alias in statement.names):
-                continue
-            _add_unsupported(
-                unsupported,
-                statement,
-                f"Imported names are not translated: {statement.module}.",
-            )
+            for alias in statement.names:
+                local_name = alias.asname or alias.name
+                if alias.name in {"dataclass", "field"}:
+                    continue
+                if alias.name in {"replace", "asdict", "is_dataclass", "fields"}:
+                    _FROM_IMPORTS[local_name] = ("dataclasses", alias.name)
+                    imported.add("stdlib")
+                    continue
+                if local_name in used_names:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        f"Imported names are not translated: {statement.module}.",
+                    )
+            continue
+        if statement.module == "collections.abc":
+            abc_type_names = {
+                "Callable", "Mapping", "MutableMapping", "Sequence",
+                "MutableSequence", "Iterable", "Iterator", "Generator",
+                "Hashable", "Sized", "Container", "Set", "MutableSet",
+                "Awaitable", "Coroutine", "AsyncIterator", "AsyncIterable",
+            }
+            for alias in statement.names:
+                local_name = alias.asname or alias.name
+                if alias.name in abc_type_names:
+                    _TYPING_ONLY_NAMES.add(local_name)
+                    continue
+                if local_name in used_names:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        f"Imported names are not translated: {statement.module}.",
+                    )
             continue
         if statement.module == "typing":
             if any(alias.name == "*" for alias in statement.names):

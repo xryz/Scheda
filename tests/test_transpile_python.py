@@ -3815,3 +3815,103 @@ def test_transpile_python_source_lowers_staticmethod_abstractmethod_and_mixin_di
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == 14 + 6 + 1
+
+
+def test_transpile_python_source_lowers_collections_helpers() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from collections import Counter, deque, defaultdict, OrderedDict\n"
+        "\n"
+        "\n"
+        "def run(items):\n"
+        "    c = Counter(items)\n"
+        "    dq = deque(items, maxlen=3)\n"
+        "    dd = defaultdict(list)\n"
+        "    dd[\"a\"].append(1)\n"
+        "    od = OrderedDict([(\"x\", 1)])\n"
+        "    return c[\"a\"] + len(dq) + dd[\"a\"][0] + od[\"x\"]\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Set c to new counter from using items." in result.cleartext
+    assert '  Set dq to new deque options using [items], {"maxlen": 3}.' in result.cleartext
+    assert '  Set dd to new default map from builtin using "list".' in result.cleartext
+    assert "  Set od to new ordered map from using " in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"](["a", "b"]) == 5
+
+
+def test_transpile_python_source_lowers_urllib_parse_and_request(tmp_path) -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from urllib.parse import urlparse, urlsplit, quote, unquote, urlencode, parse_qs, urljoin\n"
+        "import urllib.request\n"
+        "\n"
+        "\n"
+        "def run(url):\n"
+        "    p = urlparse(url)\n"
+        "    s = urlsplit(url)\n"
+        "    q = urlencode({\"a\": \"x y\", \"b\": 2})\n"
+        "    parsed = parse_qs(q)\n"
+        "    enc = quote(\"a b/c\", \"/\")\n"
+        "    return p.netloc + \"|\" + s.scheme + \"|\" + parsed[\"a\"][0] + \"|\" + unquote(enc) + \"|\" + urljoin(url, \"/x\")\n"
+        "\n"
+        "\n"
+        "def fetch(url):\n"
+        "    req = urllib.request.Request(url, headers={\"X-Test\": \"1\"})\n"
+        "    with urllib.request.urlopen(req, timeout=5) as response:\n"
+        "        return response.read().decode(\"utf-8\")\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Set p to parse url using url." in result.cleartext
+    assert "  Set q to encode url query using " in result.cleartext
+    assert "  Set req to new http request using [url], {\"headers\": {\"X-Test\": \"1\"}}." in result.cleartext
+    assert "  With open url request using [req], {\"timeout\": 5} as response:" in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert (
+        namespace["run"]("https://example.com/p?x=1")
+        == "example.com|https|x y|a b/c|https://example.com/x"
+    )
+    sample = tmp_path / "sample.txt"
+    sample.write_text("hello", encoding="utf-8")
+    assert namespace["fetch"](sample.as_uri()) == "hello"
+
+
+def test_transpile_python_source_lowers_dataclass_helpers() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from dataclasses import dataclass, replace, asdict, is_dataclass, fields\n"
+        "\n"
+        "\n"
+        "@dataclass\n"
+        "class Point:\n"
+        "    x: int\n"
+        "    y: int\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    p = Point(1, 2)\n"
+        "    q = replace(p, x=5)\n"
+        "    d = asdict(q)\n"
+        "    return d[\"x\"] + len(fields(q)) + (10 if is_dataclass(q) else 0)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Field ct_dataclass_marker as boolean, default true." in result.cleartext
+    assert '  Set q to replace dataclass fields using p, {"x": 5}.' in result.cleartext
+    assert "  Set d to dataclass as dict using q." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 17

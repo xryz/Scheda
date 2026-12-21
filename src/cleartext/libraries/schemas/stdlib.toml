@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import socket", "import sqlite3", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import socket", "import sqlite3", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request", "import collections", "import copy", "import dataclasses", "import urllib.parse", "import urllib.error"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -103,6 +103,81 @@ def _ct_replace_all(container, values):
 
 def _ct_call_method(receiver, name, arguments):
     return getattr(receiver, name)(*list(arguments))
+
+
+def _ct_call_method_with_options(receiver, name, arguments, options):
+    return getattr(receiver, name)(*list(arguments), **dict(options))
+
+
+def _ct_deque(arguments, options):
+    return collections.deque(*list(arguments), **dict(options))
+
+
+def _ct_urlopen(positional, options):
+    return urllib.request.urlopen(*list(positional), **dict(options))
+
+
+def _ct_url_request(positional, options):
+    return urllib.request.Request(*list(positional), **dict(options))
+
+
+class _CtFieldInfo:
+    def __init__(self, name):
+        self.name = name
+        self.type = "unknown"
+        self.default = None
+        self.default_factory = None
+        self.metadata = {}
+
+
+def _ct_is_dataclass(value):
+    return bool(dataclasses.is_dataclass(value) or getattr(value, "ct_dataclass_marker", False))
+
+
+def _ct_plain_value(value):
+    if isinstance(value, list):
+        return [_ct_plain_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _ct_plain_value(item) for key, item in value.items()}
+    if hasattr(value, "__dict__") and not isinstance(value, (str, bytes, int, float, bool)):
+        return {
+            key: _ct_plain_value(item)
+            for key, item in vars(value).items()
+            if key != "ct_dataclass_marker"
+        }
+    return value
+
+
+def _ct_dataclass_as_dict(value):
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.asdict(value)
+    if hasattr(value, "__dict__"):
+        return {
+            key: _ct_plain_value(item)
+            for key, item in vars(value).items()
+            if key != "ct_dataclass_marker"
+        }
+    raise TypeError("asdict() should be called on dataclass instances")
+
+
+def _ct_replace_dataclass(value, changes):
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.replace(value, **dict(changes))
+    new_value = copy.copy(value)
+    for key, item in dict(changes).items():
+        setattr(new_value, key, item)
+    return new_value
+
+
+def _ct_dataclass_fields(value):
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return list(dataclasses.fields(value))
+    names = (
+        [key for key in vars(value) if key != "ct_dataclass_marker"]
+        if hasattr(value, "__dict__")
+        else []
+    )
+    return [_CtFieldInfo(name) for name in names]
 
 
 def _ct_module_globals():
@@ -4164,3 +4239,401 @@ symbol_name = "stdlib.read_attribute"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = 'getattr({arg0}, {arg1})'
+
+# --- Python module story (2026-12-21): collections, dataclasses helpers, urllib.parse ---
+
+[[functions]]
+source_name = "new counter"
+category = "module story"
+concepts = ["collections.Counter"]
+keywords = ["collections", "Counter"]
+examples = ["Set c to new counter."]
+symbol_name = "stdlib.new_counter"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'collections.Counter()'
+
+[[functions]]
+source_name = "new counter from"
+category = "module story"
+concepts = ["collections.Counter from iterable"]
+keywords = ["collections", "Counter"]
+examples = ["Set c to new counter from using items."]
+symbol_name = "stdlib.new_counter_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'collections.Counter({arg0})'
+
+[[functions]]
+source_name = "new deque"
+category = "module story"
+concepts = ["collections.deque"]
+keywords = ["collections", "deque"]
+examples = ["Set dq to new deque."]
+symbol_name = "stdlib.new_deque"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'collections.deque()'
+
+[[functions]]
+source_name = "new deque from"
+category = "module story"
+concepts = ["collections.deque from iterable"]
+keywords = ["collections", "deque"]
+examples = ["Set dq to new deque from using items."]
+symbol_name = "stdlib.new_deque_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'collections.deque({arg0})'
+
+[[functions]]
+source_name = "new deque options"
+category = "module story"
+concepts = ["collections.deque with options"]
+keywords = ["collections", "deque", "maxlen"]
+examples = ['Set dq to new deque options using [], {"maxlen": 5}.']
+symbol_name = "stdlib.new_deque_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_deque({arg0}, {arg1})'
+
+[[functions]]
+source_name = "new default map from builtin"
+category = "module story"
+concepts = ["collections.defaultdict with builtin factory"]
+keywords = ["collections", "defaultdict"]
+examples = ['Set m to new default map from builtin using "list".']
+symbol_name = "stdlib.new_default_map_from_builtin"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'collections.defaultdict(getattr(builtins, {arg0}))'
+
+[[functions]]
+source_name = "new default map"
+category = "module story"
+concepts = ["collections.defaultdict"]
+keywords = ["collections", "defaultdict"]
+examples = ["Set m to new default map using factory."]
+symbol_name = "stdlib.new_default_map"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'collections.defaultdict({arg0})'
+
+[[functions]]
+source_name = "new ordered map"
+category = "module story"
+concepts = ["collections.OrderedDict"]
+keywords = ["collections", "OrderedDict"]
+examples = ["Set m to new ordered map."]
+symbol_name = "stdlib.new_ordered_map"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'collections.OrderedDict()'
+
+[[functions]]
+source_name = "new ordered map from"
+category = "module story"
+concepts = ["collections.OrderedDict from pairs"]
+keywords = ["collections", "OrderedDict"]
+examples = ["Set m to new ordered map from using pairs."]
+symbol_name = "stdlib.new_ordered_map_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'collections.OrderedDict({arg0})'
+
+[[functions]]
+source_name = "dataclass as dict"
+category = "module story"
+concepts = ["dataclasses.asdict"]
+keywords = ["dataclasses", "asdict"]
+examples = ["Set d to dataclass as dict using obj."]
+symbol_name = "stdlib.dataclass_as_dict"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_dataclass_as_dict({arg0})'
+
+[[functions]]
+source_name = "replace dataclass fields"
+category = "module story"
+concepts = ["dataclasses.replace"]
+keywords = ["dataclasses", "replace"]
+examples = ['Set copy to replace dataclass fields using obj, {"a": 1}.']
+symbol_name = "stdlib.replace_dataclass_fields"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_replace_dataclass({arg0}, {arg1})'
+
+[[functions]]
+source_name = "is dataclass"
+category = "module story"
+concepts = ["dataclasses.is_dataclass"]
+keywords = ["dataclasses", "is_dataclass"]
+examples = ["Set flag to is dataclass using obj."]
+symbol_name = "stdlib.is_dataclass"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = '_ct_is_dataclass({arg0})'
+
+[[functions]]
+source_name = "dataclass fields"
+category = "module story"
+concepts = ["dataclasses.fields"]
+keywords = ["dataclasses", "fields"]
+examples = ["Set entries to dataclass fields using obj."]
+symbol_name = "stdlib.dataclass_fields"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = '_ct_dataclass_fields({arg0})'
+
+[[functions]]
+source_name = "parse url"
+category = "module story"
+concepts = ["urllib.parse.urlparse"]
+keywords = ["urllib", "urlparse"]
+examples = ["Set parts to parse url using text."]
+symbol_name = "stdlib.parse_url"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'urllib.parse.urlparse({arg0})'
+
+[[functions]]
+source_name = "parse url with default scheme"
+category = "module story"
+concepts = ["urllib.parse.urlparse with scheme"]
+keywords = ["urllib", "urlparse"]
+examples = ['Set parts to parse url with default scheme using text and "https".']
+symbol_name = "stdlib.parse_url_with_default_scheme"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'urllib.parse.urlparse({arg0}, {arg1})'
+
+[[functions]]
+source_name = "parse url split"
+category = "module story"
+concepts = ["urllib.parse.urlsplit"]
+keywords = ["urllib", "urlsplit"]
+examples = ["Set parts to parse url split using text."]
+symbol_name = "stdlib.parse_url_split"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'urllib.parse.urlsplit({arg0})'
+
+[[functions]]
+source_name = "parse url split with default scheme"
+category = "module story"
+concepts = ["urllib.parse.urlsplit with scheme"]
+keywords = ["urllib", "urlsplit"]
+examples = ['Set parts to parse url split with default scheme using text and "https".']
+symbol_name = "stdlib.parse_url_split_with_default_scheme"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'urllib.parse.urlsplit({arg0}, {arg1})'
+
+[[functions]]
+source_name = "quote url text"
+category = "module story"
+concepts = ["urllib.parse.quote"]
+keywords = ["urllib", "quote"]
+examples = ["Set encoded to quote url text using text."]
+symbol_name = "stdlib.quote_url_text"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'urllib.parse.quote({arg0})'
+
+[[functions]]
+source_name = "quote url text safe"
+category = "module story"
+concepts = ["urllib.parse.quote with safe"]
+keywords = ["urllib", "quote", "safe"]
+examples = ['Set encoded to quote url text safe using text and "/".']
+symbol_name = "stdlib.quote_url_text_safe"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = 'urllib.parse.quote({arg0}, {arg1})'
+
+[[functions]]
+source_name = "unquote url text"
+category = "module story"
+concepts = ["urllib.parse.unquote"]
+keywords = ["urllib", "unquote"]
+examples = ["Set decoded to unquote url text using text."]
+symbol_name = "stdlib.unquote_url_text"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'urllib.parse.unquote({arg0})'
+
+[[functions]]
+source_name = "encode url query"
+category = "module story"
+concepts = ["urllib.parse.urlencode"]
+keywords = ["urllib", "urlencode"]
+examples = ["Set query to encode url query using pairs."]
+symbol_name = "stdlib.encode_url_query"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'urllib.parse.urlencode({arg0})'
+
+[[functions]]
+source_name = "encode url query options"
+category = "module story"
+concepts = ["urllib.parse.urlencode with options"]
+keywords = ["urllib", "urlencode", "doseq"]
+examples = ['Set query to encode url query options using pairs, {"doseq": true}.']
+symbol_name = "stdlib.encode_url_query_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = 'urllib.parse.urlencode({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "parse url query"
+category = "module story"
+concepts = ["urllib.parse.parse_qs"]
+keywords = ["urllib", "parse_qs"]
+examples = ["Set values to parse url query using query."]
+symbol_name = "stdlib.parse_url_query"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'urllib.parse.parse_qs({arg0})'
+
+[[functions]]
+source_name = "parse url query options"
+category = "module story"
+concepts = ["urllib.parse.parse_qs with options"]
+keywords = ["urllib", "parse_qs"]
+examples = ['Set values to parse url query options using query, {"keep_blank_values": true}.']
+symbol_name = "stdlib.parse_url_query_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'urllib.parse.parse_qs({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "parse url query list"
+category = "module story"
+concepts = ["urllib.parse.parse_qsl"]
+keywords = ["urllib", "parse_qsl"]
+examples = ["Set pairs to parse url query list using query."]
+symbol_name = "stdlib.parse_url_query_list"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'urllib.parse.parse_qsl({arg0})'
+
+[[functions]]
+source_name = "parse url query list options"
+category = "module story"
+concepts = ["urllib.parse.parse_qsl with options"]
+keywords = ["urllib", "parse_qsl"]
+examples = ['Set pairs to parse url query list options using query, {"keep_blank_values": true}.']
+symbol_name = "stdlib.parse_url_query_list_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'urllib.parse.parse_qsl({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "join url"
+category = "module story"
+concepts = ["urllib.parse.urljoin"]
+keywords = ["urllib", "urljoin"]
+examples = ["Set full to join url using base and path."]
+symbol_name = "stdlib.join_url"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = 'urllib.parse.urljoin({arg0}, {arg1})'
+
+[[functions]]
+source_name = "build url split"
+category = "module story"
+concepts = ["urllib.parse.urlunsplit"]
+keywords = ["urllib", "urlunsplit"]
+examples = ["Set text to build url split using parts."]
+symbol_name = "stdlib.build_url_split"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'urllib.parse.urlunsplit({arg0})'
+
+[[functions]]
+source_name = "build url"
+category = "module story"
+concepts = ["urllib.parse.urlunparse"]
+keywords = ["urllib", "urlunparse"]
+examples = ["Set text to build url using parts."]
+symbol_name = "stdlib.build_url"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'urllib.parse.urlunparse({arg0})'
+
+[[functions]]
+source_name = "http error type"
+category = "module story"
+concepts = ["urllib.error.HTTPError"]
+keywords = ["urllib", "HTTPError"]
+examples = ["Set kind to http error type."]
+symbol_name = "stdlib.http_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'urllib.error.HTTPError'
+
+[[functions]]
+source_name = "url error type"
+category = "module story"
+concepts = ["urllib.error.URLError"]
+keywords = ["urllib", "URLError"]
+examples = ["Set kind to url error type."]
+symbol_name = "stdlib.url_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'urllib.error.URLError'
+
+[[functions]]
+source_name = "mapped items"
+category = "module story"
+concepts = ["python map builtin"]
+keywords = ["map", "transform", "iterate"]
+examples = ["Set out to mapped items using callback fn and items."]
+symbol_name = "stdlib.mapped_items"
+parameter_types = ["unknown", "unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(map({arg0}, {arg1}))'
+
+[[functions]]
+source_name = "filtered items"
+category = "module story"
+concepts = ["python filter builtin"]
+keywords = ["filter", "select", "iterate"]
+examples = ["Set out to filtered items using callback fn and items."]
+symbol_name = "stdlib.filtered_items"
+parameter_types = ["unknown", "unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(filter({arg0}, {arg1}))'
+
+[[functions]]
+source_name = "call method with options"
+category = "module story"
+concepts = ["dynamic method invocation with options"]
+keywords = ["method", "call", "dynamic", "options"]
+examples = ['Set r to call method with options using obj, "run", [1], {"flag": true}.']
+symbol_name = "stdlib.call_method_with_options"
+parameter_types = ["unknown", "unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_call_method_with_options({arg0}, {arg1}, {arg2}, {arg3})'
+
+[[functions]]
+source_name = "open url request"
+category = "module story"
+concepts = ["urllib.request.urlopen"]
+keywords = ["urllib", "urlopen", "request"]
+examples = ["Set response to open url request using url, []."]
+symbol_name = "stdlib.open_url_request"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_urlopen({arg0}, {arg1})'
+
+[[functions]]
+source_name = "new http request"
+category = "module story"
+concepts = ["urllib.request.Request"]
+keywords = ["urllib", "Request", "http"]
+examples = ["Set request to new http request using url, []."]
+symbol_name = "stdlib.new_http_request"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_url_request({arg0}, {arg1})'
