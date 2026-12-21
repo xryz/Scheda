@@ -3110,3 +3110,34 @@ def test_transpile_python_source_lowers_threading_primitives() -> None:
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() is True
+
+
+def test_transpile_python_source_lowers_subprocess_calls() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import subprocess\n"
+        "import sys\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    done = subprocess.run([sys.executable, \"-c\", \"print('hello')\"], capture_output=True, text=True, check=False)\n"
+        "    code = subprocess.call([sys.executable, \"-c\", \"pass\"])\n"
+        "    out = subprocess.check_output([sys.executable, \"-c\", \"print('hi')\"], text=True)\n"
+        "    proc = subprocess.Popen([sys.executable, \"-c\", \"pass\"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)\n"
+        "    proc.wait()\n"
+        "    return (done.stdout.strip() == \"hello\" and done.returncode == 0 and code == 0\n"
+        "            and out.strip() == \"hi\" and proc.returncode == 0)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert '  Set done to run process using [' in result.cleartext
+    assert '{"capture_output": true, "text": true, "check": false}.' in result.cleartext
+    assert '  Set code to call command using [' in result.cleartext
+    assert '  Set out to command output using [' in result.cleartext
+    assert '  Set proc to start process using [' in result.cleartext
+    assert '{"stdout": pipe option, "stderr": devnull option}.' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() is True

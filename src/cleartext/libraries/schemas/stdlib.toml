@@ -2513,3 +2513,93 @@ symbol_name = "stdlib.new_thread"
 parameter_types = ["unknown", "unknown", "unknown", "unknown", "unknown"]
 return_type = "unknown"
 python_expression = 'threading.Thread(target={arg0}, args={arg1}, kwargs={arg2}, daemon={arg3}, name={arg4})'
+
+# --- Python module story (2026-12-21): subprocess ---
+
+[[functions]]
+source_name = "run process"
+category = "process"
+concepts = ["command execution"]
+keywords = ["subprocess", "run"]
+examples = ["Set result to run command using [\"git\", \"status\"] and {}."]
+symbol_name = "stdlib.run_process"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'subprocess.run({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "start process"
+category = "process"
+concepts = ["process start"]
+keywords = ["subprocess", "Popen"]
+examples = ["Set proc to start process using [\"git\", \"status\"] and {}."]
+symbol_name = "stdlib.start_process"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'subprocess.Popen({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "command output"
+category = "process"
+concepts = ["command captured output"]
+keywords = ["subprocess", "check_output"]
+examples = ["Set out to command output using [\"git\", \"status\"] and {\"text\": true}."]
+symbol_name = "stdlib.command_output"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'subprocess.check_output({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "check command"
+category = "process"
+concepts = ["command checked execution"]
+keywords = ["subprocess", "check_call"]
+examples = ["Set code to check command using [\"git\", \"status\"] and {}."]
+symbol_name = "stdlib.check_command"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'subprocess.check_call({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "call command"
+category = "process"
+concepts = ["command return code"]
+keywords = ["subprocess", "call"]
+examples = ["Set code to call command using [\"git\", \"status\"] and {}."]
+symbol_name = "stdlib.call_command"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'subprocess.call({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "pipe option"
+category = "process"
+concepts = ["subprocess pipe sentinel"]
+keywords = ["subprocess", "PIPE"]
+examples = ["Set option to pipe option."]
+symbol_name = "stdlib.pipe_option"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'subprocess.PIPE'
+
+[[functions]]
+source_name = "devnull option"
+category = "process"
+concepts = ["subprocess devnull sentinel"]
+keywords = ["subprocess", "DEVNULL"]
+examples = ["Set option to devnull option."]
+symbol_name = "stdlib.devnull_option"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'subprocess.DEVNULL'
+
+[[functions]]
+source_name = "merged output option"
+category = "process"
+concepts = ["subprocess stdout merge sentinel"]
+keywords = ["subprocess", "STDOUT"]
+examples = ["Set option to merged output option."]
+symbol_name = "stdlib.merged_output_option"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'subprocess.STDOUT'

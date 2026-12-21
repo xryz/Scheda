@@ -63,7 +63,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
-    "threading",
+    "threading", "subprocess",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -94,6 +94,8 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("subprocess", "run"), ("subprocess", "Popen"), ("subprocess", "check_output"),
+    ("subprocess", "check_call"), ("subprocess", "call"),
     ("threading", "Lock"), ("threading", "RLock"), ("threading", "Event"),
     ("threading", "local"), ("threading", "current_thread"),
     ("threading", "main_thread"), ("threading", "get_ident"),
@@ -126,6 +128,9 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "name"): "os name",
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
+    ("subprocess", "PIPE"): "pipe option",
+    ("subprocess", "DEVNULL"): "devnull option",
+    ("subprocess", "STDOUT"): "merged output option",
     ("uuid", "NAMESPACE_URL"): "uuid namespace url",
     ("uuid", "NAMESPACE_DNS"): "uuid namespace dns",
     ("uuid", "NAMESPACE_OID"): "uuid namespace oid",
@@ -1104,16 +1109,37 @@ def transpile_python_source(
                 and isinstance(call_node.func.value, ast.Attribute)):
             allowed_intermediate_attributes.add(id(call_node.func.value))
     exception_type_nodes: set[int] = set()
+    annotation_nodes: set[int] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Try):
             for handler in node.handlers:
                 if handler.type is not None:
                     for sub_node in ast.walk(handler.type):
                         exception_type_nodes.add(id(sub_node))
+        annotation_expressions: list[ast.expr] = []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for annotation_argument in [
+                *node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs,
+            ]:
+                if annotation_argument.annotation is not None:
+                    annotation_expressions.append(annotation_argument.annotation)
+            if node.args.vararg is not None and node.args.vararg.annotation is not None:
+                annotation_expressions.append(node.args.vararg.annotation)
+            if node.args.kwarg is not None and node.args.kwarg.annotation is not None:
+                annotation_expressions.append(node.args.kwarg.annotation)
+            if node.returns is not None:
+                annotation_expressions.append(node.returns)
+        elif isinstance(node, ast.AnnAssign) and node.annotation is not None:
+            annotation_expressions.append(node.annotation)
+        for annotation_expression in annotation_expressions:
+            for sub_node in ast.walk(annotation_expression):
+                annotation_nodes.add(id(sub_node))
     for attribute_node in ast.walk(tree):
         if not isinstance(attribute_node, ast.Attribute):
             continue
         if id(attribute_node) in exception_type_nodes:
+            continue
+        if id(attribute_node) in annotation_nodes:
             continue
         attribute_path = _imported_module_path(attribute_node)
         if attribute_path is None or "." not in attribute_path:
@@ -3644,6 +3670,46 @@ def _render_expression(
                 "compile regular expression with flags using "
                 f"{rendered_pattern} and {flags_value}"
             )
+        if module_parts in {
+            ("subprocess", "run"), ("subprocess", "Popen"),
+            ("subprocess", "check_output"), ("subprocess", "check_call"),
+            ("subprocess", "call"),
+        }:
+            subprocess_helper = {
+                "run": "run process",
+                "Popen": "start process",
+                "check_output": "command output",
+                "check_call": "check command",
+                "call": "call command",
+            }[module_parts[1]]
+            if expression.args:
+                if len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
+                    return None
+                rendered_subprocess_command = _render_expression(
+                    expression.args[0], local_function_signatures
+                )
+                if (rendered_subprocess_command is None
+                        or _has_nesting_hazard(rendered_subprocess_command)):
+                    return None
+            else:
+                rendered_subprocess_command = "nil"
+            subprocess_option_entries: list[str] = []
+            for subprocess_keyword in expression.keywords:
+                if subprocess_keyword.arg is None:
+                    return None
+                rendered_subprocess_option = _render_expression(
+                    subprocess_keyword.value, local_function_signatures
+                )
+                if (rendered_subprocess_option is None
+                        or _has_nesting_hazard(rendered_subprocess_option)):
+                    return None
+                subprocess_option_entries.append(
+                    f"{json.dumps(subprocess_keyword.arg)}: {rendered_subprocess_option}"
+                )
+            subprocess_options = "{" + ", ".join(subprocess_option_entries) + "}"
+            return subprocess_helper + " using " + _join_call_arguments(
+                [rendered_subprocess_command, subprocess_options]
+            )
         if module_parts == ("threading", "Thread"):
             thread_keywords: dict[str, str] = {}
             thread_positional: str | None = None
@@ -5030,6 +5096,65 @@ def _render_expression_with_prelude(
             return pattern_prelude, (
                 "compile regular expression with flags using "
                 f"{pattern_text} and {flags_value}"
+            )
+        if module_parts in {
+            ("subprocess", "run"), ("subprocess", "Popen"),
+            ("subprocess", "check_output"), ("subprocess", "check_call"),
+            ("subprocess", "call"),
+        }:
+            subprocess_helper = {
+                "run": "run process",
+                "Popen": "start process",
+                "check_output": "command output",
+                "check_call": "check command",
+                "call": "call command",
+            }[module_parts[1]]
+            subprocess_prelude: list[str] = []
+            if expression.args:
+                if len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
+                    return None
+                lowered_subprocess_command = _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[0], prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_subprocess_command is None:
+                    return None
+                command_prelude, command_text = lowered_subprocess_command
+                subprocess_prelude.extend(command_prelude)
+                command_temp = f"__ct_arg_{line}_{col}_0"
+                subprocess_prelude.append(
+                    f"{prefix}Set {command_temp} to {command_text}."
+                )
+                rendered_subprocess_command = command_temp
+            else:
+                rendered_subprocess_command = "nil"
+            subprocess_option_entries: list[str] = []
+            for subprocess_index, subprocess_keyword in enumerate(
+                expression.keywords, start=1
+            ):
+                if subprocess_keyword.arg is None:
+                    return None
+                lowered_subprocess_option = _render_expression_with_prelude(
+                    statement=statement, expression=subprocess_keyword.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_subprocess_option is None:
+                    return None
+                option_prelude, option_text = lowered_subprocess_option
+                subprocess_prelude.extend(option_prelude)
+                option_temp = f"__ct_arg_{line}_{col}_{subprocess_index}"
+                subprocess_prelude.append(
+                    f"{prefix}Set {option_temp} to {option_text}."
+                )
+                subprocess_option_entries.append(
+                    f"{json.dumps(subprocess_keyword.arg)}: {option_temp}"
+                )
+            subprocess_options = "{" + ", ".join(subprocess_option_entries) + "}"
+            prelude.extend(subprocess_prelude)
+            return prelude, subprocess_helper + " using " + _join_call_arguments(
+                [rendered_subprocess_command, subprocess_options]
             )
         if module_parts == ("threading", "Thread"):
             thread_prelude: list[str] = []
