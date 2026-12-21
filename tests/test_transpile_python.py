@@ -2899,6 +2899,33 @@ def test_transpile_python_source_checks_exception_types_with_isinstance() -> Non
     assert check(1) == "none"
 
 
+def test_transpile_python_source_lowers_vars_and_os_cpu_count() -> None:
+    from cleartext.compiler import compile_source
+
+    class Obj:
+        def __init__(self) -> None:
+            self.x = 1
+
+    source = (
+        "import os\n"
+        "\n"
+        "\n"
+        "def run(obj):\n"
+        "    fields = vars(obj)\n"
+        "    fields.setdefault(\"y\", 2)\n"
+        "    return [fields.get(\"x\"), fields.get(\"y\"), os.cpu_count() > 0]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Set fields to attributes of using obj." in result.cleartext
+    assert "cpu count is greater than 0" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"](Obj()) == [1, 2, True]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

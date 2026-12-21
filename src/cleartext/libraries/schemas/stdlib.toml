@@ -222,6 +222,10 @@ def _ct_module_globals():
             return frame.f_globals
         frame = frame.f_back
     return fallback
+
+
+def _ct_vars(value):
+    return vars(value)
 """
 
 [[functions]]
@@ -6957,3 +6961,25 @@ symbol_name = "stdlib.http_invalid_url_error_type"
 parameter_types = []
 return_type = "unknown"
 python_expression = '_ct_httpx().InvalidURL'
+
+[[functions]]
+source_name = "attributes of"
+category = "module story"
+concepts = ["python builtin vars mapping"]
+keywords = ["vars", "attributes", "object dictionary"]
+examples = ["Set fields to attributes of using object."]
+symbol_name = "stdlib.attributes_of"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "_ct_vars({arg0})"
+
+[[functions]]
+source_name = "cpu count"
+category = "module story"
+concepts = ["python os cpu_count"]
+keywords = ["os", "cpu_count"]
+examples = ["Set count to cpu count."]
+symbol_name = "stdlib.cpu_count"
+parameter_types = []
+return_type = "unknown"
+python_expression = "os.cpu_count()"

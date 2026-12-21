@@ -36,6 +36,7 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "chr": "from character code",
     "__import__": "import module",
     "globals": "module globals",
+    "vars": "attributes of",
     "setattr": "set property",
     "object": "blank",
     "tuple": "tuple from",
@@ -86,7 +87,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("re", "match"), ("re", "search"), ("re", "fullmatch"),
     ("re", "findall"), ("re", "sub"), ("re", "escape"), ("re", "compile"),
     ("re", "split"), ("re", "finditer"),
-    ("os", "getenv"), ("os", "getpid"),
+    ("os", "getenv"), ("os", "getpid"), ("os", "cpu_count"),
     ("os", "fdopen"),
     ("os", "getcwd"), ("os", "unlink"), ("os", "remove"),
     ("os", "replace"), ("os", "rename"),
@@ -436,6 +437,8 @@ def _module_call_shape(
         return "environment variable or", arguments
     if key == ("os", "getpid") and count == 0:
         return "pid", []
+    if key == ("os", "cpu_count") and count == 0:
+        return "cpu count", []
     if key == ("os.path", "join") and count == 2:
         return "path join", arguments
     if key == ("os.path", "join") and count == 3:
@@ -2127,7 +2130,7 @@ def transpile_python_source(
             and _imported_module_path(name_node.value) == "os.environ")
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
-            and (name_node.func.id in {"open", "SystemExit", "__import__", "globals", "input", "map", "filter"}
+            and (name_node.func.id in {"open", "SystemExit", "__import__", "globals", "vars", "input", "map", "filter"}
                  or (name_node.func.id in _BUILTIN_EXCEPTION_BASES
                      and id(name_node) not in raised_exception_calls)))
         or (isinstance(name_node, ast.Assign)
@@ -6277,7 +6280,7 @@ def _render_expression(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
-            if (function_id in {"compile", "exec", "eval", "locals", "vars"}
+            if (function_id in {"compile", "exec", "eval", "locals"}
                     and function_id not in local_function_signatures):
                 return None
             if function_id == "open":
@@ -8805,7 +8808,7 @@ def _render_expression_with_prelude(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
-            if (function_id in {"compile", "exec", "eval", "locals", "vars", "input"}
+            if (function_id in {"compile", "exec", "eval", "locals", "input"}
                     and function_id not in local_function_signatures):
                 return None
             if function_id == "open":
