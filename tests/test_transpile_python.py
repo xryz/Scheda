@@ -3055,6 +3055,38 @@ def test_transpile_python_source_lowers_dynamic_module_calls_with_keywords() -> 
     assert namespace["run"]() == ["&lt;a&gt;", "&lt;b&gt;"]
 
 
+def test_transpile_python_source_lowers_callback_options_and_starred_methods() -> None:
+    from cleartext.compiler import compile_source
+
+    class Logger:
+        def __init__(self) -> None:
+            self.rows: list[tuple[object, ...]] = []
+
+        def debug(self, *values: object) -> None:
+            self.rows.append(values)
+
+    source = (
+        "def run(logger, msg, args, fn, base):\n"
+        "    logger.debug(msg, *args)\n"
+        "    result = fn(\"k\", base_url=base)\n"
+        "    return result\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "invoke callback options using" in result.cleartext
+    assert "call method with options using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    logger = Logger()
+    output = namespace["run"](
+        logger, "m", [1, 2], lambda key, base_url=None: (key, base_url), "b"
+    )
+    assert output == ("k", "b")
+    assert logger.rows == [("m", 1, 2)]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

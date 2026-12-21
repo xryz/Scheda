@@ -2214,6 +2214,27 @@ def transpile_python_source(
                 for target in name_node.targets
             ))
         or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Attribute)
+            and (
+                any(
+                    isinstance(argument, ast.Starred)
+                    and not isinstance(argument.value, (ast.List, ast.Tuple))
+                    for argument in name_node.args
+                )
+                or any(
+                    keyword.arg is None
+                    and not (
+                        isinstance(keyword.value, ast.Dict)
+                        and all(
+                            isinstance(key, ast.Constant)
+                            and isinstance(key.value, str)
+                            for key in keyword.value.keys
+                        )
+                    )
+                    for keyword in name_node.keywords
+                )
+            ))
+        or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
             and name_node.func.id == "isinstance"
             and len(name_node.args) >= 2
@@ -7371,15 +7392,18 @@ def _render_dynamic_method_call_prelude(
     line: int,
     col: int,
 ) -> str | None:
+    nonliteral_starred = any(
+        isinstance(argument, ast.Starred)
+        and not isinstance(argument.value, (ast.List, ast.Tuple))
+        for argument in expression.args
+    )
     expanded_arguments: list[ast.expr] = []
-    for argument in expression.args:
-        if isinstance(argument, ast.Starred):
-            if isinstance(argument.value, (ast.List, ast.Tuple)):
+    if not nonliteral_starred:
+        for argument in expression.args:
+            if isinstance(argument, ast.Starred):
                 expanded_arguments.extend(argument.value.elts)
             else:
-                return None
-        else:
-            expanded_arguments.append(argument)
+                expanded_arguments.append(argument)
     temp_index = 0
 
     def hoist(node: ast.expr) -> str | None:
@@ -7397,12 +7421,39 @@ def _render_dynamic_method_call_prelude(
         prelude.append(f"{prefix}Set {temp_name} to {lowered_text}.")
         return temp_name
 
-    positional_temps: list[str] = []
-    for argument in expanded_arguments:
-        hoisted = hoist(argument)
-        if hoisted is None:
-            return None
-        positional_temps.append(hoisted)
+    if nonliteral_starred:
+        positional_temps = [f"__ct_margs_{line}_{col}"]
+        positional_list_text = positional_temps[0]
+        prelude.append(f"{prefix}Set {positional_temps[0]} to [].")
+        for argument in expression.args:
+            starred_argument = isinstance(argument, ast.Starred)
+            argument_expression = argument.value if starred_argument else argument
+            hoisted = hoist(argument_expression)
+            if hoisted is None:
+                return None
+            if starred_argument:
+                star_list_temp = f"__ct_starlist_{line}_{col}_{temp_index}"
+                temp_index += 1
+                prelude.append(
+                    f"{prefix}Set {star_list_temp} to list from using {hoisted}."
+                )
+                prelude.append(
+                    f"{prefix}Set {positional_temps[0]} to list joined using "
+                    f"{positional_temps[0]} and {star_list_temp}."
+                )
+            else:
+                prelude.append(
+                    f"{prefix}Set {positional_temps[0]} to list joined using "
+                    f"{positional_temps[0]} and [{hoisted}]."
+                )
+    else:
+        positional_temps = []
+        for argument in expanded_arguments:
+            hoisted = hoist(argument)
+            if hoisted is None:
+                return None
+            positional_temps.append(hoisted)
+        positional_list_text = "[" + ", ".join(positional_temps) + "]"
     chunks: list[str] = []
     pending: list[str] = []
     for keyword in expression.keywords:
@@ -7444,7 +7495,7 @@ def _render_dynamic_method_call_prelude(
     return "call method with options using " + _join_call_arguments([
         recv_temp,
         json.dumps(expression.func.attr),
-        "[" + ", ".join(positional_temps) + "]",
+        positional_list_text,
         options_text,
     ])
 
@@ -9188,14 +9239,34 @@ def _render_expression_with_prelude(
                     prompt_text = prompt_temp
                 return prelude, "read input line with prompt using " + prompt_text
             if _is_callback_call_name(function_id, local_function_signatures):
-                if expression.keywords:
-                    return None
-                if any(isinstance(argument, ast.Starred) for argument in expression.args):
-                    return None
-                callback_arguments: list[str] = []
+                has_starred = any(
+                    isinstance(argument, ast.Starred) for argument in expression.args
+                )
+                if not expression.keywords and not has_starred:
+                    callback_arguments: list[str] = []
+                    for callback_index, callback_argument in enumerate(expression.args):
+                        lowered_callback_argument = _render_expression_with_prelude(
+                            statement=statement, expression=callback_argument, prefix=prefix,
+                            indent=indent, in_function=in_function,
+                            local_function_signatures=local_function_signatures,
+                        )
+                        if lowered_callback_argument is None:
+                            return None
+                        callback_prelude, callback_text = lowered_callback_argument
+                        prelude.extend(callback_prelude)
+                        callback_temp = f"__ct_arg_{line}_{col}_{callback_index}"
+                        prelude.append(f"{prefix}Set {callback_temp} to {callback_text}.")
+                        callback_arguments.append(callback_temp)
+                    return prelude, _render_invoke_callback(function_id, callback_arguments)
+                callback_arguments_temp = f"__ct_cbargs_{line}_{col}"
+                prelude.append(f"{prefix}Set {callback_arguments_temp} to [].")
                 for callback_index, callback_argument in enumerate(expression.args):
+                    starred_argument = isinstance(callback_argument, ast.Starred)
+                    argument_expression = (
+                        callback_argument.value if starred_argument else callback_argument
+                    )
                     lowered_callback_argument = _render_expression_with_prelude(
-                        statement=statement, expression=callback_argument, prefix=prefix,
+                        statement=statement, expression=argument_expression, prefix=prefix,
                         indent=indent, in_function=in_function,
                         local_function_signatures=local_function_signatures,
                     )
@@ -9205,8 +9276,40 @@ def _render_expression_with_prelude(
                     prelude.extend(callback_prelude)
                     callback_temp = f"__ct_arg_{line}_{col}_{callback_index}"
                     prelude.append(f"{prefix}Set {callback_temp} to {callback_text}.")
-                    callback_arguments.append(callback_temp)
-                return prelude, _render_invoke_callback(function_id, callback_arguments)
+                    if starred_argument:
+                        starred_list_temp = f"__ct_starlist_{line}_{col}_{callback_index}"
+                        prelude.append(
+                            f"{prefix}Set {starred_list_temp} to list from using {callback_temp}."
+                        )
+                        prelude.append(
+                            f"{prefix}Set {callback_arguments_temp} to list joined using "
+                            f"{callback_arguments_temp} and {starred_list_temp}."
+                        )
+                    else:
+                        prelude.append(
+                            f"{prefix}Set {callback_arguments_temp} to list joined using "
+                            f"{callback_arguments_temp} and [{callback_temp}]."
+                        )
+                if expression.keywords:
+                    callback_options = _render_prelude_options_map(
+                        statement=statement,
+                        keywords=expression.keywords,
+                        prefix=prefix,
+                        indent=indent,
+                        in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                        prelude=prelude,
+                        line=line,
+                        col=col,
+                        temp_prefix="cbopt",
+                    )
+                    if callback_options is None:
+                        return None
+                else:
+                    callback_options = "{}"
+                return prelude, _render_invoke_callback_options(
+                    function_id, callback_arguments_temp, callback_options
+                )
             function_name = _render_function_name(function_id)
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id
@@ -9488,6 +9591,10 @@ def _render_expression_with_prelude(
                     + _join_call_arguments(variadic_method_texts)
                 )
             if any(
+                isinstance(argument, ast.Starred)
+                and not isinstance(argument.value, (ast.List, ast.Tuple))
+                for argument in expression.args
+            ) or any(
                 keyword.arg is None
                 and not (
                     isinstance(keyword.value, ast.Dict)
@@ -10132,6 +10239,17 @@ def _render_invoke_callback(
         f"invoke callback using {function_id} and ["
         + ", ".join(rendered_arguments)
         + "]"
+    )
+
+
+def _render_invoke_callback_options(
+    function_id: str,
+    arguments_text: str,
+    options_text: str,
+) -> str:
+    return (
+        "invoke callback options using "
+        + _join_call_arguments([function_id, arguments_text, options_text])
     )
 
 
