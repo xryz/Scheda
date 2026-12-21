@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import socket", "import sqlite3", "import stat", "import secrets", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request", "import collections", "import copy", "import dataclasses", "import urllib.parse", "import urllib.error"]
+python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import socket", "import sqlite3", "import stat", "import secrets", "import types", "import io", "import queue", "import itertools", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request", "import collections", "import copy", "import dataclasses", "import urllib.parse", "import urllib.error"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -5011,3 +5011,619 @@ symbol_name = "stdlib.other_rwx_mode"
 parameter_types = []
 return_type = "integer"
 python_expression = 'stat.S_IRWXO'
+
+[[functions]]
+source_name = "new simple namespace"
+category = "module story"
+concepts = ["types.SimpleNamespace"]
+keywords = ["types", "SimpleNamespace"]
+examples = ['Set ns to new simple namespace.']
+symbol_name = "stdlib.new_simple_namespace"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'types.SimpleNamespace()'
+
+[[functions]]
+source_name = "new simple namespace options"
+category = "module story"
+concepts = ["types.SimpleNamespace"]
+keywords = ["types", "SimpleNamespace"]
+examples = ['Set ns to new simple namespace options using opts.']
+symbol_name = "stdlib.new_simple_namespace_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'types.SimpleNamespace(**dict({arg0}))'
+
+[[functions]]
+source_name = "read only mapping"
+category = "module story"
+concepts = ["types.MappingProxyType"]
+keywords = ["types", "MappingProxyType"]
+examples = ['Set view to read only mapping using data.']
+symbol_name = "stdlib.read_only_mapping"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'types.MappingProxyType({arg0})'
+
+[[functions]]
+source_name = "new module object"
+category = "module story"
+concepts = ["types.ModuleType"]
+keywords = ["types", "ModuleType"]
+examples = ['Set mod to new module object using name.']
+symbol_name = "stdlib.new_module_object"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = 'types.ModuleType({arg0})'
+
+[[functions]]
+source_name = "function type"
+category = "module story"
+concepts = ["types.FunctionType"]
+keywords = ["types", "FunctionType"]
+examples = ['Set kind to function type.']
+symbol_name = "stdlib.function_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'types.FunctionType'
+
+[[functions]]
+source_name = "method type"
+category = "module story"
+concepts = ["types.MethodType"]
+keywords = ["types", "MethodType"]
+examples = ['Set kind to method type.']
+symbol_name = "stdlib.method_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'types.MethodType'
+
+[[functions]]
+source_name = "builtin function type"
+category = "module story"
+concepts = ["types.BuiltinFunctionType"]
+keywords = ["types", "BuiltinFunctionType"]
+examples = ['Set kind to builtin function type.']
+symbol_name = "stdlib.builtin_function_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'types.BuiltinFunctionType'
+
+[[functions]]
+source_name = "cell type"
+category = "module story"
+concepts = ["types.CellType"]
+keywords = ["types", "CellType"]
+examples = ['Set kind to cell type.']
+symbol_name = "stdlib.cell_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'types.CellType'
+
+[[functions]]
+source_name = "mapping proxy type"
+category = "module story"
+concepts = ["types.MappingProxyType"]
+keywords = ["types", "MappingProxyType"]
+examples = ['Set kind to mapping proxy type.']
+symbol_name = "stdlib.mapping_proxy_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'types.MappingProxyType'
+
+[[functions]]
+source_name = "new text buffer"
+category = "module story"
+concepts = ["io.StringIO"]
+keywords = ["io", "StringIO"]
+examples = ['Set stream to new text buffer.']
+symbol_name = "stdlib.new_text_buffer"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'io.StringIO()'
+
+[[functions]]
+source_name = "new text buffer from"
+category = "module story"
+concepts = ["io.StringIO"]
+keywords = ["io", "StringIO"]
+examples = ['Set stream to new text buffer from text.']
+symbol_name = "stdlib.new_text_buffer_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'io.StringIO({arg0})'
+
+[[functions]]
+source_name = "new bytes buffer"
+category = "module story"
+concepts = ["io.BytesIO"]
+keywords = ["io", "BytesIO"]
+examples = ['Set stream to new bytes buffer.']
+symbol_name = "stdlib.new_bytes_buffer"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'io.BytesIO()'
+
+[[functions]]
+source_name = "new bytes buffer from"
+category = "module story"
+concepts = ["io.BytesIO"]
+keywords = ["io", "BytesIO"]
+examples = ['Set stream to new bytes buffer from data.']
+symbol_name = "stdlib.new_bytes_buffer_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'io.BytesIO(_ct_bytes({arg0}))'
+
+[[functions]]
+source_name = "new queue"
+category = "module story"
+concepts = ["queue.Queue"]
+keywords = ["queue", "Queue"]
+examples = ['Set jobs to new queue.']
+symbol_name = "stdlib.new_queue"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'queue.Queue()'
+
+[[functions]]
+source_name = "new queue with size"
+category = "module story"
+concepts = ["queue.Queue"]
+keywords = ["queue", "Queue"]
+examples = ['Set jobs to new queue with size using 4.']
+symbol_name = "stdlib.new_queue_with_size"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'queue.Queue({arg0})'
+
+[[functions]]
+source_name = "new queue options"
+category = "module story"
+concepts = ["queue.Queue"]
+keywords = ["queue", "Queue"]
+examples = ['Set jobs to new queue options using opts.']
+symbol_name = "stdlib.new_queue_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'queue.Queue(**dict({arg0}))'
+
+[[functions]]
+source_name = "new simple queue"
+category = "module story"
+concepts = ["queue.SimpleQueue"]
+keywords = ["queue", "SimpleQueue"]
+examples = ['Set jobs to new simple queue.']
+symbol_name = "stdlib.new_simple_queue"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'queue.SimpleQueue()'
+
+[[functions]]
+source_name = "counting iterator"
+category = "module story"
+concepts = ["itertools.count"]
+keywords = ["itertools", "count"]
+examples = ['Set numbers to counting iterator.']
+symbol_name = "stdlib.counting_iterator"
+parameter_types = []
+return_type = "iterable[unknown]"
+python_expression = 'itertools.count()'
+
+[[functions]]
+source_name = "counting iterator from"
+category = "module story"
+concepts = ["itertools.count"]
+keywords = ["itertools", "count"]
+examples = ['Set numbers to counting iterator from using 1.']
+symbol_name = "stdlib.counting_iterator_from"
+parameter_types = ["integer"]
+return_type = "iterable[unknown]"
+python_expression = 'itertools.count({arg0})'
+
+[[functions]]
+source_name = "counting iterator step"
+category = "module story"
+concepts = ["itertools.count"]
+keywords = ["itertools", "count"]
+examples = ['Set numbers to counting iterator step using 1 and 2.']
+symbol_name = "stdlib.counting_iterator_step"
+parameter_types = ["integer", "integer"]
+return_type = "iterable[unknown]"
+python_expression = 'itertools.count({arg0}, {arg1})'
+
+[[functions]]
+source_name = "adjacent pairs"
+category = "module story"
+concepts = ["itertools.pairwise"]
+keywords = ["itertools", "pairwise"]
+examples = ['Set pairs to adjacent pairs using items.']
+symbol_name = "stdlib.adjacent_pairs"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = '[list(pair) for pair in itertools.pairwise({arg0})]'
+
+[[functions]]
+source_name = "chained sequences"
+category = "module story"
+concepts = ["itertools.chain"]
+keywords = ["itertools", "chain"]
+examples = ['Set all_items to chained sequences using parts.']
+symbol_name = "stdlib.chained_sequences"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(itertools.chain(*{arg0}))'
+
+[[functions]]
+source_name = "grouped items"
+category = "module story"
+concepts = ["itertools.groupby"]
+keywords = ["itertools", "groupby"]
+examples = ['Set groups to grouped items using items.']
+symbol_name = "stdlib.grouped_items"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = '[[key, list(group)] for key, group in itertools.groupby({arg0})]'
+
+[[functions]]
+source_name = "limited items"
+category = "module story"
+concepts = ["itertools.islice"]
+keywords = ["itertools", "islice"]
+examples = ['Set head to limited items using items and 2.']
+symbol_name = "stdlib.limited_items"
+parameter_types = ["unknown", "integer"]
+return_type = "iterable[unknown]"
+python_expression = 'list(itertools.islice({arg0}, {arg1}))'
+
+[[functions]]
+source_name = "limited items range"
+category = "module story"
+concepts = ["itertools.islice"]
+keywords = ["itertools", "islice"]
+examples = ['Set slice to limited items range using items, 1, and 3.']
+symbol_name = "stdlib.limited_items_range"
+parameter_types = ["unknown", "integer", "integer"]
+return_type = "iterable[unknown]"
+python_expression = 'list(itertools.islice({arg0}, {arg1}, {arg2}))'
+
+[[functions]]
+source_name = "limited items range step"
+category = "module story"
+concepts = ["itertools.islice"]
+keywords = ["itertools", "islice"]
+examples = ['Set slice to limited items range step using items, 1, 6, and 2.']
+symbol_name = "stdlib.limited_items_range_step"
+parameter_types = ["unknown", "integer", "integer", "integer"]
+return_type = "iterable[unknown]"
+python_expression = 'list(itertools.islice({arg0}, {arg1}, {arg2}, {arg3}))'
+
+[[functions]]
+source_name = "cartesian product"
+category = "module story"
+concepts = ["itertools.product"]
+keywords = ["itertools", "product"]
+examples = ['Set combos to cartesian product using parts.']
+symbol_name = "stdlib.cartesian_product"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = '[list(combo) for combo in itertools.product(*{arg0})]'
+
+[[functions]]
+source_name = "combinations of"
+category = "module story"
+concepts = ["itertools.combinations"]
+keywords = ["itertools", "combinations"]
+examples = ['Set pairs to combinations of using items and 2.']
+symbol_name = "stdlib.combinations_of"
+parameter_types = ["unknown", "integer"]
+return_type = "iterable[unknown]"
+python_expression = '[list(combo) for combo in itertools.combinations({arg0}, {arg1})]'
+
+[[functions]]
+source_name = "running totals"
+category = "module story"
+concepts = ["itertools.accumulate"]
+keywords = ["itertools", "accumulate"]
+examples = ['Set totals to running totals using items.']
+symbol_name = "stdlib.running_totals"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(itertools.accumulate({arg0}))'
+
+[[functions]]
+source_name = "install signal number handler"
+category = "module story"
+concepts = ["signal.signal"]
+keywords = ["signal", "signal"]
+examples = ['Set ok to install signal number handler using number and handler.']
+symbol_name = "stdlib.install_signal_number_handler"
+parameter_types = ["integer", "object"]
+return_type = "boolean"
+python_expression = '(signal.signal(int({arg0}), lambda *_: {arg1}()) or True)'
+
+[[functions]]
+source_name = "get signal handler"
+category = "module story"
+concepts = ["signal.getsignal"]
+keywords = ["signal", "getsignal"]
+examples = ['Set current to get signal handler using number.']
+symbol_name = "stdlib.get_signal_handler"
+parameter_types = ["integer"]
+return_type = "unknown"
+python_expression = 'signal.getsignal({arg0})'
+
+[[functions]]
+source_name = "raise signal number"
+category = "module story"
+concepts = ["signal.raise_signal"]
+keywords = ["signal", "raise_signal"]
+examples = ['Call raise signal number using number.']
+symbol_name = "stdlib.raise_signal_number"
+parameter_types = ["integer"]
+return_type = "boolean"
+python_expression = '(signal.raise_signal({arg0}) or True)'
+
+[[functions]]
+source_name = "alarm signal"
+category = "module story"
+concepts = ["signal.alarm"]
+keywords = ["signal", "alarm"]
+examples = ['Set previous to alarm signal using 5.']
+symbol_name = "stdlib.alarm_signal"
+parameter_types = ["integer"]
+return_type = "integer"
+python_expression = 'signal.alarm({arg0})'
+
+[[functions]]
+source_name = "term signal"
+category = "module story"
+concepts = ["signal.SIGTERM"]
+keywords = ["signal", "SIGTERM"]
+examples = ['Set number to term signal.']
+symbol_name = "stdlib.term_signal"
+parameter_types = []
+return_type = "integer"
+python_expression = 'signal.SIGTERM'
+
+[[functions]]
+source_name = "kill signal"
+category = "module story"
+concepts = ["signal.SIGKILL"]
+keywords = ["signal", "SIGKILL"]
+examples = ['Set number to kill signal.']
+symbol_name = "stdlib.kill_signal"
+parameter_types = []
+return_type = "integer"
+python_expression = 'signal.SIGKILL'
+
+[[functions]]
+source_name = "interrupt signal"
+category = "module story"
+concepts = ["signal.SIGINT"]
+keywords = ["signal", "SIGINT"]
+examples = ['Set number to interrupt signal.']
+symbol_name = "stdlib.interrupt_signal"
+parameter_types = []
+return_type = "integer"
+python_expression = 'signal.SIGINT'
+
+[[functions]]
+source_name = "hangup signal"
+category = "module story"
+concepts = ["signal.SIGHUP"]
+keywords = ["signal", "SIGHUP"]
+examples = ['Set number to hangup signal.']
+symbol_name = "stdlib.hangup_signal"
+parameter_types = []
+return_type = "integer"
+python_expression = 'signal.SIGHUP'
+
+[[functions]]
+source_name = "user one signal"
+category = "module story"
+concepts = ["signal.SIGUSR1"]
+keywords = ["signal", "SIGUSR1"]
+examples = ['Set number to user one signal.']
+symbol_name = "stdlib.user_one_signal"
+parameter_types = []
+return_type = "integer"
+python_expression = 'signal.SIGUSR1'
+
+[[functions]]
+source_name = "user two signal"
+category = "module story"
+concepts = ["signal.SIGUSR2"]
+keywords = ["signal", "SIGUSR2"]
+examples = ['Set number to user two signal.']
+symbol_name = "stdlib.user_two_signal"
+parameter_types = []
+return_type = "integer"
+python_expression = 'signal.SIGUSR2'
+
+[[functions]]
+source_name = "ignore signal"
+category = "module story"
+concepts = ["signal.SIG_IGN"]
+keywords = ["signal", "SIG_IGN"]
+examples = ['Set number to ignore signal.']
+symbol_name = "stdlib.ignore_signal"
+parameter_types = []
+return_type = "integer"
+python_expression = 'signal.SIG_IGN'
+
+[[functions]]
+source_name = "default signal"
+category = "module story"
+concepts = ["signal.SIG_DFL"]
+keywords = ["signal", "SIG_DFL"]
+examples = ['Set number to default signal.']
+symbol_name = "stdlib.default_signal"
+parameter_types = []
+return_type = "integer"
+python_expression = 'signal.SIG_DFL'
+
+[[functions]]
+source_name = "flock file descriptor"
+category = "module story"
+concepts = ["fcntl.flock"]
+keywords = ["fcntl", "flock"]
+examples = ['Set ok to flock file descriptor using fd and flags.']
+symbol_name = "stdlib.flock_file_descriptor"
+parameter_types = ["unknown", "integer"]
+return_type = "boolean"
+python_expression = '(fcntl.flock({arg0}, {arg1}) or True)'
+
+[[functions]]
+source_name = "descriptor ioctl"
+category = "module story"
+concepts = ["fcntl.ioctl"]
+keywords = ["fcntl", "ioctl"]
+examples = ['Set result to descriptor ioctl using fd and request.']
+symbol_name = "stdlib.descriptor_ioctl"
+parameter_types = ["unknown", "integer"]
+return_type = "unknown"
+python_expression = 'fcntl.ioctl({arg0}, {arg1})'
+
+[[functions]]
+source_name = "descriptor ioctl value"
+category = "module story"
+concepts = ["fcntl.ioctl"]
+keywords = ["fcntl", "ioctl"]
+examples = ['Set result to descriptor ioctl value using fd, request, and value.']
+symbol_name = "stdlib.descriptor_ioctl_value"
+parameter_types = ["unknown", "integer", "unknown"]
+return_type = "unknown"
+python_expression = 'fcntl.ioctl({arg0}, {arg1}, {arg2})'
+
+[[functions]]
+source_name = "descriptor fcntl"
+category = "module story"
+concepts = ["fcntl.fcntl"]
+keywords = ["fcntl", "fcntl"]
+examples = ['Set result to descriptor fcntl using fd and command.']
+symbol_name = "stdlib.descriptor_fcntl"
+parameter_types = ["unknown", "integer"]
+return_type = "unknown"
+python_expression = 'fcntl.fcntl({arg0}, {arg1})'
+
+[[functions]]
+source_name = "descriptor fcntl value"
+category = "module story"
+concepts = ["fcntl.fcntl"]
+keywords = ["fcntl", "fcntl"]
+examples = ['Set result to descriptor fcntl value using fd, command, and value.']
+symbol_name = "stdlib.descriptor_fcntl_value"
+parameter_types = ["unknown", "integer", "unknown"]
+return_type = "unknown"
+python_expression = 'fcntl.fcntl({arg0}, {arg1}, {arg2})'
+
+[[functions]]
+source_name = "exclusive lock flag"
+category = "module story"
+concepts = ["fcntl.LOCK_EX"]
+keywords = ["fcntl", "LOCK_EX"]
+examples = ['Set code to exclusive lock flag.']
+symbol_name = "stdlib.exclusive_lock_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.LOCK_EX'
+
+[[functions]]
+source_name = "shared lock flag"
+category = "module story"
+concepts = ["fcntl.LOCK_SH"]
+keywords = ["fcntl", "LOCK_SH"]
+examples = ['Set code to shared lock flag.']
+symbol_name = "stdlib.shared_lock_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.LOCK_SH'
+
+[[functions]]
+source_name = "unlock flag"
+category = "module story"
+concepts = ["fcntl.LOCK_UN"]
+keywords = ["fcntl", "LOCK_UN"]
+examples = ['Set code to unlock flag.']
+symbol_name = "stdlib.unlock_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.LOCK_UN'
+
+[[functions]]
+source_name = "nonblocking lock flag"
+category = "module story"
+concepts = ["fcntl.LOCK_NB"]
+keywords = ["fcntl", "LOCK_NB"]
+examples = ['Set code to nonblocking lock flag.']
+symbol_name = "stdlib.nonblocking_lock_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.LOCK_NB'
+
+[[functions]]
+source_name = "get flags command"
+category = "module story"
+concepts = ["fcntl.F_GETFL"]
+keywords = ["fcntl", "F_GETFL"]
+examples = ['Set code to get flags command.']
+symbol_name = "stdlib.get_flags_command"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.F_GETFL'
+
+[[functions]]
+source_name = "set flags command"
+category = "module story"
+concepts = ["fcntl.F_SETFL"]
+keywords = ["fcntl", "F_SETFL"]
+examples = ['Set code to set flags command.']
+symbol_name = "stdlib.set_flags_command"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.F_SETFL'
+
+[[functions]]
+source_name = "set lock command"
+category = "module story"
+concepts = ["fcntl.F_SETLK"]
+keywords = ["fcntl", "F_SETLK"]
+examples = ['Set code to set lock command.']
+symbol_name = "stdlib.set_lock_command"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.F_SETLK'
+
+[[functions]]
+source_name = "read lock type"
+category = "module story"
+concepts = ["fcntl.F_RDLCK"]
+keywords = ["fcntl", "F_RDLCK"]
+examples = ['Set code to read lock type.']
+symbol_name = "stdlib.read_lock_type"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.F_RDLCK'
+
+[[functions]]
+source_name = "write lock type"
+category = "module story"
+concepts = ["fcntl.F_WRLCK"]
+keywords = ["fcntl", "F_WRLCK"]
+examples = ['Set code to write lock type.']
+symbol_name = "stdlib.write_lock_type"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.F_WRLCK'
+
+[[functions]]
+source_name = "unlock lock type"
+category = "module story"
+concepts = ["fcntl.F_UNLCK"]
+keywords = ["fcntl", "F_UNLCK"]
+examples = ['Set code to unlock lock type.']
+symbol_name = "stdlib.unlock_lock_type"
+parameter_types = []
+return_type = "integer"
+python_expression = 'fcntl.F_UNLCK'

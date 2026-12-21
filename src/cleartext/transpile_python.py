@@ -72,7 +72,8 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
-    "copy", "stat", "secrets",
+    "copy", "stat", "secrets", "types", "io", "queue", "itertools",
+    "signal", "fcntl",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -170,6 +171,15 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("stat", "S_ISREG"), ("stat", "S_ISDIR"), ("stat", "S_ISLNK"),
     ("stat", "S_ISFIFO"), ("stat", "S_ISSOCK"), ("stat", "S_ISCHR"),
     ("stat", "S_ISBLK"), ("stat", "S_IMODE"),
+    ("types", "SimpleNamespace"), ("types", "MappingProxyType"), ("types", "ModuleType"),
+    ("io", "StringIO"), ("io", "BytesIO"),
+    ("queue", "Queue"), ("queue", "SimpleQueue"),
+    ("itertools", "count"), ("itertools", "pairwise"), ("itertools", "chain"),
+    ("itertools", "groupby"), ("itertools", "islice"), ("itertools", "product"),
+    ("itertools", "combinations"), ("itertools", "accumulate"),
+    ("signal", "signal"), ("signal", "getsignal"), ("signal", "raise_signal"),
+    ("signal", "alarm"),
+    ("fcntl", "flock"), ("fcntl", "ioctl"), ("fcntl", "fcntl"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -216,6 +226,29 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("argparse", "ArgumentDefaultsHelpFormatter"): "argument defaults help formatter",
     ("argparse", "SUPPRESS"): "suppress default",
     ("argparse", "REMAINDER"): "remainder option",
+    ("types", "FunctionType"): "function type",
+    ("types", "MethodType"): "method type",
+    ("types", "BuiltinFunctionType"): "builtin function type",
+    ("types", "CellType"): "cell type",
+    ("types", "MappingProxyType"): "mapping proxy type",
+    ("signal", "SIGTERM"): "term signal",
+    ("signal", "SIGKILL"): "kill signal",
+    ("signal", "SIGINT"): "interrupt signal",
+    ("signal", "SIGHUP"): "hangup signal",
+    ("signal", "SIGUSR1"): "user one signal",
+    ("signal", "SIGUSR2"): "user two signal",
+    ("signal", "SIG_IGN"): "ignore signal",
+    ("signal", "SIG_DFL"): "default signal",
+    ("fcntl", "LOCK_EX"): "exclusive lock flag",
+    ("fcntl", "LOCK_SH"): "shared lock flag",
+    ("fcntl", "LOCK_UN"): "unlock flag",
+    ("fcntl", "LOCK_NB"): "nonblocking lock flag",
+    ("fcntl", "F_GETFL"): "get flags command",
+    ("fcntl", "F_SETFL"): "set flags command",
+    ("fcntl", "F_SETLK"): "set lock command",
+    ("fcntl", "F_RDLCK"): "read lock type",
+    ("fcntl", "F_WRLCK"): "write lock type",
+    ("fcntl", "F_UNLCK"): "unlock lock type",
     ("stat", "S_IRUSR"): "user read mode",
     ("stat", "S_IWUSR"): "user write mode",
     ("stat", "S_IXUSR"): "user execute mode",
@@ -484,6 +517,68 @@ def _module_call_shape(
         return "new bounded semaphore", arguments
     if key == ("threading", "Thread") and count == 5:
         return "new thread", arguments
+    if key == ("types", "SimpleNamespace") and count == 0:
+        return "new simple namespace", []
+    if key == ("types", "MappingProxyType") and count == 1:
+        return "read only mapping", arguments
+    if key == ("types", "ModuleType") and count == 1:
+        return "new module object", arguments
+    if key == ("io", "StringIO") and count == 0:
+        return "new text buffer", []
+    if key == ("io", "StringIO") and count == 1:
+        return "new text buffer from", arguments
+    if key == ("io", "BytesIO") and count == 0:
+        return "new bytes buffer", []
+    if key == ("io", "BytesIO") and count == 1:
+        return "new bytes buffer from", arguments
+    if key == ("queue", "Queue") and count == 0:
+        return "new queue", []
+    if key == ("queue", "Queue") and count == 1:
+        return "new queue with size", arguments
+    if key == ("queue", "SimpleQueue") and count == 0:
+        return "new simple queue", []
+    if key == ("itertools", "count") and count == 0:
+        return "counting iterator", []
+    if key == ("itertools", "count") and count == 1:
+        return "counting iterator from", arguments
+    if key == ("itertools", "count") and count == 2:
+        return "counting iterator step", arguments
+    if key == ("itertools", "pairwise") and count == 1:
+        return "adjacent pairs", arguments
+    if key == ("itertools", "groupby") and count == 1:
+        return "grouped items", arguments
+    if key == ("itertools", "islice") and count == 2:
+        return "limited items", arguments
+    if key == ("itertools", "islice") and count == 3:
+        return "limited items range", arguments
+    if key == ("itertools", "islice") and count == 4:
+        return "limited items range step", arguments
+    if key == ("itertools", "combinations") and count == 2:
+        return "combinations of", arguments
+    if key == ("itertools", "accumulate") and count == 1:
+        return "running totals", arguments
+    if key == ("itertools", "chain"):
+        return "chained sequences", ["[" + ", ".join(arguments) + "]"]
+    if key == ("itertools", "product"):
+        return "cartesian product", ["[" + ", ".join(arguments) + "]"]
+    if key == ("signal", "signal") and count == 2:
+        return "install signal number handler", arguments
+    if key == ("signal", "getsignal") and count == 1:
+        return "get signal handler", arguments
+    if key == ("signal", "raise_signal") and count == 1:
+        return "raise signal number", arguments
+    if key == ("signal", "alarm") and count == 1:
+        return "alarm signal", arguments
+    if key == ("fcntl", "flock") and count == 2:
+        return "flock file descriptor", arguments
+    if key == ("fcntl", "ioctl") and count == 2:
+        return "descriptor ioctl", arguments
+    if key == ("fcntl", "ioctl") and count == 3:
+        return "descriptor ioctl value", arguments
+    if key == ("fcntl", "fcntl") and count == 2:
+        return "descriptor fcntl", arguments
+    if key == ("fcntl", "fcntl") and count == 3:
+        return "descriptor fcntl value", arguments
     if key == ("tempfile", "mkstemp") and count == 0:
         return "temporary file descriptor", []
     if key == ("copy", "copy") and count == 1:
@@ -5245,6 +5340,9 @@ def _render_expression(
             ("os", "makedirs"), ("json", "dump"), ("os", "walk"),
             ("dataclasses", "replace"),
         } or (module_parts is not None
+              and module_parts in {("types", "SimpleNamespace"), ("queue", "Queue")}
+              and bool(expression.keywords))
+            or (module_parts is not None
               and module_parts[0] == "tempfile"
               and bool(expression.keywords)
               and module_parts in {
@@ -5262,6 +5360,8 @@ def _render_expression(
                 ("tempfile", "NamedTemporaryFile"): "temporary file manager options",
                 ("tempfile", "TemporaryFile"): "anonymous temporary file options",
                 ("tempfile", "mkstemp"): "temporary file descriptor options",
+                ("types", "SimpleNamespace"): "new simple namespace options",
+                ("queue", "Queue"): "new queue options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,
@@ -7419,6 +7519,9 @@ def _render_expression_with_prelude(
             ("os", "makedirs"), ("json", "dump"), ("os", "walk"),
             ("dataclasses", "replace"),
         } or (module_parts is not None
+              and module_parts in {("types", "SimpleNamespace"), ("queue", "Queue")}
+              and bool(expression.keywords))
+            or (module_parts is not None
               and module_parts[0] == "tempfile"
               and bool(expression.keywords)
               and module_parts in {
@@ -7436,6 +7539,8 @@ def _render_expression_with_prelude(
                 ("tempfile", "NamedTemporaryFile"): "temporary file manager options",
                 ("tempfile", "TemporaryFile"): "anonymous temporary file options",
                 ("tempfile", "mkstemp"): "temporary file descriptor options",
+                ("types", "SimpleNamespace"): "new simple namespace options",
+                ("queue", "Queue"): "new queue options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,

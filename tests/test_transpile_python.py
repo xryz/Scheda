@@ -2260,6 +2260,72 @@ def test_transpile_python_source_lowers_tempfile_options_and_module_batch() -> N
     assert namespace["run"]() == [True, True, True, True, True, True, True]
 
 
+def test_transpile_python_source_lowers_types_io_queue_itertools_signal_fcntl() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import fcntl\n"
+        "import io\n"
+        "import itertools\n"
+        "import queue\n"
+        "import signal\n"
+        "import tempfile\n"
+        "import types\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    namespace = types.SimpleNamespace(a=1, b=\"x\")\n"
+        "    view = types.MappingProxyType({\"k\": 1})\n"
+        "    buf = io.StringIO()\n"
+        "    buf.write(\"hello\")\n"
+        "    bbuf = io.BytesIO(b\"ab\")\n"
+        "    jobs = queue.Queue()\n"
+        "    jobs.put(1)\n"
+        "    jobs.put(2)\n"
+        "    first = jobs.get()\n"
+        "    pairs = list(itertools.pairwise([1, 2, 3]))\n"
+        "    chained = list(itertools.chain([1], [2, 3]))\n"
+        "    limited = list(itertools.islice(itertools.count(5), 3))\n"
+        "    combos = list(itertools.combinations([1, 2, 3], 2))\n"
+        "    totals = list(itertools.accumulate([1, 2, 3]))\n"
+        "    with tempfile.TemporaryFile() as handle:\n"
+        "        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)\n"
+        "        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)\n"
+        "    flags = fcntl.LOCK_EX | fcntl.LOCK_NB\n"
+        "    number = signal.SIGTERM\n"
+        "    return [namespace.a, namespace.b, view[\"k\"], buf.getvalue(),\n"
+        "            len(bbuf.read()), first, pairs, chained, limited, combos,\n"
+        "            totals, flags > 0, number > 0]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    for expected in (
+        "new simple namespace options using",
+        "read only mapping using",
+        "new text buffer.",
+        "new bytes buffer from using",
+        "new queue.",
+        "adjacent pairs using",
+        "chained sequences using",
+        "limited items using",
+        "combinations of using",
+        "running totals using",
+        "flock file descriptor using",
+        "term signal.",
+        "exclusive lock flag.",
+    ):
+        assert expected in result.cleartext, expected
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [
+        1, "x", 1, "hello", 2, 1,
+        [[1, 2], [2, 3]], [1, 2, 3], [5, 6, 7],
+        [[1, 2], [1, 3], [2, 3]], [1, 3, 6], True, True,
+    ]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
