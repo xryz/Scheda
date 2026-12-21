@@ -2031,3 +2031,25 @@ def test_transpile_python_source_lowers_keyword_only_method_parameters() -> None
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == "a"
+
+
+def test_transpile_python_source_lowers_empty_class() -> None:
+    result = transpile_python_source(
+        "class Marker:\n"
+        "    pass\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert result.cleartext.endswith("Class Marker:\n")
+
+
+def test_transpile_python_source_refuses_unknown_class_base() -> None:
+    result = transpile_python_source(
+        "class EmptyStreamError(RuntimeError):\n"
+        "    pass\n"
+    )
+    assert any(
+        "Class base `RuntimeError` is not defined in this module." in pattern.message
+        for pattern in result.unsupported
+    )

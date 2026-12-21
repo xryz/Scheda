@@ -223,11 +223,18 @@ class Parser:
             )
         name = match.group(1)
         base_name = match.group(2)
-        body_indent = self._require_child_indent(indent, line)
+        if self._at_end() or self._peek().indent <= indent:
+            body_indent: int | None = None
+        else:
+            body_indent = self._require_child_indent(indent, line)
         fields: list[nodes.FieldDef] = []
         constructor: nodes.FunctionDef | None = None
         methods: list[nodes.FunctionDef] = []
-        while not self._at_end() and self._peek().indent == body_indent:
+        while (
+            body_indent is not None
+            and not self._at_end()
+            and self._peek().indent == body_indent
+        ):
             member_line = self._peek()
             if member_line.text.startswith("Field "):
                 fields.append(self._parse_field(self._advance()))
@@ -245,11 +252,6 @@ class Parser:
                     "Expected `Field`, `When created:` or `To` inside a class.",
                     member_line.span,
                 )
-        if not fields and constructor is None and not methods:
-            raise syntax_error(
-                "Class definitions must contain at least one member.",
-                line.span,
-            )
         return nodes.ClassDef(
             name=name,
             python_name=_python_name(name),

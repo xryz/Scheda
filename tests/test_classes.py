@@ -411,3 +411,22 @@ To run:
 
     namespace = _run_class_source(source)
     assert namespace["run"]() == "Rex"
+
+
+def test_empty_class_is_allowed_and_inheritable() -> None:
+    source = """using core.
+
+Class Marker:
+
+Class Child from Marker:
+  Field y as number, default 1.
+
+To run:
+  Set child to Child.
+  return property y on child.
+"""
+
+    compiled = compile_source(source)
+    assert "class Marker:\n    pass" in compiled
+    namespace = _run_class_source(source)
+    assert namespace["run"]() == 1

@@ -408,6 +408,7 @@ _CLASS_METHOD_NAMES: set[str] = set()
 _METHOD_SIGNATURES: dict[str, LocalFunctionSignature] = {}
 _CLASS_CONSTRUCTORS: dict[str, LocalFunctionSignature] = {}
 _CLASS_NAMES: set[str] = set()
+_CLASS_LINES: dict[str, int] = {}
 _DATACLASS_FIELDS: dict[str, list[tuple[str, ast.expr | None]]] = {}
 _MODULE_LEVEL_NAMES: set[str] = set()
 _MODULE_STRING_CONSTANTS: dict[str, str] = {}
@@ -537,6 +538,10 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
         for node in ast.walk(tree)
         if isinstance(node, ast.ClassDef)
     )
+    _CLASS_LINES.clear()
+    for class_node in ast.walk(tree):
+        if isinstance(class_node, ast.ClassDef):
+            _CLASS_LINES.setdefault(class_node.name, class_node.lineno)
     _CLASS_CONSTRUCTORS.clear()
     _CLASS_CONSTRUCTORS.update(
         {
@@ -901,6 +906,21 @@ def _render_class_statement(
             "Dataclass inheritance is not supported in transpile subset.",
         )
         return None
+    if base_name is not None:
+        if base_name not in _CLASS_LINES:
+            _add_unsupported(
+                unsupported,
+                statement,
+                f"Class base `{base_name}` is not defined in this module.",
+            )
+            return None
+        if _CLASS_LINES[base_name] > statement.lineno:
+            _add_unsupported(
+                unsupported,
+                statement,
+                f"Class base `{base_name}` must be defined before `{statement.name}`.",
+            )
+            return None
 
     defaults: dict[str, ast.expr] = {}
     dataclass_defaults: dict[str, str | None] = {}
@@ -1009,14 +1029,6 @@ def _render_class_statement(
                     and node.value.id == "self"
                     and node.attr not in field_order):
                 field_order.append(node.attr)
-
-    if not field_order and not members:
-        _add_unsupported(
-            unsupported,
-            statement,
-            "Classes need at least one field or method in transpile subset.",
-        )
-        return None
 
     class_header = f"{prefix}Class {statement.name}"
     if base_name is not None:
