@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import sqlite3", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import socket", "import sqlite3", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -79,6 +79,12 @@ def _ct_bytes(value):
     if isinstance(value, (bytes, bytearray, str)):
         return value
     return bytes(int(item) & 255 for item in value)
+
+
+def _ct_address(value):
+    if isinstance(value, (list, tuple)):
+        return tuple(value)
+    return value
 """
 
 [[functions]]
@@ -3203,3 +3209,291 @@ symbol_name = "stdlib.md5_constructor"
 parameter_types = []
 return_type = "unknown"
 python_expression = 'hashlib.md5'
+
+# --- Python module story (2026-12-21): socket ---
+
+[[functions]]
+source_name = "new socket"
+category = "module story"
+concepts = ["socket creation"]
+keywords = ["socket", "socket"]
+examples = ["Set s to new socket."]
+symbol_name = "stdlib.new_socket"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.socket()'
+
+[[functions]]
+source_name = "new socket family"
+category = "module story"
+concepts = ["socket creation with family"]
+keywords = ["socket", "family"]
+examples = ["Set s to new socket family using family."]
+symbol_name = "stdlib.new_socket_family"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'socket.socket({arg0})'
+
+[[functions]]
+source_name = "new socket family and kind"
+category = "module story"
+concepts = ["socket creation with family and type"]
+keywords = ["socket", "family", "type"]
+examples = ["Set s to new socket family and kind using family and kind."]
+symbol_name = "stdlib.new_socket_family_and_kind"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'socket.socket({arg0}, {arg1})'
+
+[[functions]]
+source_name = "open socket connection"
+category = "module story"
+concepts = ["socket client connection"]
+keywords = ["socket", "create_connection"]
+examples = ["Set s to open socket connection using address, and {}."]
+symbol_name = "stdlib.open_socket_connection"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'socket.create_connection(_ct_address({arg0}), **dict({arg1}))'
+
+[[functions]]
+source_name = "address info"
+category = "module story"
+concepts = ["socket address resolution"]
+keywords = ["socket", "getaddrinfo"]
+examples = ["Set infos to address info using host, port, and {}."]
+symbol_name = "stdlib.address_info"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'socket.getaddrinfo({arg0}, {arg1}, **dict({arg2}))'
+
+[[functions]]
+source_name = "bind socket"
+category = "module story"
+concepts = ["socket bind"]
+keywords = ["socket", "bind"]
+examples = ["Call bind socket using s and address."]
+symbol_name = "stdlib.bind_socket"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '{arg0}.bind(_ct_address({arg1}))'
+
+[[functions]]
+source_name = "connect socket"
+category = "module story"
+concepts = ["socket connect"]
+keywords = ["socket", "connect"]
+examples = ["Call connect socket using s and address."]
+symbol_name = "stdlib.connect_socket"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '{arg0}.connect(_ct_address({arg1}))'
+
+[[functions]]
+source_name = "connect socket with status"
+category = "module story"
+concepts = ["socket connect status"]
+keywords = ["socket", "connect_ex"]
+examples = ["Set code to connect socket with status using s and address."]
+symbol_name = "stdlib.connect_socket_with_status"
+parameter_types = ["unknown", "unknown"]
+return_type = "integer"
+python_expression = '{arg0}.connect_ex(_ct_address({arg1}))'
+
+[[functions]]
+source_name = "send socket data"
+category = "module story"
+concepts = ["socket send"]
+keywords = ["socket", "send"]
+examples = ["Set count to send socket data using s and body."]
+symbol_name = "stdlib.send_socket_data"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '{arg0}.send(_ct_bytes({arg1}))'
+
+[[functions]]
+source_name = "send all socket data"
+category = "module story"
+concepts = ["socket send all"]
+keywords = ["socket", "sendall"]
+examples = ["Call send all socket data using s and body."]
+symbol_name = "stdlib.send_all_socket_data"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '{arg0}.sendall(_ct_bytes({arg1}))'
+
+[[functions]]
+source_name = "send socket data to"
+category = "module story"
+concepts = ["socket datagram send"]
+keywords = ["socket", "sendto"]
+examples = ["Set count to send socket data to using s and body and address."]
+symbol_name = "stdlib.send_socket_data_to"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = '{arg0}.sendto(_ct_bytes({arg1}), _ct_address({arg2}))'
+
+[[functions]]
+source_name = "receive socket data"
+category = "module story"
+concepts = ["socket receive"]
+keywords = ["socket", "recv"]
+examples = ["Set body to receive socket data using s and 1024."]
+symbol_name = "stdlib.receive_socket_data"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '{arg0}.recv({arg1})'
+
+[[functions]]
+source_name = "socket local name"
+category = "module story"
+concepts = ["local socket address"]
+keywords = ["socket", "getsockname"]
+examples = ["Set name to socket local name using s."]
+symbol_name = "stdlib.socket_local_name"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'list({arg0}.getsockname())'
+
+[[functions]]
+source_name = "socket peer name"
+category = "module story"
+concepts = ["peer socket address"]
+keywords = ["socket", "getpeername"]
+examples = ["Set name to socket peer name using s."]
+symbol_name = "stdlib.socket_peer_name"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'list({arg0}.getpeername())'
+
+[[functions]]
+source_name = "local host name"
+category = "module story"
+concepts = ["host name"]
+keywords = ["socket", "gethostname"]
+examples = ["Set name to local host name."]
+symbol_name = "stdlib.local_host_name"
+parameter_types = []
+return_type = "string"
+python_expression = 'socket.gethostname()'
+
+[[functions]]
+source_name = "host address"
+category = "module story"
+concepts = ["host name resolution"]
+keywords = ["socket", "gethostbyname"]
+examples = ["Set address to host address using name."]
+symbol_name = "stdlib.host_address"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'socket.gethostbyname({arg0})'
+
+[[functions]]
+source_name = "inet family"
+category = "module story"
+concepts = ["inet family constant"]
+keywords = ["socket", "AF_INET"]
+examples = ["Set c to inet family."]
+symbol_name = "stdlib.inet_family"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.AF_INET'
+
+[[functions]]
+source_name = "inet6 family"
+category = "module story"
+concepts = ["inet6 family constant"]
+keywords = ["socket", "AF_INET6"]
+examples = ["Set c to inet6 family."]
+symbol_name = "stdlib.inet6_family"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.AF_INET6'
+
+[[functions]]
+source_name = "unix family"
+category = "module story"
+concepts = ["unix family constant"]
+keywords = ["socket", "AF_UNIX"]
+examples = ["Set c to unix family."]
+symbol_name = "stdlib.unix_family"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.AF_UNIX'
+
+[[functions]]
+source_name = "stream socket"
+category = "module story"
+concepts = ["stream socket constant"]
+keywords = ["socket", "SOCK_STREAM"]
+examples = ["Set c to stream socket."]
+symbol_name = "stdlib.stream_socket"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.SOCK_STREAM'
+
+[[functions]]
+source_name = "datagram socket"
+category = "module story"
+concepts = ["datagram socket constant"]
+keywords = ["socket", "SOCK_DGRAM"]
+examples = ["Set c to datagram socket."]
+symbol_name = "stdlib.datagram_socket"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.SOCK_DGRAM'
+
+[[functions]]
+source_name = "socket option level"
+category = "module story"
+concepts = ["socket option level constant"]
+keywords = ["socket", "SOL_SOCKET"]
+examples = ["Set c to socket option level."]
+symbol_name = "stdlib.socket_option_level"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.SOL_SOCKET'
+
+[[functions]]
+source_name = "reuse address option"
+category = "module story"
+concepts = ["reuse address option constant"]
+keywords = ["socket", "SO_REUSEADDR"]
+examples = ["Set c to reuse address option."]
+symbol_name = "stdlib.reuse_address_option"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.SO_REUSEADDR'
+
+[[functions]]
+source_name = "keep alive option"
+category = "module story"
+concepts = ["keep alive option constant"]
+keywords = ["socket", "SO_KEEPALIVE"]
+examples = ["Set c to keep alive option."]
+symbol_name = "stdlib.keep_alive_option"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.SO_KEEPALIVE'
+
+[[functions]]
+source_name = "tcp protocol"
+category = "module story"
+concepts = ["tcp protocol constant"]
+keywords = ["socket", "IPPROTO_TCP"]
+examples = ["Set c to tcp protocol."]
+symbol_name = "stdlib.tcp_protocol"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.IPPROTO_TCP'
+
+[[functions]]
+source_name = "any address"
+category = "module story"
+concepts = ["any address constant"]
+keywords = ["socket", "INADDR_ANY"]
+examples = ["Set c to any address."]
+symbol_name = "stdlib.any_address"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'socket.INADDR_ANY'

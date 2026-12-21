@@ -64,7 +64,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
-    "argparse", "sqlite3", "hmac",
+    "argparse", "sqlite3", "hmac", "socket",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -96,6 +96,9 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("socket", "socket"), ("socket", "create_connection"),
+    ("socket", "getaddrinfo"), ("socket", "gethostname"),
+    ("socket", "gethostbyname"),
     ("sqlite3", "connect"), ("hmac", "new"), ("hmac", "compare_digest"),
     ("argparse", "ArgumentParser"), ("argparse", "Namespace"),
     ("contextvars", "ContextVar"), ("contextvars", "copy_context"),
@@ -144,6 +147,16 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "name"): "os name",
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
+    ("socket", "AF_INET"): "inet family",
+    ("socket", "AF_INET6"): "inet6 family",
+    ("socket", "AF_UNIX"): "unix family",
+    ("socket", "SOCK_STREAM"): "stream socket",
+    ("socket", "SOCK_DGRAM"): "datagram socket",
+    ("socket", "SOL_SOCKET"): "socket option level",
+    ("socket", "SO_REUSEADDR"): "reuse address option",
+    ("socket", "SO_KEEPALIVE"): "keep alive option",
+    ("socket", "IPPROTO_TCP"): "tcp protocol",
+    ("socket", "INADDR_ANY"): "any address",
     ("sqlite3", "Row"): "database row type",
     ("hashlib", "sha256"): "sha256 constructor",
     ("hashlib", "sha1"): "sha1 constructor",
@@ -416,6 +429,16 @@ def _module_call_shape(
         return "redirect error text", arguments
     if key == ("contextlib", "ExitStack") and count == 0:
         return "exit stack", []
+    if key == ("socket", "socket") and count == 0:
+        return "new socket", []
+    if key == ("socket", "socket") and count == 1:
+        return "new socket family", arguments
+    if key == ("socket", "socket") and count == 2:
+        return "new socket family and kind", arguments
+    if key == ("socket", "gethostname") and count == 0:
+        return "local host name", []
+    if key == ("socket", "gethostbyname") and count == 1:
+        return "host address", arguments
     if key == ("hmac", "new") and count in (2, 3):
         return "new message signature", arguments
     if key == ("hmac", "compare_digest") and count == 2:
@@ -506,6 +529,83 @@ def _imported_module_path(node: ast.expr) -> str | None:
 
 
 _PATH_NAMES: set[str] = set()
+
+_SOCKET_NAMES: set[str] = set()
+
+
+def _socket_call_expression(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and _module_call_parts(node) in {
+            ("socket", "socket"), ("socket", "create_connection"),
+            ("socket", "socketpair"),
+        }
+    )
+
+
+def _collect_socket_names(tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and _socket_call_expression(node.value):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    names.add(target.id)
+        elif (isinstance(node, ast.AnnAssign) and node.value is not None
+              and isinstance(node.target, ast.Name)
+              and _socket_call_expression(node.value)):
+            names.add(node.target.id)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if (isinstance(item.optional_vars, ast.Name)
+                        and _socket_call_expression(item.context_expr)):
+                    names.add(item.optional_vars.id)
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
+            pass
+    # propagate alias assignments s2 = s1
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Name)
+                    and node.value.id in names):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id not in names:
+                        names.add(target.id)
+                        changed = True
+    return names
+
+
+_SOCKET_METHOD_HELPERS: dict[str, str] = {
+    "bind": "bind socket",
+    "connect": "connect socket",
+    "connect_ex": "connect socket with status",
+    "send": "send socket data",
+    "sendall": "send all socket data",
+    "recv": "receive socket data",
+    "getsockname": "socket local name",
+    "getpeername": "socket peer name",
+}
+
+
+def _socket_method_call_text(
+    attribute: str,
+    receiver_text: str,
+    positional_texts: list[str],
+    keywords: list[ast.keyword],
+) -> str | None:
+    helper = _SOCKET_METHOD_HELPERS.get(attribute)
+    if helper is None:
+        return None
+    expected = {
+        "bind": 1, "connect": 1, "connect_ex": 1, "send": 1, "sendall": 1,
+        "recv": 1, "getsockname": 0, "getpeername": 0,
+    }[attribute]
+    if len(positional_texts) != expected or keywords:
+        return None
+    if helper == "send socket data to":
+        return None
+    return helper + " using " + _join_call_arguments([receiver_text, *positional_texts])
+
 
 _PATH_CALLBACK_REF: str | None = None
 
@@ -1347,6 +1447,8 @@ def transpile_python_source(
                     _COMPILED_PATTERN_NAMES.add(pattern_target.id)
     _PATH_NAMES.clear()
     _PATH_NAMES.update(_collect_path_names(tree))
+    _SOCKET_NAMES.clear()
+    _SOCKET_NAMES.update(_collect_socket_names(tree))
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
     uses_stdlib_value = any(
@@ -3979,6 +4081,41 @@ def _render_expression(
             return argparse_helper + " using " + _join_call_arguments(
                 [argparse_positional_text, argparse_options_text]
             )
+        if module_parts in {("socket", "create_connection"), ("socket", "getaddrinfo")}:
+            socket_arity = 1 if module_parts[1] == "create_connection" else 2
+            if (len(expression.args) != socket_arity
+                    or any(isinstance(argument, ast.Starred) for argument in expression.args)):
+                return None
+            rendered_socket_args: list[str] = []
+            for socket_argument in expression.args:
+                rendered_socket_argument = _render_expression(
+                    socket_argument, local_function_signatures
+                )
+                if (rendered_socket_argument is None
+                        or _has_nesting_hazard(rendered_socket_argument)):
+                    return None
+                rendered_socket_args.append(rendered_socket_argument)
+            socket_option_entries: list[str] = []
+            for socket_keyword in expression.keywords:
+                if socket_keyword.arg is None:
+                    return None
+                rendered_socket_option = _render_expression(
+                    socket_keyword.value, local_function_signatures
+                )
+                if (rendered_socket_option is None
+                        or _has_nesting_hazard(rendered_socket_option)):
+                    return None
+                socket_option_entries.append(
+                    f"{json.dumps(socket_keyword.arg)}: {rendered_socket_option}"
+                )
+            socket_helper = (
+                "open socket connection"
+                if module_parts[1] == "create_connection"
+                else "address info"
+            )
+            return socket_helper + " using " + _join_call_arguments(
+                [*rendered_socket_args, _render_option_map(socket_option_entries)]
+            )
         if module_parts == ("sqlite3", "connect"):
             if (len(expression.args) != 1
                     or isinstance(expression.args[0], ast.Starred)):
@@ -4419,6 +4556,21 @@ def _render_expression(
                 if rendered is None or _has_nesting_hazard(rendered):
                     return None
                 rendered_args.append(f"{keyword.arg} as {rendered}")
+            if (isinstance(expression.func.value, ast.Name)
+                    and expression.func.value.id in _SOCKET_NAMES):
+                socket_call = _socket_method_call_text(
+                    expression.func.attr,
+                    rendered_collection,
+                    rendered_args[:len(expression.args)],
+                    expression.keywords,
+                )
+                if socket_call is not None:
+                    return socket_call
+                if expression.func.attr in {
+                    "bind", "connect", "connect_ex", "send", "sendall",
+                    "sendto", "recv", "recvfrom", "accept",
+                }:
+                    return None
             if _path_like_expression(expression.func.value):
                 path_call = _path_method_call_text(
                     expression.func.attr,
@@ -5594,6 +5746,60 @@ def _render_expression_with_prelude(
             return prelude, argparse_helper + " using " + _join_call_arguments(
                 [argparse_positional_text, argparse_options_text]
             )
+        if module_parts in {("socket", "create_connection"), ("socket", "getaddrinfo")}:
+            socket_arity = 1 if module_parts[1] == "create_connection" else 2
+            if (len(expression.args) != socket_arity
+                    or any(isinstance(argument, ast.Starred) for argument in expression.args)):
+                return None
+            socket_prelude: list[str] = []
+            socket_arg_texts: list[str] = []
+            socket_arg_index = 0
+            for socket_argument in expression.args:
+                lowered_socket_argument = _render_expression_with_prelude(
+                    statement=statement, expression=socket_argument, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_socket_argument is None:
+                    return None
+                socket_arg_prelude, socket_arg_text = lowered_socket_argument
+                socket_prelude.extend(socket_arg_prelude)
+                socket_temp = f"__ct_arg_{line}_{col}_{socket_arg_index}"
+                socket_arg_index += 1
+                socket_prelude.append(
+                    f"{prefix}Set {socket_temp} to {socket_arg_text}."
+                )
+                socket_arg_texts.append(socket_temp)
+            socket_option_entries: list[str] = []
+            for socket_keyword in expression.keywords:
+                if socket_keyword.arg is None:
+                    return None
+                lowered_socket_option = _render_expression_with_prelude(
+                    statement=statement, expression=socket_keyword.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_socket_option is None:
+                    return None
+                socket_option_prelude, socket_option_text = lowered_socket_option
+                socket_prelude.extend(socket_option_prelude)
+                socket_option_temp = f"__ct_arg_{line}_{col}_{socket_arg_index}"
+                socket_arg_index += 1
+                socket_prelude.append(
+                    f"{prefix}Set {socket_option_temp} to {socket_option_text}."
+                )
+                socket_option_entries.append(
+                    f"{json.dumps(socket_keyword.arg)}: {socket_option_temp}"
+                )
+            socket_helper = (
+                "open socket connection"
+                if module_parts[1] == "create_connection"
+                else "address info"
+            )
+            prelude.extend(socket_prelude)
+            return prelude, socket_helper + " using " + _join_call_arguments(
+                [*socket_arg_texts, _render_option_map(socket_option_entries)]
+            )
         if module_parts == ("sqlite3", "connect"):
             if (len(expression.args) != 1
                     or isinstance(expression.args[0], ast.Starred)):
@@ -6187,6 +6393,21 @@ def _render_expression_with_prelude(
                 prelude.extend(kw_prelude)
                 prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
                 rendered_args.append(f"{keyword.arg} as {kw_temp}")
+            if (isinstance(expression.func.value, ast.Name)
+                    and expression.func.value.id in _SOCKET_NAMES):
+                socket_call = _socket_method_call_text(
+                    expression.func.attr,
+                    recv_temp,
+                    rendered_args[:len(expanded_args)],
+                    expanded_keywords,
+                )
+                if socket_call is not None:
+                    return prelude, socket_call
+                if expression.func.attr in {
+                    "bind", "connect", "connect_ex", "send", "sendall",
+                    "sendto", "recv", "recvfrom", "accept",
+                }:
+                    return None
             if _path_like_expression(expression.func.value):
                 path_call = _path_method_call_text(
                     expression.func.attr,

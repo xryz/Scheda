@@ -3431,3 +3431,40 @@ def test_transpile_python_source_lowers_sqlite3_and_hmac(tmp_path) -> None:
     assert namespace["sign"](key, message) is True
     expected = py_hmac.new(key, message, py_hashlib.sha256).hexdigest()
     assert namespace["sign"](key, message) == py_hmac.compare_digest(expected, expected)
+
+
+def test_transpile_python_source_lowers_socket_calls() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import socket\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+        "    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+        "    server.bind((\"127.0.0.1\", 0))\n"
+        "    server.listen(1)\n"
+        "    port = server.getsockname()[1]\n"
+        "    client = socket.create_connection((\"127.0.0.1\", port), timeout=2)\n"
+        "    ok = client.getsockname()[0] == \"127.0.0.1\" and port > 0\n"
+        "    client.close()\n"
+        "    server.close()\n"
+        "    return ok\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        "  Set server to new socket family and kind using inet family, stream socket."
+        in result.cleartext
+    )
+    assert "  Call bind socket using server, [\"127.0.0.1\", 0]." in result.cleartext
+    assert (
+        "  Set client to open socket connection using [\"127.0.0.1\", port], {\"timeout\": 2}."
+        in result.cleartext
+    )
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() is True
