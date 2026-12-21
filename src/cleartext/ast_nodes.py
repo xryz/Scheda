@@ -33,6 +33,7 @@ class ModuleUse(Node):
 @dataclass(frozen=True)
 class Export(Node):
     function_name: str
+    kind: str = "function"
 
 
 @dataclass(frozen=True)

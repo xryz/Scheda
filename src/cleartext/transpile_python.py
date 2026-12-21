@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from pathlib import Path
 import json
 import string
 from dataclasses import dataclass
@@ -408,6 +409,23 @@ _CLASS_METHOD_NAMES: set[str] = set()
 _METHOD_SIGNATURES: dict[str, LocalFunctionSignature] = {}
 _CLASS_CONSTRUCTORS: dict[str, LocalFunctionSignature] = {}
 _CLASS_NAMES: set[str] = set()
+_PROJECT_MODULE_USES: list[str] = []
+_PROJECT_MODULES: dict[str, Path] = {}
+_PROJECT_MODULE_BINDINGS: dict[str, str] = {}
+_PROJECT_IMPORT_RENAMES: dict[str, str] = {}
+_PROJECT_IMPORTED_NAMES: dict[str, list[str]] = {}
+_PROJECT_ROOT: Path | None = None
+_IMPORTED_MODULE_NAMES: set[str] = set()
+_MODULE_TRANSPILE_CACHE: dict[
+    tuple[str, float, str],
+    tuple[
+        str,
+        tuple[UnsupportedPattern, ...],
+        tuple[str, ...],
+        dict[str, list[str]],
+        dict[str, Path],
+    ],
+] = {}
 _CLASS_LINES: dict[str, int] = {}
 _DATACLASS_FIELDS: dict[str, list[tuple[str, ast.expr | None]]] = {}
 _MODULE_LEVEL_NAMES: set[str] = set()
@@ -421,9 +439,18 @@ class UnsupportedPattern:
 
 
 @dataclass(frozen=True)
+class TranspileModule:
+    name: str
+    path: str
+    cleartext: str
+    unsupported: tuple[UnsupportedPattern, ...] = ()
+
+
+@dataclass(frozen=True)
 class TranspileResult:
     cleartext: str
     unsupported: tuple[UnsupportedPattern, ...]
+    modules: tuple[TranspileModule, ...] = ()
 
 
 def _evaluate_constant_expression(
@@ -482,8 +509,34 @@ class LocalFunctionSignature:
     required_positional_count: int = 0
 
 
-def transpile_python_source(source: str, *, verify: bool = False) -> TranspileResult:
+def transpile_python_source(
+    source: str,
+    *,
+    verify: bool = False,
+    source_path: str | Path | None = None,
+    project_root: str | Path | None = None,
+    build_modules: bool = True,
+    _build_module_files: bool = True,
+) -> TranspileResult:
     tree = ast.parse(source)
+    source_path_obj = Path(source_path) if source_path is not None else None
+    project_root_obj = (
+        Path(project_root)
+        if project_root is not None
+        else (_infer_project_root(source_path_obj) if source_path_obj is not None else None)
+    )
+    _reset_project_state()
+    _IMPORTED_MODULE_NAMES.clear()
+    for import_node in ast.walk(tree):
+        if isinstance(import_node, ast.Import):
+            for import_alias in import_node.names:
+                _IMPORTED_MODULE_NAMES.add(
+                    import_alias.asname or import_alias.name.split(".")[0]
+                )
+        elif isinstance(import_node, ast.ImportFrom):
+            for import_alias in import_node.names:
+                if import_alias.name != "*":
+                    _IMPORTED_MODULE_NAMES.add(import_alias.asname or import_alias.name)
     _LAMBDA_HELPERS.clear()
     _BUILTIN_HELPER_LINES.clear()
     _BUILTIN_HELPER_REFS.clear()
@@ -567,7 +620,14 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
             _PARAMETER_NAMES.add(function_statement.args.vararg.arg)
         if function_statement.args.kwarg is not None:
             _PARAMETER_NAMES.add(function_statement.args.kwarg.arg)
-    imported_libraries = _collect_imported_libraries(tree, unsupported)
+    imported_libraries = _collect_imported_libraries(
+        tree,
+        unsupported,
+        source_path_obj,
+        project_root_obj,
+    )
+    if _PROJECT_MODULE_USES or _PROJECT_IMPORT_RENAMES:
+        tree = _rewrite_project_imports(tree, unsupported)
     translated_attributes: set[tuple[str, str]] = {
         ("os", "path"), ("os", "environ"),
     }
@@ -626,7 +686,8 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
     if _needs_bytes_literals(tree) or uses_stdlib_value:
         imported_libraries = tuple(sorted(set(imported_libraries) | {"stdlib"}))
     using_lines = _build_using_lines(imported_libraries)
-    lines: list[str] = [*using_lines, ""]
+    module_use_lines = tuple(f"use {name}." for name in _PROJECT_MODULE_USES)
+    lines: list[str] = [*using_lines, *module_use_lines, ""]
 
     for statement in tree.body:
         rendered = _render_statement(
@@ -647,11 +708,284 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
         lines.append("")
         lines.extend(_BUILTIN_HELPER_LINES)
     cleartext = "\n".join(lines).rstrip() + "\n"
+    modules: tuple[TranspileModule, ...] = ()
+    if (_build_module_files and build_modules and _PROJECT_MODULE_USES
+            and source_path_obj is not None):
+        modules = _build_project_modules(
+            project_root=project_root_obj,
+            unsupported=unsupported,
+        )
     if verify and not unsupported:
-        compile_error = generated_cleartext_error(cleartext)
-        if compile_error is not None:
-            unsupported.append(UnsupportedPattern(line=1, message=compile_error))
-    return TranspileResult(cleartext=cleartext, unsupported=tuple(unsupported))
+        if modules:
+            incomplete = [
+                module.name for module in modules if module.unsupported
+            ]
+            if incomplete:
+                unsupported.append(
+                    UnsupportedPattern(
+                        line=1,
+                        message=(
+                            "Generated ClearText project cannot be verified: imported "
+                            "module(s) have unsupported constructs: "
+                            + ", ".join(sorted(incomplete))
+                            + "."
+                        ),
+                    )
+                )
+            else:
+                compile_error = _generated_project_error(
+                    cleartext, source_path_obj, project_root_obj, modules
+                )
+                if compile_error is not None:
+                    unsupported.append(UnsupportedPattern(line=1, message=compile_error))
+        elif not _PROJECT_MODULE_USES:
+            compile_error = generated_cleartext_error(cleartext)
+            if compile_error is not None:
+                unsupported.append(UnsupportedPattern(line=1, message=compile_error))
+    return TranspileResult(
+        cleartext=cleartext,
+        unsupported=tuple(unsupported),
+        modules=modules,
+    )
+
+
+def _format_compile_error(exc: Exception) -> str:
+    lines = [part.strip() for part in str(exc).splitlines() if part.strip()]
+    span = getattr(exc, "span", None)
+    line = getattr(span, "line", None)
+    detail = " | ".join(lines[:3]) if lines else str(exc)
+    where = f" (line {line})" if line else ""
+    return f"Generated ClearText does not compile{where}: {detail}"
+
+
+def _module_export_lines(
+    dotted: str,
+    path: Path,
+    requested: list[str],
+    unsupported: list[UnsupportedPattern],
+) -> list[str]:
+    module_tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    kinds: dict[str, str] = {}
+    for top in module_tree.body:
+        if isinstance(top, ast.FunctionDef):
+            kinds.setdefault(top.name, "function")
+        elif isinstance(top, ast.ClassDef):
+            kinds.setdefault(top.name, "class")
+        elif isinstance(top, ast.Assign):
+            for target in top.targets:
+                if isinstance(target, ast.Name):
+                    kinds.setdefault(target.id, "value")
+        elif isinstance(top, ast.AnnAssign) and isinstance(top.target, ast.Name):
+            kinds.setdefault(top.target.id, "value")
+    export_lines: list[str] = []
+    for name in requested:
+        kind = kinds.get(name)
+        if kind == "function":
+            export_lines.append(f"Export {_cleartext_function_name(name)}.")
+        elif kind == "class":
+            export_lines.append(f"Export class {name}.")
+        elif kind == "value":
+            export_lines.append(f"Export value {name}.")
+        else:
+            unsupported.append(
+                UnsupportedPattern(
+                    line=0,
+                    message=(
+                        f"Imported name `{name}` from module `{dotted}` is not a "
+                        "module-level function, class or constant."
+                    ),
+                )
+            )
+    return export_lines
+
+
+def _find_project_import_cycle(graph: dict[str, list[str]]) -> list[str] | None:
+    state: dict[str, int] = {}
+    stack: list[str] = []
+
+    def visit(node: str) -> list[str] | None:
+        state[node] = 1
+        stack.append(node)
+        for next_node in graph.get(node, []):
+            if next_node not in graph:
+                continue
+            if state.get(next_node, 0) == 1:
+                return [*stack[stack.index(next_node):], next_node]
+            if state.get(next_node, 0) == 0:
+                found = visit(next_node)
+                if found is not None:
+                    return found
+        stack.pop()
+        state[node] = 2
+        return None
+
+    for node in graph:
+        if state.get(node, 0) == 0:
+            found = visit(node)
+            if found is not None:
+                return found
+    return None
+
+
+def _cached_module_transpile(
+    module_path: Path,
+    project_root: Path | None,
+) -> tuple[
+    str,
+    tuple[UnsupportedPattern, ...],
+    tuple[str, ...],
+    dict[str, list[str]],
+    dict[str, Path],
+]:
+    cache_key = (
+        str(module_path.resolve()),
+        module_path.stat().st_mtime,
+        str(project_root),
+    )
+    cached = _MODULE_TRANSPILE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    module_source = module_path.read_text(encoding="utf-8", errors="replace")
+    sub_result = transpile_python_source(
+        module_source,
+        verify=False,
+        source_path=module_path,
+        project_root=project_root,
+        _build_module_files=False,
+    )
+    record = (
+        sub_result.cleartext,
+        sub_result.unsupported,
+        tuple(_PROJECT_MODULE_USES),
+        {name: list(values) for name, values in _PROJECT_IMPORTED_NAMES.items()},
+        dict(_PROJECT_MODULES),
+    )
+    _MODULE_TRANSPILE_CACHE[cache_key] = record
+    return record
+
+
+def _build_project_modules(
+    *,
+    project_root: Path | None,
+    unsupported: list[UnsupportedPattern],
+) -> tuple[TranspileModule, ...]:
+    requested: dict[str, list[str]] = {
+        name: list(values) for name, values in _PROJECT_IMPORTED_NAMES.items()
+    }
+    module_paths: dict[str, Path] = dict(_PROJECT_MODULES)
+    queue: list[str] = list(_PROJECT_MODULE_USES)
+    seen: set[str] = set()
+    bodies: dict[str, str] = {}
+    module_findings: dict[str, tuple[UnsupportedPattern, ...]] = {}
+    graph: dict[str, list[str]] = {}
+    while queue:
+        dotted = queue.pop(0)
+        if dotted in seen:
+            continue
+        seen.add(dotted)
+        module_path = module_paths.get(dotted)
+        if module_path is None:
+            continue
+        try:
+            (
+                sub_cleartext,
+                sub_unsupported,
+                sub_uses,
+                sub_requested,
+                sub_paths,
+            ) = _cached_module_transpile(module_path, project_root)
+        except SyntaxError:
+            unsupported.append(
+                UnsupportedPattern(
+                    line=0,
+                    message=f"Imported module `{dotted}` is not valid Python.",
+                )
+            )
+            continue
+        module_paths.update(sub_paths)
+        graph[dotted] = list(sub_uses)
+        for sub_use in sub_uses:
+            if sub_use not in seen and sub_use not in queue:
+                queue.append(sub_use)
+            requested.setdefault(sub_use, [])
+        for name, values in sub_requested.items():
+            bucket = requested.setdefault(name, [])
+            for value in values:
+                if value not in bucket:
+                    bucket.append(value)
+        bodies[dotted] = sub_cleartext
+        module_findings[dotted] = tuple(sub_unsupported)
+    cycle = _find_project_import_cycle(graph)
+    if cycle is not None:
+        unsupported.append(
+            UnsupportedPattern(
+                line=0,
+                message=(
+                    "Cyclic project module import is not supported in transpile subset: "
+                    + " -> ".join(cycle)
+                    + "."
+                ),
+            )
+        )
+    modules: list[TranspileModule] = []
+    for dotted in sorted(bodies):
+        module_path = module_paths.get(dotted)
+        body_text = bodies[dotted].rstrip("\n")
+        export_lines = (
+            _module_export_lines(dotted, module_path, requested.get(dotted, []), unsupported)
+            if module_path is not None
+            else []
+        )
+        if export_lines:
+            body_text = body_text + "\n\n" + "\n".join(export_lines)
+        modules.append(
+            TranspileModule(
+                name=dotted,
+                path=str(module_path) if module_path is not None else "",
+                cleartext=body_text.rstrip("\n") + "\n",
+                unsupported=module_findings.get(dotted, ()),
+            )
+        )
+    return tuple(modules)
+
+
+def _generated_project_error(
+    cleartext: str,
+    source_path: Path | None,
+    project_root: Path | None,
+    modules: tuple[TranspileModule, ...],
+) -> str | None:
+    import tempfile
+
+    from cleartext.compiler import compile_file
+    from cleartext.errors import ClearTextError
+
+    with tempfile.TemporaryDirectory() as temporary:
+        temporary_root = Path(temporary)
+        for module in modules:
+            target = temporary_root.joinpath(*module.name.split(".")).with_suffix(".ct")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(module.cleartext, encoding="utf-8")
+        relative_entry: Path
+        if source_path is not None and project_root is not None:
+            try:
+                relative_entry = source_path.relative_to(project_root)
+            except ValueError:
+                relative_entry = Path(source_path.name)
+        elif source_path is not None:
+            relative_entry = Path(source_path.name)
+        else:
+            relative_entry = Path("main.ct")
+        entry_path = temporary_root / relative_entry.with_suffix(".ct")
+        entry_path.parent.mkdir(parents=True, exist_ok=True)
+        entry_path.write_text(cleartext, encoding="utf-8")
+        try:
+            compile_file(entry_path, module_root=temporary_root)
+        except ClearTextError as exc:
+            return _format_compile_error(exc)
+        except Exception as exc:  # noqa: BLE001
+            return f"Generated ClearText does not compile: {type(exc).__name__}: {exc}"
+    return None
 
 
 def generated_cleartext_error(cleartext: str) -> str | None:
@@ -4569,6 +4903,8 @@ def _is_callback_call_name(
         return False
     if name in _FUNCTION_NAME_MAP or name in _BUILTIN_VALUE_HELPERS:
         return False
+    if name in _IMPORTED_MODULE_NAMES:
+        return False
     return name in _ASSIGNED_NAMES or name in _PARAMETER_NAMES
 
 
@@ -4999,14 +5335,127 @@ def _runtime_used_names(tree: ast.Module) -> set[str]:
     return used
 
 
+def _reset_project_state() -> None:
+    _PROJECT_MODULE_USES.clear()
+    _PROJECT_MODULES.clear()
+    _PROJECT_MODULE_BINDINGS.clear()
+    _PROJECT_IMPORT_RENAMES.clear()
+    _PROJECT_IMPORTED_NAMES.clear()
+
+
+def _infer_project_root(source_path: Path) -> Path:
+    current = source_path.parent
+    if not (current / "__init__.py").exists():
+        return current
+    while current.name and (current / "__init__.py").exists():
+        current = current.parent
+    return current
+
+
+def _resolve_project_module(root: Path, dotted: str) -> Path | None:
+    parts = dotted.split(".")
+    if not all(part.isidentifier() for part in parts):
+        return None
+    candidate = root.joinpath(*parts).with_suffix(".py")
+    if candidate.is_file():
+        return candidate
+    package_init = root.joinpath(*parts) / "__init__.py"
+    if package_init.is_file():
+        return package_init
+    return None
+
+
+def _project_import_dotted(
+    statement: ast.ImportFrom,
+    source_path: Path,
+    root: Path,
+) -> str | None:
+    if statement.level == 0:
+        return statement.module
+    base = source_path.parent
+    for _ in range(statement.level - 1):
+        base = base.parent
+    try:
+        relative_parts = base.relative_to(root).parts
+    except ValueError:
+        return None
+    parts = [*relative_parts, *((statement.module or "").split(".") if statement.module else [])]
+    dotted = ".".join(part for part in parts if part)
+    return dotted or None
+
+
+def _register_project_module(unsupported_holder: list[UnsupportedPattern] | None,
+                             dotted: str, path: Path) -> None:
+    if dotted not in _PROJECT_MODULE_USES:
+        _PROJECT_MODULE_USES.append(dotted)
+    _PROJECT_MODULES[dotted] = path
+
+
+def _module_attribute_names(tree: ast.Module, binding: str) -> list[str]:
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == binding):
+            if node.attr not in names:
+                names.append(node.attr)
+    return names
+
+
+def _rewrite_project_imports(
+    tree: ast.Module,
+    unsupported: list[UnsupportedPattern],
+) -> ast.Module:
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Attribute)
+                and isinstance(node.value.value, ast.Name)
+                and node.value.value.id in _PROJECT_MODULE_BINDINGS):
+            _add_unsupported(
+                unsupported,
+                node,
+                "Nested project module attribute is not supported in transpile subset.",
+            )
+
+    class _Rewriter(ast.NodeTransformer):
+        def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+            self.generic_visit(node)
+            if (isinstance(node.value, ast.Name)
+                    and node.value.id in _PROJECT_MODULE_BINDINGS):
+                replacement = ast.Name(
+                    id=_PROJECT_IMPORT_RENAMES.get(node.attr, node.attr),
+                    ctx=node.ctx,
+                )
+                return ast.copy_location(replacement, node)
+            return node
+
+        def visit_Name(self, node: ast.Name) -> ast.Name:
+            replacement_name = _PROJECT_IMPORT_RENAMES.get(node.id)
+            if replacement_name is None:
+                return node
+            replacement = ast.Name(id=replacement_name, ctx=node.ctx)
+            return ast.copy_location(replacement, node)
+
+    rewritten = _Rewriter().visit(tree)
+    ast.fix_missing_locations(rewritten)
+    return rewritten
+
+
 def _collect_imported_libraries(
     tree: ast.Module,
     unsupported: list[UnsupportedPattern],
+    source_path: Path | None = None,
+    project_root: Path | None = None,
 ) -> tuple[str, ...]:
     imported: set[str] = set()
     used_names = _runtime_used_names(tree)
     _MODULE_ALIASES.clear()
     _FROM_IMPORTS.clear()
+    effective_root: Path | None = None
+    if project_root is not None:
+        effective_root = Path(project_root)
+    elif source_path is not None:
+        effective_root = _infer_project_root(source_path)
     import_nodes = [
         node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
     ]
@@ -5020,6 +5469,24 @@ def _collect_imported_libraries(
                 if root == "dataclasses":
                     continue
                 bound_name = alias.asname or root
+                if effective_root is not None:
+                    project_path = _resolve_project_module(effective_root, alias.name)
+                    if project_path is not None:
+                        if alias.asname is None and "." in alias.name:
+                            if bound_name in used_names:
+                                _add_unsupported(
+                                    unsupported,
+                                    statement,
+                                    f"Unsupported import module: {alias.name}.",
+                                )
+                            continue
+                        _register_project_module(unsupported, alias.name, project_path)
+                        _PROJECT_MODULE_BINDINGS[bound_name] = alias.name
+                        bucket = _PROJECT_IMPORTED_NAMES.setdefault(alias.name, [])
+                        for attribute_name in _module_attribute_names(tree, bound_name):
+                            if attribute_name not in bucket:
+                                bucket.append(attribute_name)
+                        continue
                 if root in _TRANSLATED_MODULES:
                     imported.add("stdlib")
                     module_path = alias.name if alias.asname else root
@@ -5067,6 +5534,28 @@ def _collect_imported_libraries(
                 f"Imported names are not translated: {statement.module}.",
             )
             continue
+        if effective_root is not None and source_path is not None:
+            project_dotted = _project_import_dotted(statement, source_path, effective_root)
+            if project_dotted is not None:
+                project_path = _resolve_project_module(effective_root, project_dotted)
+                if project_path is not None:
+                    if any(alias.name == "*" for alias in statement.names):
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            f"Wildcard import from module `{project_dotted}` is not supported in transpile subset.",
+                        )
+                        continue
+                    _register_project_module(
+                        unsupported, project_dotted, project_path
+                    )
+                    bucket = _PROJECT_IMPORTED_NAMES.setdefault(project_dotted, [])
+                    for alias in statement.names:
+                        if alias.name not in bucket:
+                            bucket.append(alias.name)
+                        if alias.asname and alias.asname != alias.name:
+                            _PROJECT_IMPORT_RENAMES[alias.asname] = alias.name
+                    continue
         if root in _TRANSLATED_MODULES:
             imported.add("stdlib")
             if any(alias.name == "*" for alias in statement.names):

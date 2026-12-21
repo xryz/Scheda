@@ -282,6 +282,16 @@ class TypeChecker:
             for statement in self.program.statements
             if isinstance(statement, nodes.FunctionDef)
         }
+        local_classes = {
+            statement.name: statement
+            for statement in self.program.statements
+            if isinstance(statement, nodes.ClassDef)
+        }
+        local_values = {
+            statement.name: statement
+            for statement in self.program.statements
+            if isinstance(statement, nodes.SetStatement)
+        }
         seen: set[str] = set()
         for export in self.program.exports:
             if export.function_name in seen:
@@ -290,6 +300,21 @@ class TypeChecker:
                     export.span,
                 )
             seen.add(export.function_name)
+            export_kind = getattr(export, "kind", "function")
+            if export_kind == "class":
+                if export.function_name not in local_classes:
+                    raise type_error(
+                        f"Unknown exported class `{export.function_name}`.",
+                        export.span,
+                    )
+                continue
+            if export_kind == "value":
+                if export.function_name not in local_values:
+                    raise type_error(
+                        f"Unknown exported value `{export.function_name}`.",
+                        export.span,
+                    )
+                continue
             if export.function_name not in local_functions:
                 raise unknown_function(export.function_name, export.span)
 

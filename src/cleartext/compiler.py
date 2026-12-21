@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+import re
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from cleartext import ast_nodes as nodes
@@ -58,7 +59,7 @@ class ValidationSummary:
 
 def compile_source(source: str) -> str:
     program = parse_source(source)
-    program = _resolve_program_modules(program, None)
+    program = _resolve_program_modules(program, None, None)
     type_info = check_program(program)
     return compile_program_to_python(program, type_info)
 
@@ -68,11 +69,12 @@ def compile_file(
     *,
     entrypoint: str | None = None,
     entrypoint_from_export: bool = False,
+    module_root: str | Path | None = None,
 ) -> str:
     source_path = Path(path)
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
-    program = _resolve_program_modules(program, source_path)
+    program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
     type_info = check_program(program)
     entrypoint_symbol = _resolve_entrypoint_symbol(
@@ -85,22 +87,26 @@ def compile_file(
 
 def validate_source(source: str) -> TypeCheckResult:
     program = parse_source(source)
-    program = _resolve_program_modules(program, None)
+    program = _resolve_program_modules(program, None, None)
     return check_program(program)
 
 
-def validate_file(path: str | Path) -> TypeCheckResult:
+def validate_file(
+    path: str | Path,
+    *,
+    module_root: str | Path | None = None,
+) -> TypeCheckResult:
     source_path = Path(path)
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
-    program = _resolve_program_modules(program, source_path)
+    program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
     return check_program(program)
 
 
 def validate_source_with_summary(source: str) -> ValidationSummary:
     program = parse_source(source)
-    program = _resolve_program_modules(program, None)
+    program = _resolve_program_modules(program, None, None)
     type_info = check_program(program)
     ir_program = ir.lower_program(program, type_info.expression_types)
     resolved_libraries: list[ResolvedLibrarySummary] = []
@@ -141,11 +147,15 @@ def validate_source_with_summary(source: str) -> ValidationSummary:
     )
 
 
-def validate_file_with_summary(path: str | Path) -> ValidationSummary:
+def validate_file_with_summary(
+    path: str | Path,
+    *,
+    module_root: str | Path | None = None,
+) -> ValidationSummary:
     source_path = Path(path)
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
-    program = _resolve_program_modules(program, source_path)
+    program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
     type_info = check_program(program)
     ir_program = ir.lower_program(program, type_info.expression_types)
@@ -187,11 +197,15 @@ def validate_file_with_summary(path: str | Path) -> ValidationSummary:
     )
 
 
-def lower_file_to_ir(path: str | Path) -> IRProgram:
+def lower_file_to_ir(
+    path: str | Path,
+    *,
+    module_root: str | Path | None = None,
+) -> IRProgram:
     source_path = Path(path)
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
-    program = _resolve_program_modules(program, source_path)
+    program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
     type_info = check_program(program)
     return ir.lower_program(program, type_info.expression_types)
@@ -199,7 +213,7 @@ def lower_file_to_ir(path: str | Path) -> IRProgram:
 
 def lower_source_to_ir(source: str) -> IRProgram:
     program = parse_source(source)
-    program = _resolve_program_modules(program, None)
+    program = _resolve_program_modules(program, None, None)
     type_info = check_program(program)
     return ir.lower_program(program, type_info.expression_types)
 
@@ -268,11 +282,15 @@ class _ResolvedModule:
     usings: list[nodes.Using]
     exported_function_names: list[str]
     functions: list[nodes.FunctionDef]
+    classes: list[nodes.ClassDef] = field(default_factory=list)
+    values: list[nodes.SetStatement] = field(default_factory=list)
+    ordered: list[nodes.Statement] = field(default_factory=list)
 
 
 def _resolve_program_modules(
     program: nodes.Program,
     source_path: Path | None,
+    module_root_override: str | Path | None = None,
 ) -> nodes.Program:
     if not program.module_uses:
         return program
@@ -283,13 +301,27 @@ def _resolve_program_modules(
         )
 
     module_cache: dict[Path, _ResolvedModule] = {}
-    module_root = source_path.parent
+    module_root = (
+        Path(module_root_override).resolve()
+        if module_root_override is not None
+        else source_path.parent
+    )
     imported_usings: list[nodes.Using] = []
-    imported_functions: list[nodes.FunctionDef] = []
+    imported_statements: list[nodes.Statement] = []
     known_functions: dict[str, nodes.FunctionDef] = {
         statement.name: statement
         for statement in program.statements
         if isinstance(statement, nodes.FunctionDef)
+    }
+    known_classes: dict[str, nodes.ClassDef] = {
+        statement.name: statement
+        for statement in program.statements
+        if isinstance(statement, nodes.ClassDef)
+    }
+    known_values: dict[str, nodes.SetStatement] = {
+        statement.name: statement
+        for statement in program.statements
+        if isinstance(statement, nodes.SetStatement)
     }
     for module_use in program.module_uses:
         resolved_module = _resolve_single_module(
@@ -312,14 +344,46 @@ def _resolve_program_modules(
                     module_use.span,
                 )
             known_functions[function.name] = function
-            imported_functions.append(function)
+            imported_statements.append(function)
+        for class_def in resolved_module.classes:
+            existing_class = known_classes.get(class_def.name)
+            if existing_class is not None:
+                if existing_class == class_def:
+                    continue
+                raise type_error(
+                    (
+                        f"Class `{class_def.name}` imported from `{resolved_module.module_name}` "
+                        "conflicts with an existing class."
+                    ),
+                    module_use.span,
+                )
+            known_classes[class_def.name] = class_def
+            imported_statements.append(class_def)
+        for value in resolved_module.values:
+            existing_value = known_values.get(value.name)
+            if existing_value is not None:
+                if existing_value == value:
+                    continue
+                raise type_error(
+                    (
+                        f"Value `{value.name}` imported from `{resolved_module.module_name}` "
+                        "conflicts with an existing value."
+                    ),
+                    module_use.span,
+                )
+            known_values[value.name] = value
+            imported_statements.append(value)
 
+    ordered_imports = _order_module_statements(
+        imported_statements,
+        program.module_uses[0].span,
+    )
     return nodes.Program(
         span=program.span,
         usings=_merge_usings(program.usings, imported_usings),
         module_uses=[],
         exports=program.exports,
-        statements=[*imported_functions, *program.statements],
+        statements=[*ordered_imports, *program.statements],
     )
 
 
@@ -371,11 +435,21 @@ def _resolve_module_path(
     module_program = parse_source(module_source)
     next_stack = [*stack, normalized_path]
     imported_usings: list[nodes.Using] = []
-    imported_functions: list[nodes.FunctionDef] = []
+    imported_statements: list[nodes.Statement] = []
     known_functions: dict[str, nodes.FunctionDef] = {
         statement.name: statement
         for statement in module_program.statements
         if isinstance(statement, nodes.FunctionDef)
+    }
+    known_classes: dict[str, nodes.ClassDef] = {
+        statement.name: statement
+        for statement in module_program.statements
+        if isinstance(statement, nodes.ClassDef)
+    }
+    known_values: dict[str, nodes.SetStatement] = {
+        statement.name: statement
+        for statement in module_program.statements
+        if isinstance(statement, nodes.SetStatement)
     }
     for nested_use in module_program.module_uses:
         nested_path = _module_path_from_use(nested_use.name, module_root)
@@ -401,19 +475,57 @@ def _resolve_module_path(
                     nested_use.span,
                 )
             known_functions[function.name] = function
-            imported_functions.append(function)
+            imported_statements.append(function)
+        for class_def in nested_module.classes:
+            existing_class = known_classes.get(class_def.name)
+            if existing_class is not None:
+                if existing_class == class_def:
+                    continue
+                raise type_error(
+                    (
+                        f"Class `{class_def.name}` imported from `{nested_module.module_name}` "
+                        f"conflicts inside module `{module_name}`."
+                    ),
+                    nested_use.span,
+                )
+            known_classes[class_def.name] = class_def
+            imported_statements.append(class_def)
+        for value in nested_module.values:
+            existing_value = known_values.get(value.name)
+            if existing_value is not None:
+                if existing_value == value:
+                    continue
+                raise type_error(
+                    (
+                        f"Value `{value.name}` imported from `{nested_module.module_name}` "
+                        f"conflicts inside module `{module_name}`."
+                    ),
+                    nested_use.span,
+                )
+            known_values[value.name] = value
+            imported_statements.append(value)
 
     merged_module = nodes.Program(
         span=module_program.span,
         usings=_merge_usings(module_program.usings, imported_usings),
         module_uses=[],
         exports=module_program.exports,
-        statements=[*imported_functions, *module_program.statements],
+        statements=[*imported_statements, *module_program.statements],
     )
     local_functions = {
         statement.name: statement
         for statement in merged_module.statements
         if isinstance(statement, nodes.FunctionDef)
+    }
+    local_classes = {
+        statement.name: statement
+        for statement in merged_module.statements
+        if isinstance(statement, nodes.ClassDef)
+    }
+    local_values = {
+        statement.name: statement
+        for statement in merged_module.statements
+        if isinstance(statement, nodes.SetStatement)
     }
     if not merged_module.exports:
         raise type_error(
@@ -426,6 +538,23 @@ def _resolve_module_path(
         if export.function_name in seen_exports:
             raise type_error(f"Duplicate export `{export.function_name}`.", export.span)
         seen_exports.add(export.function_name)
+        export_kind = getattr(export, "kind", "function")
+        if export_kind == "class":
+            if export.function_name not in local_classes:
+                raise type_error(
+                    f"Module `{module_name}` exports unknown class `{export.function_name}`.",
+                    export.span,
+                )
+            exported_names.append(export.function_name)
+            continue
+        if export_kind == "value":
+            if export.function_name not in local_values:
+                raise type_error(
+                    f"Module `{module_name}` exports unknown value `{export.function_name}`.",
+                    export.span,
+                )
+            exported_names.append(export.function_name)
+            continue
         if export.function_name not in local_functions:
             raise type_error(
                 (
@@ -436,11 +565,38 @@ def _resolve_module_path(
             )
         exported_names.append(export.function_name)
 
-    reachable = _collect_reachable_module_functions(local_functions, exported_names)
+    reachable = _collect_reachable_module_functions(
+        local_functions,
+        local_classes,
+        local_values,
+        exported_names,
+    )
+    selected_statements = _order_module_statements(
+        [
+            statement
+            for statement in merged_module.statements
+            if isinstance(
+                statement,
+                (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement),
+            )
+            and statement.name in reachable
+        ],
+        module_use_span,
+    )
     selected_functions = [
         statement
-        for statement in merged_module.statements
-        if isinstance(statement, nodes.FunctionDef) and statement.name in reachable
+        for statement in selected_statements
+        if isinstance(statement, nodes.FunctionDef)
+    ]
+    selected_classes = [
+        statement
+        for statement in selected_statements
+        if isinstance(statement, nodes.ClassDef)
+    ]
+    selected_values = [
+        statement
+        for statement in selected_statements
+        if isinstance(statement, nodes.SetStatement)
     ]
 
     resolved = _ResolvedModule(
@@ -449,6 +605,9 @@ def _resolve_module_path(
         usings=merged_module.usings,
         exported_function_names=exported_names,
         functions=selected_functions,
+        classes=selected_classes,
+        values=selected_values,
+        ordered=selected_statements,
     )
     module_cache[normalized_path] = resolved
     return resolved
@@ -481,23 +640,130 @@ def _using_key(using: nodes.Using) -> str:
 
 def _collect_reachable_module_functions(
     functions: dict[str, nodes.FunctionDef],
-    exported_names: list[str],
+    classes: dict[str, nodes.ClassDef] | None = None,
+    values: dict[str, nodes.SetStatement] | None = None,
+    exported_names: list[str] | None = None,
 ) -> set[str]:
+    class_defs = classes or {}
+    value_statements = values or {}
+    names = list(exported_names or list(functions.keys()))
     reachable: set[str] = set()
-    queue: list[str] = list(exported_names)
+    queue: list[str] = names
     while queue:
         current = queue.pop(0)
         if current in reachable:
             continue
         reachable.add(current)
+        referenced: set[str] = set()
         function = functions.get(current)
-        if function is None:
+        if function is not None:
+            referenced = _collect_called_function_names(function.body)
+            _collect_type_name_identifiers(function.expects, referenced)
+        elif current in class_defs:
+            referenced = _collect_class_references(class_defs[current])
+        elif current in value_statements:
+            _collect_called_names_in_expression(
+                value_statements[current].expression, referenced
+            )
+        else:
             continue
-        referenced = _collect_called_function_names(function.body)
         for called_name in referenced:
-            if called_name in functions and called_name not in reachable:
+            if called_name in reachable:
+                continue
+            if (called_name in functions
+                    or called_name in class_defs
+                    or called_name in value_statements):
                 queue.append(called_name)
     return reachable
+
+
+def _statement_reference_names(statement: nodes.Statement) -> set[str]:
+    names: set[str] = set()
+    if isinstance(statement, nodes.FunctionDef):
+        names.update(_collect_called_function_names(statement.body))
+        _collect_type_name_identifiers(statement.expects, names)
+        return names
+    if isinstance(statement, nodes.ClassDef):
+        names.update(_collect_class_references(statement))
+        return names
+    if isinstance(statement, nodes.SetStatement):
+        _collect_called_names_in_expression(statement.expression, names)
+        return names
+    return names
+
+
+def _order_module_statements(
+    statements: list[nodes.Statement],
+    span: SourceSpan,
+) -> list[nodes.Statement]:
+    value_names = {
+        statement.name
+        for statement in statements
+        if isinstance(statement, nodes.SetStatement)
+    }
+    statement_names = {
+        statement.name
+        for statement in statements
+        if isinstance(statement, (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement))
+    }
+    pending = list(statements)
+    pending_deps: dict[int, set[str]] = {}
+    for index, statement in enumerate(pending):
+        references = _statement_reference_names(statement)
+        if isinstance(statement, nodes.SetStatement):
+            pending_deps[index] = {
+                name for name in references if name in statement_names
+            }
+        else:
+            pending_deps[index] = {
+                name for name in references if name in value_names
+            }
+    ordered: list[nodes.Statement] = []
+    emitted_names: set[str] = set()
+    while pending:
+        progressed = False
+        for index, statement in enumerate(pending):
+            if pending_deps[index] <= emitted_names:
+                ordered.append(statement)
+                emitted_names.add(statement.name)
+                pending.pop(index)
+                pending_deps = {
+                    (key if key < index else key - 1): value
+                    for key, value in pending_deps.items()
+                    if key != index
+                }
+                progressed = True
+                break
+        if not progressed:
+            stuck = ", ".join(statement.name for statement in pending)
+            raise type_error(
+                f"Cyclic module initialization between: {stuck}.",
+                span,
+            )
+    return ordered
+
+
+def _collect_type_name_identifiers(expects: list[nodes.Expect], names: set[str]) -> None:
+    for expect in expects:
+        names.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", expect.type_name))
+
+
+def _collect_class_references(class_def: nodes.ClassDef) -> set[str]:
+    referenced: set[str] = set()
+    if class_def.base is not None:
+        referenced.add(class_def.base)
+    for field in class_def.fields:
+        referenced.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", field.type_name))
+        if field.default is not None:
+            _collect_called_names_in_expression(field.default, referenced)
+    for member in [
+        *([class_def.constructor] if class_def.constructor is not None else []),
+        *class_def.methods,
+    ]:
+        _collect_type_name_identifiers(member.expects, referenced)
+        for child in member.body:
+            _collect_called_names_in_statement(child, referenced)
+    return referenced
 
 
 def _collect_called_function_names(statements: list[nodes.Statement]) -> set[str]:
@@ -523,8 +789,20 @@ def _collect_called_names_in_statement(statement: nodes.Statement, called: set[s
         _collect_called_names_in_expression(statement.expression, called)
         return
     if isinstance(statement, nodes.FunctionDef):
+        _collect_type_name_identifiers(statement.expects, called)
         for child in statement.body:
             _collect_called_names_in_statement(child, called)
+        return
+    if isinstance(statement, nodes.ClassDef):
+        called.update(_collect_class_references(statement))
+        return
+    if isinstance(statement, nodes.SetPropertyStatement):
+        _collect_called_names_in_expression(statement.target, called)
+        _collect_called_names_in_expression(statement.expression, called)
+        return
+    if isinstance(statement, nodes.BaseCallStatement):
+        for argument in statement.arguments:
+            _collect_called_names_in_expression(argument, called)
         return
     if isinstance(statement, nodes.IfStatement):
         _collect_called_names_in_expression(statement.condition, called)
@@ -591,6 +869,9 @@ def _collect_called_names_in_expression(expression: nodes.Expression, called: se
         for argument in expression.arguments:
             _collect_called_names_in_expression(argument, called)
         return
+    if isinstance(expression, nodes.Identifier):
+        called.add(expression.name)
+        return
     if isinstance(
         expression,
         (
@@ -598,7 +879,6 @@ def _collect_called_names_in_expression(expression: nodes.Expression, called: se
             nodes.IntegerLiteral,
             nodes.FloatLiteral,
             nodes.BooleanLiteral,
-            nodes.Identifier,
         ),
     ):
         return

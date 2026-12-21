@@ -5270,3 +5270,107 @@ def test_repeat_over_unknown_typed_source_is_allowed() -> None:
     namespace: dict = {}
     exec(python, namespace)
     assert namespace["count"]([1, 2, 3]) == 3
+
+
+def test_module_exports_class_and_values(tmp_path: Path) -> None:
+    module_dir = tmp_path / "helpers"
+    module_dir.mkdir(parents=True)
+    (module_dir / "geom.ct").write_text(
+        "using core.\n\n"
+        "Set SCALE to 2.\n"
+        "Set BONUS to 1.\n\n"
+        "Class Point:\n"
+        "  Field x as number, default 0.\n\n"
+        "  When created:\n"
+        "    expect x as number.\n"
+        "    Set property x on self to x.\n\n"
+        "  To scaled:\n"
+        "    expect factor as number.\n"
+        "    Set current to property x on self.\n"
+        "    Set product to current times factor.\n"
+        "    return Point using product.\n\n"
+        "Export class Point.\n"
+        "Export value SCALE.\n"
+        "Export value BONUS.\n",
+        encoding="utf-8",
+    )
+    main_path = tmp_path / "main.ct"
+    main_path.write_text(
+        "using core.\n"
+        "use helpers.geom.\n\n"
+        "To run:\n"
+        "  Set p to Point using 3.\n"
+        "  Set scaled to method scaled on p with SCALE.\n"
+        "  Set value to property x on scaled.\n"
+        "  return value plus BONUS.\n",
+        encoding="utf-8",
+    )
+
+    python = compile_file(main_path)
+    assert "class Point:" in python
+    assert "SCALE = 2" in python
+    namespace: dict[str, object] = {}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 7
+
+
+def test_module_root_resolves_imports_from_project_root(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "values.ct").write_text(
+        "using core.\n\n"
+        "Set FACTOR to 5.\n\n"
+        "To scaled:\n"
+        "  expect value as number.\n"
+        "  return value times FACTOR.\n\n"
+        "Export value FACTOR.\n"
+        "Export scaled.\n",
+        encoding="utf-8",
+    )
+    entry_dir = tmp_path / "pkg"
+    entry_path = entry_dir / "main.ct"
+    entry_path.write_text(
+        "using core.\n"
+        "use pkg.values.\n\n"
+        "To run:\n"
+        "  return scaled using 3.\n",
+        encoding="utf-8",
+    )
+
+    python = compile_file(entry_path, module_root=tmp_path)
+    namespace: dict[str, object] = {}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 15
+
+    no_root = pytest.raises(ClearTextError)
+    with no_root as error:
+        compile_file(entry_path)
+    assert "not found" in str(error.value).lower()
+
+
+def test_module_export_rejects_unknown_class_and_value(tmp_path: Path) -> None:
+    (tmp_path / "mod.ct").write_text(
+        "using core.\n\n"
+        "To run:\n"
+        "  return 1.\n\n"
+        "Export class Missing.\n",
+        encoding="utf-8",
+    )
+    main_path = tmp_path / "main.ct"
+    main_path.write_text(
+        "using core.\nuse mod.\n\nTo start:\n  return run.\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ClearTextError) as class_error:
+        compile_file(main_path)
+    assert "exports unknown class `Missing`" in str(class_error.value)
+
+    (tmp_path / "mod.ct").write_text(
+        "using core.\n\n"
+        "To run:\n"
+        "  return 1.\n\n"
+        "Export value missing.\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ClearTextError) as value_error:
+        compile_file(main_path)
+    assert "exports unknown value `missing`" in str(value_error.value)

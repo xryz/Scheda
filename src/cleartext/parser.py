@@ -341,14 +341,44 @@ class Parser:
         return nodes.ModuleUse(name=name, span=self._span_for(line, name))
 
     def _parse_export(self, line: LexedLine) -> nodes.Export:
+        class_match = re.fullmatch(
+            r"Export class ([A-Za-z_][A-Za-z0-9_]*)\.",
+            line.text,
+        )
+        if class_match:
+            class_name = class_match.group(1)
+            return nodes.Export(
+                function_name=class_name,
+                kind="class",
+                span=self._span_for(line, class_name),
+            )
+        value_match = re.fullmatch(
+            r"Export value ([A-Za-z_][A-Za-z0-9_]*)\.",
+            line.text,
+        )
+        if value_match:
+            value_name = value_match.group(1)
+            return nodes.Export(
+                function_name=value_name,
+                kind="value",
+                span=self._span_for(line, value_name),
+            )
         match = re.fullmatch(
             r"Export ([A-Za-z_][A-Za-z0-9_]*(?: [A-Za-z_][A-Za-z0-9_]*)*)\.",
             line.text,
         )
         if not match:
-            raise syntax_error("Expected `Export function name.`.", line.span)
+            raise syntax_error(
+                "Expected `Export function name.`, `Export class Name.` or "
+                "`Export value name.`.",
+                line.span,
+            )
         function_name = match.group(1)
-        return nodes.Export(function_name=function_name, span=self._span_for(line, function_name))
+        return nodes.Export(
+            function_name=function_name,
+            kind="function",
+            span=self._span_for(line, function_name),
+        )
 
     def _parse_show(self, line: LexedLine) -> nodes.ShowStatement:
         match = re.fullmatch(r"Show (.+).", line.text)

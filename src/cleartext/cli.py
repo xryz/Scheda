@@ -96,6 +96,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Append Python __main__ guard for first declared `Export ...` function.",
     )
+    compile_parser.add_argument(
+        "--module-root",
+        type=Path,
+        default=None,
+        help=(
+            "Directory that `use module.path.` imports resolve against "
+            "(defaults to the source file's directory)."
+        ),
+    )
 
     validate_parser = subcommands.add_parser(
         "validate",
@@ -399,6 +408,7 @@ def main(argv: list[str] | None = None) -> int:
             args.strict_warnings,
             args.entrypoint,
             args.entrypoint_export,
+            args.module_root,
         )
     if args.command == "validate":
         return _validate_command(
@@ -484,6 +494,7 @@ def _compile_command(
     strict_warnings: bool,
     entrypoint: str | None,
     entrypoint_export: bool,
+    module_root: Path | None = None,
 ) -> int:
     try:
         source = path.read_text(encoding="utf-8")
@@ -512,13 +523,14 @@ def _compile_command(
             print("Warnings treated as errors (--strict-warnings).", file=sys.stderr)
             return 2
         if emit_ir:
-            compiled_ir = lower_file_to_ir(path)
+            compiled_ir = lower_file_to_ir(path, module_root=module_root)
             ir_payload = ir.serialize_program(compiled_ir)
         else:
             python = compile_file(
                 path,
                 entrypoint=entrypoint,
                 entrypoint_from_export=entrypoint_export,
+                module_root=module_root,
             )
     except ClearTextError as error:
         if as_json:
