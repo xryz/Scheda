@@ -101,6 +101,10 @@ def _ct_replace_all(container, values):
     container[:] = values
 
 
+def _ct_call_method(receiver, name, arguments):
+    return getattr(receiver, name)(*list(arguments))
+
+
 def _ct_module_globals():
     import sys
     frame = sys._getframe(1)
@@ -4138,3 +4142,25 @@ symbol_name = "stdlib.read_input_line_with_prompt"
 parameter_types = ["unknown"]
 return_type = "string"
 python_expression = 'input({arg0})'
+
+[[functions]]
+source_name = "call method"
+category = "module story"
+concepts = ["dynamic method invocation"]
+keywords = ["method", "call", "dynamic"]
+examples = ["Set r to call method using obj, \"run\", [1]."]
+symbol_name = "stdlib.call_method"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_call_method({arg0}, {arg1}, {arg2})'
+
+[[functions]]
+source_name = "read attribute"
+category = "module story"
+concepts = ["dynamic attribute read"]
+keywords = ["attribute", "getattr", "dynamic"]
+examples = ["Set v to read attribute using obj and \"scope\"."]
+symbol_name = "stdlib.read_attribute"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'getattr({arg0}, {arg1})'

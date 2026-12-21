@@ -1258,6 +1258,10 @@ _BUILTIN_HELPER_REFS: dict[str, str] = {}
 _ASSIGNED_NAMES: set[str] = set()
 _PARAMETER_NAMES: set[str] = set()
 _CLASS_METHOD_NAMES: set[str] = set()
+_CLASS_MEMBER_METHODS: dict[str, set[str]] = {}
+_CLASS_MEMBER_FIELDS: dict[str, set[str]] = {}
+_RENDERING_CLASS_METHODS: set[str] = set()
+_RENDERING_CLASS_FIELDS: set[str] = set()
 _METHOD_SIGNATURES: dict[str, LocalFunctionSignature] = {}
 _CLASS_CONSTRUCTORS: dict[str, LocalFunctionSignature] = {}
 _CLASS_NAMES: set[str] = set()
@@ -1403,6 +1407,10 @@ def transpile_python_source(
     _ASSIGNED_NAMES.clear()
     _ASSIGNED_NAMES.update(_collect_assigned_names(tree))
     _CLASS_METHOD_NAMES.clear()
+    _CLASS_MEMBER_METHODS.clear()
+    _CLASS_MEMBER_FIELDS.clear()
+    _RENDERING_CLASS_METHODS.clear()
+    _RENDERING_CLASS_FIELDS.clear()
     for class_node in ast.walk(tree):
         if isinstance(class_node, ast.ClassDef):
             for class_child in class_node.body:
@@ -1621,6 +1629,13 @@ def transpile_python_source(
                 and target.slice.step is None
                 for target in name_node.targets
             ))
+        or (isinstance(name_node, ast.Attribute)
+            and isinstance(name_node.value, ast.Name)
+            and name_node.value.id == "self")
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Attribute)
+            and isinstance(name_node.func.value, ast.Name)
+            and name_node.func.value.id == "self")
         for name_node in ast.walk(tree)
     )
     if _needs_bytes_literals(tree) or uses_stdlib_value:
@@ -1969,6 +1984,21 @@ _BUILTIN_EXCEPTION_BASES = frozenset({
 })
 
 
+_NOOP_FUNCTION_DECORATORS = frozenset({
+    "abstractmethod", "final", "override", "no_type_check",
+    "no_type_check_decorator",
+})
+
+
+def _decorator_target_name(decorator: ast.expr) -> str | None:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if isinstance(target, ast.Name):
+        return target.id
+    if isinstance(target, ast.Attribute):
+        return target.attr
+    return None
+
+
 def _class_is_exception(node: ast.ClassDef) -> bool:
     return (
         len(node.bases) == 1
@@ -2186,6 +2216,8 @@ def _render_class_statement(
                     return None
             dataclass_mode = True
             continue
+        if decorator_name in {"final"} and not isinstance(decorator, ast.Call):
+            continue
         _add_unsupported(
             unsupported,
             statement,
@@ -2210,6 +2242,11 @@ def _render_class_statement(
         return None
     for base in statement.bases:
         if isinstance(base, ast.Name) and base.id == "object":
+            continue
+        if isinstance(base, ast.Name) and base.id in {"ABC"}:
+            continue
+        if (isinstance(base, ast.Attribute)
+                and base.attr in {"ABC", "ABCMeta"}):
             continue
         if isinstance(base, ast.Name) and base.id in _BUILTIN_EXCEPTION_BASES:
             exception_base_name = base.id
@@ -2260,6 +2297,8 @@ def _render_class_statement(
     defaults: dict[str, ast.expr] = {}
     dataclass_defaults: dict[str, str | None] = {}
     field_order: list[str] = []
+    static_members: set[str] = set()
+
     members: list[ast.FunctionDef] = []
     for child in statement.body:
         if isinstance(child, ast.Pass):
@@ -2328,12 +2367,31 @@ def _render_class_statement(
             continue
         if isinstance(child, ast.FunctionDef):
             if child.decorator_list:
-                _add_unsupported(
-                    unsupported,
-                    child,
-                    "Function decorators are not supported in transpile subset.",
-                )
-                return None
+                static_child = False
+                overload_child = False
+                decorators_supported = True
+                for decorator in child.decorator_list:
+                    decorator_name = _decorator_target_name(decorator)
+                    if decorator_name == "staticmethod" and not isinstance(decorator, ast.Call):
+                        static_child = True
+                    elif decorator_name == "overload":
+                        overload_child = True
+                    elif decorator_name in _NOOP_FUNCTION_DECORATORS and not isinstance(decorator, ast.Call):
+                        continue
+                    else:
+                        decorators_supported = False
+                        break
+                if not decorators_supported:
+                    _add_unsupported(
+                        unsupported,
+                        child,
+                        "Function decorators are not supported in transpile subset.",
+                    )
+                    return None
+                if overload_child:
+                    continue
+                if static_child:
+                    static_members.add(child.name)
             members.append(child)
             continue
         _add_unsupported(
@@ -2353,6 +2411,8 @@ def _render_class_statement(
                 "Method parameters with varargs are not supported in transpile subset.",
             )
             return None
+        if member.name in static_members:
+            continue
         if not arguments.args or arguments.args[0].arg != "self":
             _add_unsupported(
                 unsupported,
@@ -2445,13 +2505,28 @@ def _render_class_statement(
                 lines.append(
                     f"{member_prefix}  Set property {field_name} on self to {field_name}."
                 )
-    global _RENDERING_EXCEPTION_CLASS
+    global _RENDERING_EXCEPTION_CLASS, _RENDERING_CLASS_METHODS, _RENDERING_CLASS_FIELDS
+    own_class_methods = {member.name for member in members}
+    if base_name is not None and base_name in _CLASS_MEMBER_METHODS:
+        own_class_methods |= _CLASS_MEMBER_METHODS[base_name]
+    _CLASS_MEMBER_METHODS[statement.name] = own_class_methods
+    own_class_fields = set(field_order)
+    if base_name is not None and base_name in _CLASS_MEMBER_FIELDS:
+        own_class_fields |= _CLASS_MEMBER_FIELDS[base_name]
+    _CLASS_MEMBER_FIELDS[statement.name] = own_class_fields
+    previous_class_methods = _RENDERING_CLASS_METHODS
+    previous_class_fields = _RENDERING_CLASS_FIELDS
+    _RENDERING_CLASS_METHODS = own_class_methods
+    _RENDERING_CLASS_FIELDS = own_class_fields
     for member in ordered_members:
         if member is constructor:
             lines.append(f"{member_prefix}When created:")
         else:
             lines.append(f"{member_prefix}To {member.name}:")
-        for argument in [*member.args.args[1:], *member.args.kwonlyargs]:
+        member_parameters = (
+            member.args.args if member.name in static_members else member.args.args[1:]
+        )
+        for argument in [*member_parameters, *member.args.kwonlyargs]:
             lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
         body_lines: list[str] = []
         _RENDERING_EXCEPTION_CLASS = synthetic_exception
@@ -2476,6 +2551,8 @@ def _render_class_statement(
             body_lines.append(f"{member_prefix}  Set __ct_noop_{member.lineno} to 0.")
         lines.extend(body_lines)
     _RENDERING_EXCEPTION_CLASS = False
+    _RENDERING_CLASS_METHODS = previous_class_methods
+    _RENDERING_CLASS_FIELDS = previous_class_fields
     return lines
 
 
@@ -3256,12 +3333,27 @@ def _render_statement(
 
     if isinstance(statement, ast.FunctionDef):
         if statement.decorator_list:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "Function decorators are not supported in transpile subset.",
-            )
-            return None
+            skip_overload = False
+            decorators_supported = True
+            for decorator in statement.decorator_list:
+                decorator_name = _decorator_target_name(decorator)
+                if decorator_name == "overload":
+                    skip_overload = True
+                    break
+                if (decorator_name in _NOOP_FUNCTION_DECORATORS
+                        and not isinstance(decorator, ast.Call)):
+                    continue
+                decorators_supported = False
+                break
+            if skip_overload:
+                return []
+            if not decorators_supported:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Function decorators are not supported in transpile subset.",
+                )
+                return None
         if statement.args.vararg is not None or statement.args.kwarg is not None:
             _add_unsupported(
                 unsupported,
@@ -4260,6 +4352,14 @@ def _render_expression(
         return expression.id
 
     if isinstance(expression, ast.Attribute):
+        if (isinstance(expression.value, ast.Name)
+                and expression.value.id == "self"
+                and expression.attr not in _RENDERING_CLASS_FIELDS
+                and expression.attr not in _RENDERING_CLASS_METHODS):
+            return (
+                "read attribute using self and "
+                + json.dumps(expression.attr)
+            )
         type_attribute = _type_attribute_parts(expression)
         if type_attribute is not None:
             helper, type_argument = type_attribute
@@ -4291,6 +4391,14 @@ def _render_expression(
             if rendered_path is None or _has_nesting_hazard(rendered_path):
                 return None
             return f"{path_attribute_helper} using {rendered_path}"
+        if (isinstance(expression.value, ast.Name)
+                and expression.value.id == "self"
+                and expression.attr not in _RENDERING_CLASS_FIELDS
+                and expression.attr not in _RENDERING_CLASS_METHODS):
+            return (
+                "read attribute using self and "
+                + json.dumps(expression.attr)
+            )
         rendered_collection = _render_expression(expression.value, local_function_signatures)
         if rendered_collection is None or _has_nesting_hazard(rendered_collection):
             return None
@@ -5304,6 +5412,15 @@ def _render_expression(
                 rendered_args = keyword_method_args
                 if any(_has_nesting_hazard(arg) for arg in rendered_args):
                     return None
+            if (isinstance(expression.func.value, ast.Name)
+                    and expression.func.value.id == "self"
+                    and not expression.keywords
+                    and expression.func.attr not in _RENDERING_CLASS_METHODS):
+                return (
+                    "call method using self, "
+                    + json.dumps(expression.func.attr)
+                    + ", [" + ", ".join(rendered_args) + "]"
+                )
             if not expression.keywords and expression.func.attr not in _CLASS_METHOD_NAMES:
                 if (isinstance(expression.func.value, ast.Name)
                         and expression.func.value.id in _COMPILED_PATTERN_NAMES):
@@ -5883,6 +6000,14 @@ def _render_expression_with_prelude(
             return None
         return lines, temp
     if isinstance(expression, ast.Attribute):
+        if (isinstance(expression.value, ast.Name)
+                and expression.value.id == "self"
+                and expression.attr not in _RENDERING_CLASS_FIELDS
+                and expression.attr not in _RENDERING_CLASS_METHODS):
+            return prelude, (
+                "read attribute using self and "
+                + json.dumps(expression.attr)
+            )
         type_attribute = _type_attribute_parts(expression)
         if type_attribute is not None:
             helper, type_argument = type_attribute
@@ -7461,6 +7586,15 @@ def _render_expression_with_prelude(
                 if path_call is None:
                     return None
                 return prelude, path_call
+            if (isinstance(expression.func.value, ast.Name)
+                    and expression.func.value.id == "self"
+                    and not expanded_keywords
+                    and expression.func.attr not in _RENDERING_CLASS_METHODS):
+                return prelude, (
+                    "call method using self, "
+                    + json.dumps(expression.func.attr)
+                    + ", [" + ", ".join(rendered_args) + "]"
+                )
             if not expanded_keywords and expression.func.attr not in _CLASS_METHOD_NAMES:
                 if (isinstance(expression.func.value, ast.Name)
                         and expression.func.value.id in _COMPILED_PATTERN_NAMES):
@@ -8584,6 +8718,8 @@ def _collect_imported_libraries(
                 root = alias.name.split(".", 1)[0]
                 if root == "__future__":
                     continue
+                if root == "abc":
+                    continue
                 if root == "dataclasses":
                     continue
                 bound_name = alias.asname or root
@@ -8642,6 +8778,18 @@ def _collect_imported_libraries(
             continue
         root = statement.module.split(".", 1)[0]
         if root == "__future__":
+            continue
+        if statement.module == "abc":
+            for alias in statement.names:
+                local_name = alias.asname or alias.name
+                if alias.name in {"abstractmethod", "ABC", "ABCMeta"}:
+                    continue
+                if local_name in used_names:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        f"Imported names are not translated: {statement.module}.",
+                    )
             continue
         if root == "dataclasses":
             if all(alias.name in {"dataclass", "field"} for alias in statement.names):

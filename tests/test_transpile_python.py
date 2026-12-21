@@ -3751,3 +3751,67 @@ def test_transpile_python_source_lowers_input_and_list_ifexp_join() -> None:
     )
     assert input_result.unsupported == ()
     assert "  return read input line with prompt using \"Name? \"." in input_result.cleartext
+
+
+def test_transpile_python_source_lowers_staticmethod_abstractmethod_and_mixin_dispatch() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from abc import ABC, abstractmethod\n"
+        "from typing import overload\n"
+        "\n"
+        "\n"
+        "class Tools(ABC):\n"
+        "    @staticmethod\n"
+        "    def add(a, b):\n"
+        "        return a + b\n"
+        "\n"
+        "    @abstractmethod\n"
+        "    def marker(self):\n"
+        "        return 1\n"
+        "\n"
+        "    def run(self):\n"
+        "        return self.add(2, 3)\n"
+        "\n"
+        "\n"
+        "class Mixin:\n"
+        "    def create(self, sid):\n"
+        "        return self._session(sid) + self.scope\n"
+        "\n"
+        "\n"
+        "class Impl(Mixin):\n"
+        "    def __init__(self, scope):\n"
+        "        self.scope = scope\n"
+        "\n"
+        "    def _session(self, sid):\n"
+        "        return sid\n"
+        "\n"
+        "\n"
+        "@overload\n"
+        "def pick(x: int) -> int: ...\n"
+        "\n"
+        "@overload\n"
+        "def pick(x: str) -> str: ...\n"
+        "\n"
+        "\n"
+        "def pick(x):\n"
+        "    return x\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    t = Tools()\n"
+        "    return t.add(4, 5) + t.run() + Impl(2).create(4) + pick(1)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  To add:" in result.cleartext
+    assert "    expect a as unknown." in result.cleartext
+    assert "    expect b as unknown." in result.cleartext
+    assert 'call method using self, "_session", [sid]' in result.cleartext
+    assert 'read attribute using self and "scope"' in result.cleartext
+    assert result.cleartext.count("To pick:") == 1
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 14 + 6 + 1
