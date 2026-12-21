@@ -27,7 +27,8 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "round": "round number",
     "enumerate": "indexed items",
     "zip": "zipped items",
-    "next": "next item",
+    "iter": "iterator from",
+    "next": "next value",
     "setattr": "set property",
     "object": "blank",
     "tuple": "tuple from",
@@ -2793,6 +2794,111 @@ def _render_statement(
                 f"to {current_temp}."
             )
             return lines
+        if isinstance(statement.target, ast.Subscript):
+            subscript_target = statement.target
+            if isinstance(subscript_target.slice, ast.Slice):
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Augmented assignment slice targets are not in the supported Python subset.",
+                )
+                return None
+            subscript_lines: list[str] = []
+            subscript_base = _render_expression(
+                subscript_target.value, local_function_signatures
+            )
+            if subscript_base is None:
+                lowered_base = _render_expression_with_prelude(
+                    statement=statement, expression=subscript_target.value,
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_base is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Augmented assignment target is not in the supported Python subset.",
+                    )
+                    return None
+                base_prelude, subscript_base = lowered_base
+                subscript_lines.extend(base_prelude)
+            if _has_nesting_hazard(subscript_base):
+                base_temp = f"__ct_aug_base_{statement.lineno}_{statement.col_offset}"
+                subscript_lines.append(f"{prefix}Set {base_temp} to {subscript_base}.")
+                subscript_base = base_temp
+            subscript_index = _render_expression(
+                subscript_target.slice, local_function_signatures
+            )
+            if subscript_index is None or _has_nesting_hazard(subscript_index):
+                lowered_index = _render_expression_with_prelude(
+                    statement=statement, expression=subscript_target.slice,
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_index is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Augmented assignment target is not in the supported Python subset.",
+                    )
+                    return None
+                index_prelude, subscript_index = lowered_index
+                subscript_lines.extend(index_prelude)
+                if _has_nesting_hazard(subscript_index):
+                    index_temp = f"__ct_aug_index_{statement.lineno}_{statement.col_offset}"
+                    subscript_lines.append(f"{prefix}Set {index_temp} to {subscript_index}.")
+                    subscript_index = index_temp
+            if not subscript_index.isidentifier():
+                index_temp = f"__ct_aug_index_{statement.lineno}_{statement.col_offset}"
+                subscript_lines.append(f"{prefix}Set {index_temp} to {subscript_index}.")
+                subscript_index = index_temp
+            current_temp = f"__ct_aug_{statement.lineno}_{statement.col_offset}"
+            subscript_lines.append(
+                f"{prefix}Set {current_temp} to item at using {subscript_base} "
+                f"and {subscript_index}."
+            )
+            right_text = _render_expression(statement.value, local_function_signatures)
+            if right_text is None or _has_nesting_hazard(right_text):
+                lowered_right = _render_expression_with_prelude(
+                    statement=statement, expression=statement.value,
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_right is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Augmented assignment value is not in the supported Python subset.",
+                    )
+                    return None
+                right_prelude, right_text = lowered_right
+                subscript_lines.extend(right_prelude)
+                if _has_nesting_hazard(right_text):
+                    right_temp = f"__ct_aug_right_{statement.lineno}_{statement.col_offset}"
+                    subscript_lines.append(f"{prefix}Set {right_temp} to {right_text}.")
+                    right_text = right_temp
+            operator = _binop_word(statement.op)
+            if operator is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Unsupported augmented assignment operator.",
+                )
+                return None
+            if isinstance(statement.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+                subscript_lines.append(
+                    f"{prefix}Set {current_temp} to {current_temp} {operator} {right_text}."
+                )
+            else:
+                subscript_lines.append(
+                    f"{prefix}Set {current_temp} to {operator} using "
+                    f"{current_temp} and {right_text}."
+                )
+            subscript_lines.append(
+                f"{prefix}Call put entry using {subscript_base}, {subscript_index}, "
+                f"and {current_temp}."
+            )
+            return subscript_lines
         if not isinstance(statement.target, ast.Name):
             _add_unsupported(
                 unsupported,
@@ -3659,6 +3765,70 @@ def _render_statement(
     if isinstance(statement, ast.Continue):
         return [f"{prefix}continue."]
 
+    if isinstance(statement, ast.Delete):
+        delete_lines: list[str] = []
+        delete_supported = bool(statement.targets)
+        for delete_target in statement.targets:
+            if (not isinstance(delete_target, ast.Subscript)
+                    or isinstance(delete_target.slice, ast.Slice)):
+                delete_supported = False
+                break
+            delete_base = _render_expression(
+                delete_target.value, local_function_signatures
+            )
+            if delete_base is None:
+                lowered_delete_base = _render_expression_with_prelude(
+                    statement=statement, expression=delete_target.value,
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_delete_base is None:
+                    delete_supported = False
+                    break
+                delete_base_prelude, delete_base = lowered_delete_base
+                delete_lines.extend(delete_base_prelude)
+            if _has_nesting_hazard(delete_base):
+                delete_base_temp = (
+                    f"__ct_del_base_{statement.lineno}_{delete_target.col_offset}"
+                )
+                delete_lines.append(
+                    f"{prefix}Set {delete_base_temp} to {delete_base}."
+                )
+                delete_base = delete_base_temp
+            delete_index = _render_expression(
+                delete_target.slice, local_function_signatures
+            )
+            if delete_index is None or _has_nesting_hazard(delete_index):
+                lowered_delete_index = _render_expression_with_prelude(
+                    statement=statement, expression=delete_target.slice,
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_delete_index is None:
+                    delete_supported = False
+                    break
+                delete_index_prelude, delete_index = lowered_delete_index
+                delete_lines.extend(delete_index_prelude)
+                if _has_nesting_hazard(delete_index):
+                    delete_index_temp = (
+                        f"__ct_del_index_{statement.lineno}_{delete_target.col_offset}"
+                    )
+                    delete_lines.append(
+                        f"{prefix}Set {delete_index_temp} to {delete_index}."
+                    )
+                    delete_index = delete_index_temp
+            delete_lines.append(
+                f"{prefix}Call remove entry using {delete_base}, {delete_index}."
+            )
+        if not delete_supported:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Unsupported statement type: Delete.",
+            )
+            return None
+        return delete_lines
+
     if isinstance(statement, ast.ClassDef):
         previous_handler_error = _HANDLER_ERROR_NAME
         _HANDLER_ERROR_NAME = None
@@ -4406,6 +4576,17 @@ def _render_expression(
                     rendered_arguments.append(rendered_argument)
                 helper = "attribute of" if len(rendered_arguments) == 2 else "attribute of or"
                 return helper + " using " + _join_call_arguments(rendered_arguments)
+            if (function_id == "next" and not expression.keywords
+                    and len(expression.args) == 2
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
+                rendered_arguments = []
+                for argument in expression.args:
+                    rendered_argument = _render_expression(argument, local_function_signatures)
+                    if rendered_argument is None or _has_nesting_hazard(rendered_argument):
+                        return None
+                    rendered_arguments.append(rendered_argument)
+                return "next item using " + _join_call_arguments(rendered_arguments)
             if (function_id == "hasattr" and not expression.keywords
                     and len(expression.args) == 2):
                 rendered_arguments = []
@@ -6146,6 +6327,27 @@ def _render_expression_with_prelude(
                     callback_arguments.append(callback_temp)
                 return prelude, _render_invoke_callback(function_id, callback_arguments)
             function_name = _render_function_name(function_id)
+            if (function_id == "next" and not expression.keywords
+                    and len(expression.args) == 2
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
+                next_prelude: list[str] = []
+                next_arguments: list[str] = []
+                for next_index, next_argument in enumerate(expression.args):
+                    lowered_next_argument = _render_expression_with_prelude(
+                        statement=statement, expression=next_argument, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_next_argument is None:
+                        return None
+                    next_argument_prelude, next_argument_text = lowered_next_argument
+                    next_prelude.extend(next_argument_prelude)
+                    next_temp = f"__ct_arg_{line}_{col}_{next_index}"
+                    next_prelude.append(f"{prefix}Set {next_temp} to {next_argument_text}.")
+                    next_arguments.append(next_temp)
+                prelude.extend(next_prelude)
+                return prelude, "next item using " + _join_call_arguments(next_arguments)
             if (function_id == "isinstance" and not expression.keywords
                     and len(expression.args) == 2):
                 helpers = _isinstance_helper_names(expression.args[1])

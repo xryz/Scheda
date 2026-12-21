@@ -254,14 +254,15 @@ def test_transpile_python_source_hoists_unary_minus_operand() -> None:
     assert "Set __ct_val_3_8 to 0 minus __ct_op_3_8_x." in result.cleartext
 
 
-def test_transpile_python_source_rejects_augmented_assignment_non_name_target() -> None:
+def test_transpile_python_source_rejects_augmented_assignment_slice_target() -> None:
     result = transpile_python_source(
         "items = [1, 2]\n"
-        "items[0] += 1\n"
+        "items[0:1] += [9]\n"
     )
 
     assert result.unsupported
     assert result.unsupported[0].line == 2
+    assert "slice targets" in result.unsupported[0].message
 
 
 def test_cli_transpile_python_writes_output_with_allow_partial(tmp_path: Path) -> None:
@@ -3468,3 +3469,28 @@ def test_transpile_python_source_lowers_socket_calls() -> None:
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() is True
+
+
+def test_transpile_python_source_lowers_subscript_augassign_and_delete() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "def run():\n"
+        "    xs = [1, 2, 3]\n"
+        "    xs[1] += 10\n"
+        "    d = {\"a\": 1, \"b\": 2}\n"
+        "    d[\"a\"] += 5\n"
+        "    del d[\"b\"]\n"
+        "    del xs[0]\n"
+        "    return xs[0] + xs[1] + d[\"a\"]\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Call put entry using xs, __ct_aug_index_3_4, and __ct_aug_3_4." in result.cleartext
+    assert '  Call remove entry using d, "b".' in result.cleartext
+    assert "  Call remove entry using xs, 0." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 21

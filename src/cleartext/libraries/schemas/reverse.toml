@@ -1478,3 +1478,36 @@ symbol_name = "reverse.smallest_item_by"
 parameter_types = ["unknown", "object"]
 return_type = "unknown"
 python_expression = "min({arg0}, key={arg1})"
+
+[[functions]]
+source_name = "remove entry"
+category = "collections"
+concepts = ["element removal", "delete item"]
+keywords = ["delete", "remove", "entry"]
+examples = ["Call remove entry using values, 0."]
+symbol_name = "reverse.remove_entry"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '(lambda c, k: (c.__delitem__(k), None)[1])({arg0}, {arg1})'
+
+[[functions]]
+source_name = "iterator from"
+category = "collections"
+concepts = ["iteration start"]
+keywords = ["iter", "iterator", "iterate"]
+examples = ["Set cursor to iterator from using values."]
+symbol_name = "reverse.iterator_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'iter({arg0})'
+
+[[functions]]
+source_name = "next value"
+category = "collections"
+concepts = ["next iterator value"]
+keywords = ["next", "following", "iterator"]
+examples = ["Set item to next value using items."]
+symbol_name = "reverse.next_value"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'next(iter({arg0}))'
