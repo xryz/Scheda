@@ -416,6 +416,7 @@ _PROJECT_IMPORT_RENAMES: dict[str, str] = {}
 _PROJECT_IMPORTED_NAMES: dict[str, list[str]] = {}
 _PROJECT_ROOT: Path | None = None
 _IMPORTED_MODULE_NAMES: set[str] = set()
+_MODULE_KINDS_CACHE: dict[tuple[str, float], dict[str, str]] = {}
 _MODULE_TRANSPILE_CACHE: dict[
     tuple[str, float, str],
     tuple[
@@ -764,19 +765,23 @@ def _module_export_lines(
     requested: list[str],
     unsupported: list[UnsupportedPattern],
 ) -> list[str]:
-    module_tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-    kinds: dict[str, str] = {}
-    for top in module_tree.body:
-        if isinstance(top, ast.FunctionDef):
-            kinds.setdefault(top.name, "function")
-        elif isinstance(top, ast.ClassDef):
-            kinds.setdefault(top.name, "class")
-        elif isinstance(top, ast.Assign):
-            for target in top.targets:
-                if isinstance(target, ast.Name):
-                    kinds.setdefault(target.id, "value")
-        elif isinstance(top, ast.AnnAssign) and isinstance(top.target, ast.Name):
-            kinds.setdefault(top.target.id, "value")
+    kinds_key = (str(path.resolve()), path.stat().st_mtime)
+    kinds = _MODULE_KINDS_CACHE.get(kinds_key)
+    if kinds is None:
+        module_tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+        kinds = {}
+        for top in module_tree.body:
+            if isinstance(top, ast.FunctionDef):
+                kinds.setdefault(top.name, "function")
+            elif isinstance(top, ast.ClassDef):
+                kinds.setdefault(top.name, "class")
+            elif isinstance(top, ast.Assign):
+                for target in top.targets:
+                    if isinstance(target, ast.Name):
+                        kinds.setdefault(target.id, "value")
+            elif isinstance(top, ast.AnnAssign) and isinstance(top.target, ast.Name):
+                kinds.setdefault(top.target.id, "value")
+        _MODULE_KINDS_CACHE[kinds_key] = kinds
     export_lines: list[str] = []
     for name in requested:
         kind = kinds.get(name)

@@ -2053,3 +2053,137 @@ def test_transpile_python_source_refuses_unknown_class_base() -> None:
         "Class base `RuntimeError` is not defined in this module." in pattern.message
         for pattern in result.unsupported
     )
+
+
+def test_transpile_python_source_resolves_project_modules(tmp_path: Path) -> None:
+    from cleartext.compiler import compile_file
+
+    package = tmp_path / "pkg"
+    subpackage = package / "sub"
+    subpackage.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (subpackage / "__init__.py").write_text("", encoding="utf-8")
+    (package / "util.py").write_text(
+        "SCALE = 2\n"
+        "LABEL = \"value\"\n"
+        "\n"
+        "\n"
+        "class Box:\n"
+        "    def __init__(self, size):\n"
+        "        self.size = size\n"
+        "\n"
+        "    def doubled(self):\n"
+        "        return self.size * SCALE\n"
+        "\n"
+        "\n"
+        "def helper(x):\n"
+        "    return x + 1\n",
+        encoding="utf-8",
+    )
+    (subpackage / "b.py").write_text(
+        "def twice(x):\n"
+        "    return x * 2\n",
+        encoding="utf-8",
+    )
+    (subpackage / "a.py").write_text(
+        "from .b import twice\n"
+        "\n"
+        "\n"
+        "def quad(x):\n"
+        "    return twice(twice(x))\n",
+        encoding="utf-8",
+    )
+    main_path = package / "main.py"
+    main_path.write_text(
+        "from pkg.util import Box, helper\n"
+        "from pkg.util import helper as h2\n"
+        "import pkg.util as util\n"
+        "from pkg.util import SCALE\n"
+        "from pkg.sub.a import quad\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    box = Box(4)\n"
+        "    total = box.doubled() + helper(1)\n"
+        "    return total + util.helper(2) + h2(3) + SCALE + quad(1)\n",
+        encoding="utf-8",
+    )
+
+    result = transpile_python_source(
+        main_path.read_text(encoding="utf-8"),
+        source_path=main_path,
+        project_root=tmp_path,
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "use pkg.util." in result.cleartext
+    assert "use pkg.sub.a." in result.cleartext
+    assert "Set box to Box using 4." in result.cleartext
+    assert sorted(module.name for module in result.modules) == [
+        "pkg.sub.a", "pkg.sub.b", "pkg.util",
+    ]
+    util_module = next(module for module in result.modules if module.name == "pkg.util")
+    assert "Export class Box." in util_module.cleartext
+    assert "Export helper." in util_module.cleartext
+    assert "Export value SCALE." in util_module.cleartext
+    assert "To helper:" in util_module.cleartext
+    for module in result.modules:
+        assert module.unsupported == ()
+
+    project = tmp_path / "built"
+    for module in result.modules:
+        target = project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    entry_path = project / "pkg" / "main.ct"
+    entry_path.parent.mkdir(parents=True, exist_ok=True)
+    entry_path.write_text(result.cleartext, encoding="utf-8")
+    python = compile_file(entry_path, module_root=project)
+    namespace: dict[str, object] = {}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 23
+
+
+def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
+    (tmp_path / "util.py").write_text(
+        "def helper(x):\n    return x\n", encoding="utf-8"
+    )
+
+    def unsupported_for(source: str) -> list[str]:
+        entry = tmp_path / "main.py"
+        entry.write_text(source, encoding="utf-8")
+        result = transpile_python_source(
+            source,
+            source_path=entry,
+            project_root=tmp_path,
+        )
+        return [pattern.message for pattern in result.unsupported]
+
+    wildcard = unsupported_for(
+        "from util import *\n\n\ndef run():\n    return helper(1)\n"
+    )
+    assert any("Wildcard import from module `util`" in message for message in wildcard)
+
+    missing = unsupported_for(
+        "from util import missing\n\n\ndef run():\n    return missing(1)\n"
+    )
+    assert any(
+        "Imported name `missing` from module `util`" in message for message in missing
+    )
+
+    (tmp_path / "a.py").write_text(
+        "from b import bf\n\n\ndef af():\n    return bf()\n", encoding="utf-8"
+    )
+    (tmp_path / "b.py").write_text(
+        "from a import af\n\n\ndef bf():\n    return af()\n", encoding="utf-8"
+    )
+    cyclic = unsupported_for(
+        "from a import af\n\n\ndef run():\n    return af()\n"
+    )
+    assert any("Cyclic project module import" in message for message in cyclic)
+
+    nested = unsupported_for(
+        "import util\n\n\ndef run():\n    return util.helper.inner(1)\n"
+    )
+    assert any("Nested project module attribute" in message for message in nested)
