@@ -223,7 +223,7 @@ concepts = ["element access"]
 keywords = ["index", "item", "at"]
 examples = ["Set x to item at using values and 0."]
 symbol_name = "reverse.item_at"
-parameter_types = ["unknown", "number"]
+parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = '({arg0})[{arg1}]'
 
@@ -1060,3 +1060,58 @@ symbol_name = "reverse.next_item"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = "next(iter({arg0}), {arg1})"
+
+[[functions]]
+source_name = "attribute of"
+category = "collections"
+concepts = ["named attribute read"]
+keywords = ["getattr", "attribute", "property"]
+examples = ["Set v to attribute of using obj and \"name\"."]
+symbol_name = "reverse.attribute_of"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "getattr({arg0}, {arg1})"
+
+[[functions]]
+source_name = "attribute of or"
+category = "collections"
+concepts = ["named attribute read with default"]
+keywords = ["getattr", "attribute", "fallback"]
+examples = ["Set v to attribute of or using obj and \"name\" and nil."]
+symbol_name = "reverse.attribute_of_or"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "getattr({arg0}, {arg1}, {arg2})"
+
+[[functions]]
+source_name = "map from keys"
+category = "collections"
+concepts = ["map with shared default"]
+keywords = ["fromkeys", "keys", "defaults"]
+examples = ["Set m to map from keys using keys and value."]
+symbol_name = "reverse.map_from_keys"
+parameter_types = ["unknown", "unknown"]
+return_type = "object"
+python_expression = "dict.fromkeys({arg0}, {arg1})"
+
+[[functions]]
+source_name = "blank"
+category = "collections"
+concepts = ["empty object sentinel"]
+keywords = ["object", "sentinel", "blank"]
+examples = ["Set marker to blank."]
+symbol_name = "reverse.blank"
+parameter_types = []
+return_type = "object"
+python_expression = "object()"
+
+[[functions]]
+source_name = "sorted items descending"
+category = "collections"
+concepts = ["sorted copy in reverse order"]
+keywords = ["sort", "descending", "reverse"]
+examples = ["Set ordered to sorted items descending using items."]
+symbol_name = "reverse.sorted_items_descending"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "sorted({arg0}, reverse=True)"

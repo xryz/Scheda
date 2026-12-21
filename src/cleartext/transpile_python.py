@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import string
 from dataclasses import dataclass
 
 _FUNCTION_NAME_MAP: dict[str, str] = {
@@ -27,6 +28,7 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "zip": "zipped items",
     "next": "next item",
     "setattr": "set property",
+    "object": "blank",
 }
 
 _ISINSTANCE_HELPERS: dict[str, str] = {
@@ -72,6 +74,7 @@ _BUILTIN_VALUE_HELPERS: dict[str, tuple[int, str]] = {
 _BUILTIN_HELPER_LINES: list[str] = []
 _BUILTIN_HELPER_REFS: dict[str, str] = {}
 _ASSIGNED_NAMES: set[str] = set()
+_MODULE_STRING_CONSTANTS: dict[str, str] = {}
 
 
 @dataclass(frozen=True)
@@ -91,6 +94,9 @@ class LocalFunctionSignature:
     parameter_names: tuple[str, ...]
     required_parameter_count: int
     default_values: tuple[ast.expr, ...]
+    keyword_defaults: tuple[tuple[str, ast.expr], ...] = ()
+    positional_parameter_count: int = 0
+    required_positional_count: int = 0
 
 
 def transpile_python_source(source: str, *, verify: bool = False) -> TranspileResult:
@@ -102,8 +108,43 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
     _LAMBDA_COUNTER = 0
     _ASSIGNED_NAMES.clear()
     _ASSIGNED_NAMES.update(_collect_assigned_names(tree))
+    _MODULE_STRING_CONSTANTS.clear()
+    for constant_statement in tree.body:
+        if (isinstance(constant_statement, ast.Assign)
+                and len(constant_statement.targets) == 1
+                and isinstance(constant_statement.targets[0], ast.Name)
+                and isinstance(constant_statement.value, ast.Constant)
+                and isinstance(constant_statement.value.value, str)):
+            _MODULE_STRING_CONSTANTS[constant_statement.targets[0].id] = (
+                constant_statement.value.value
+            )
     unsupported: list[UnsupportedPattern] = []
     local_function_signatures = _collect_local_function_signatures(tree)
+    for function_statement in ast.walk(tree):
+        if not isinstance(function_statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        parameter_names = {
+            argument.arg for argument in [
+                *function_statement.args.posonlyargs,
+                *function_statement.args.args,
+                *function_statement.args.kwonlyargs,
+            ]
+        }
+        if function_statement.args.vararg is not None:
+            parameter_names.add(function_statement.args.vararg.arg)
+        if function_statement.args.kwarg is not None:
+            parameter_names.add(function_statement.args.kwarg.arg)
+        if not parameter_names:
+            continue
+        for node in ast.walk(function_statement):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id in parameter_names
+                    and node.func.id not in local_function_signatures):
+                _add_unsupported(
+                    unsupported,
+                    node,
+                    "Calling a function parameter is not supported in transpile subset.",
+                )
     imported_libraries = _collect_imported_libraries(tree, unsupported)
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
@@ -361,6 +402,7 @@ def _render_statement(
                 indent=indent,
                 in_function=in_function,
                 local_function_signatures=local_function_signatures,
+                target_name=name,
             )
             if conditional is not None:
                 return conditional
@@ -414,6 +456,7 @@ def _render_statement(
                 indent=indent,
                 in_function=in_function,
                 local_function_signatures=local_function_signatures,
+                target_name=statement.target.id,
             )
             if conditional is not None:
                 return conditional
@@ -492,6 +535,28 @@ def _render_statement(
                 return fallback_lines
             return [f"{prefix}{print_line}"]
         if isinstance(statement.value, ast.Call):
+            append_call = statement.value
+            if (isinstance(append_call.func, ast.Attribute)
+                    and append_call.func.attr == "append"
+                    and not append_call.keywords
+                    and len(append_call.args) == 1
+                    and isinstance(append_call.func.value, ast.Name)):
+                receiver_name = append_call.func.value.id
+                lowered_argument = _render_atomic_expression_with_prelude(
+                    statement=statement,
+                    expression=append_call.args[0],
+                    prefix=prefix,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_argument is not None:
+                    argument_prelude, argument_text = lowered_argument
+                    return [
+                        *argument_prelude,
+                        f"{prefix}Set {receiver_name} to list with using "
+                        f"{receiver_name} and {argument_text}.",
+                    ]
             rendered = _render_expression(statement.value, local_function_signatures)
             if rendered is None:
                 lowered = _render_expression_with_prelude(
@@ -1111,6 +1176,8 @@ def _render_expression(
         if (expression.id in _BUILTIN_VALUE_HELPERS
                 and expression.id not in _ASSIGNED_NAMES):
             return _builtin_callback_reference(expression.id)
+        if expression.id in local_function_signatures:
+            return f"callback {_cleartext_function_name(expression.id)}"
         return expression.id
 
     if isinstance(expression, ast.Attribute):
@@ -1289,6 +1356,16 @@ def _render_expression(
                         return None
                     dict_entries.append(f"{json.dumps(keyword.arg)}: {rendered}")
                 return "{" + ", ".join(dict_entries) + "}"
+            if (function_id == "getattr" and not expression.keywords
+                    and len(expression.args) in (2, 3)):
+                rendered_arguments: list[str] = []
+                for argument in expression.args:
+                    rendered_argument = _render_expression(argument, local_function_signatures)
+                    if rendered_argument is None or _has_nesting_hazard(rendered_argument):
+                        return None
+                    rendered_arguments.append(rendered_argument)
+                helper = "attribute of" if len(rendered_arguments) == 2 else "attribute of or"
+                return helper + " using " + _join_call_arguments(rendered_arguments)
             function_name = _render_function_name(function_id)
             rendered_args: list[str] = []
             for arg in expression.args:
@@ -1296,6 +1373,21 @@ def _render_expression(
                 if rendered is None or _has_nesting_hazard(rendered):
                     return None
                 rendered_args.append(rendered)
+            sorted_descending = False
+            if function_id == "sorted" and len(expression.keywords) == 1:
+                sorted_keyword = expression.keywords[0]
+                if sorted_keyword.arg != "reverse":
+                    return None
+                sorted_flag = sorted_keyword.value
+                if (isinstance(sorted_flag, ast.Constant)
+                        and isinstance(sorted_flag.value, bool)):
+                    sorted_descending = sorted_flag.value
+                    if len(rendered_args) != 1:
+                        return None
+                    if sorted_descending:
+                        return "sorted items descending using " + rendered_args[0]
+                    return "sorted items using " + rendered_args[0]
+                return None
             if expression.keywords:
                 if function_id == "range":
                     return None
@@ -1306,6 +1398,19 @@ def _render_expression(
                     if rendered is None or _has_nesting_hazard(rendered):
                         return None
                     rendered_args.append(f"{keyword.arg} as {rendered}")
+                signature = local_function_signatures.get(function_id)
+                if signature is not None:
+                    keyword_expanded = _apply_local_keyword_defaults(
+                        signature=signature,
+                        rendered_args=rendered_args,
+                        provided_names={
+                            keyword.arg for keyword in expression.keywords if keyword.arg
+                        },
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if keyword_expanded is None:
+                        return None
+                    rendered_args = keyword_expanded
             if function_id == "range":
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
@@ -1320,10 +1425,21 @@ def _render_expression(
                 )
                 if rendered_args is None:
                     return None
+                rendered_args = _apply_local_keyword_defaults(
+                    signature=signature,
+                    rendered_args=rendered_args,
+                    provided_names=set(),
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_args is None:
+                    return None
             if not rendered_args:
                 return function_name
             return function_name + " using " + _join_call_arguments(rendered_args)
         if isinstance(expression.func, ast.Attribute):
+            formatted = _str_format_to_joined_str(expression)
+            if formatted is not None:
+                return _render_expression(formatted, local_function_signatures)
             rendered_collection = _render_expression(
                 expression.func.value, local_function_signatures
             )
@@ -1348,6 +1464,15 @@ def _render_expression(
                 )
                 if lowered_method is not None:
                     return lowered_method
+                if (isinstance(expression.func.value, ast.Name)
+                        and expression.func.value.id == "dict"
+                        and expression.func.attr == "fromkeys"
+                        and len(rendered_args) in (1, 2)):
+                    fromkeys_args = (
+                        rendered_args if len(rendered_args) == 2
+                        else [*rendered_args, "nil"]
+                    )
+                    return "map from keys using " + _join_call_arguments(fromkeys_args)
             if not rendered_args:
                 return f"method {expression.func.attr} on {rendered_collection}"
             return (
@@ -1433,15 +1558,18 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             if node.func.id in {
                 "str", "len", "list", "dict", "set", "frozenset", "sum", "any", "all",
                 "int", "float", "bool", "max", "min", "abs", "sorted", "isinstance",
-                "round", "enumerate", "zip", "next", "setattr",
+                "round", "enumerate", "zip", "next", "setattr", "object", "getattr",
             }:
                 return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             if node.func.attr in {
                 "strip", "lstrip", "rstrip", "lower", "upper", "startswith", "endswith",
-                "split", "replace", "join", "find", "rfind",
+                "split", "replace", "join", "find", "rfind", "append", "fromkeys",
+                "format",
             }:
                 return True
+        if isinstance(node, ast.IfExp):
+            return True
         if isinstance(node, ast.Subscript) and not isinstance(node.ctx, (ast.Store, ast.Del)):
             if not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
                 return True
@@ -2088,6 +2216,26 @@ def _render_expression_with_prelude(
                 prelude.extend(value_prelude)
                 prelude.append(f"{prefix}Set {value_temp} to {value_text}.")
                 return prelude, _join_isinstance_helpers(helpers, value_temp)
+            if (function_id == "getattr" and not expression.keywords
+                    and len(expression.args) in (2, 3)):
+                getattr_prelude: list[str] = []
+                getattr_arguments: list[str] = []
+                for argument_index, argument in enumerate(expression.args):
+                    lowered_argument = _render_expression_with_prelude(
+                        statement=statement, expression=argument, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_argument is None:
+                        return None
+                    argument_prelude, argument_text = lowered_argument
+                    getattr_prelude.extend(argument_prelude)
+                    getattr_temp = f"__ct_arg_{line}_{col}_{argument_index}"
+                    getattr_prelude.append(f"{prefix}Set {getattr_temp} to {argument_text}.")
+                    getattr_arguments.append(getattr_temp)
+                helper = "attribute of" if len(getattr_arguments) == 2 else "attribute of or"
+                prelude.extend(getattr_prelude)
+                return prelude, helper + " using " + _join_call_arguments(getattr_arguments)
             if function_id == "dict" and not expression.args and expression.keywords:
                 dict_prelude: list[str] = []
                 dict_entries: list[str] = []
@@ -2156,10 +2304,57 @@ def _render_expression_with_prelude(
                 )
                 if rendered_args is None:
                     return None
+                rendered_args = _apply_local_keyword_defaults(
+                    signature=signature,
+                    rendered_args=rendered_args,
+                    provided_names=set(),
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_args is None:
+                    return None
+            if signature is not None and expanded_keywords:
+                keyword_expanded = _apply_local_keyword_defaults(
+                    signature=signature,
+                    rendered_args=rendered_args,
+                    provided_names={
+                        keyword.arg for keyword in expanded_keywords if keyword.arg
+                    },
+                    local_function_signatures=local_function_signatures,
+                )
+                if keyword_expanded is None:
+                    return None
+                rendered_args = keyword_expanded
             if not rendered_args:
                 return prelude, function_name
             return prelude, function_name + " using " + _join_call_arguments(rendered_args)
         if isinstance(expression.func, ast.Attribute):
+            if (isinstance(expression.func.value, ast.Name)
+                    and expression.func.value.id == "dict"
+                    and expression.func.attr == "fromkeys"
+                    and not expression.keywords):
+                expanded_fromkeys = _expand_call_spreads(expression)
+                if expanded_fromkeys is None:
+                    return None
+                fromkeys_args, fromkeys_keywords = expanded_fromkeys
+                if fromkeys_keywords or len(fromkeys_args) not in (1, 2):
+                    return None
+                rendered_fromkeys: list[str] = []
+                for fromkeys_arg in fromkeys_args:
+                    lowered_fromkeys_arg = _render_expression_with_prelude(
+                        statement=statement, expression=fromkeys_arg, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_fromkeys_arg is None:
+                        return None
+                    fromkeys_prelude, fromkeys_text = lowered_fromkeys_arg
+                    prelude.extend(fromkeys_prelude)
+                    fromkeys_temp = f"__ct_arg_{line}_{col}_{len(rendered_fromkeys)}"
+                    prelude.append(f"{prefix}Set {fromkeys_temp} to {fromkeys_text}.")
+                    rendered_fromkeys.append(fromkeys_temp)
+                if len(rendered_fromkeys) == 1:
+                    rendered_fromkeys.append("nil")
+                return prelude, "map from keys using " + _join_call_arguments(rendered_fromkeys)
             recv_temp = f"__ct_recv_{line}_{col}"
             lowered = _render_expression_with_prelude(
                 statement=statement, expression=expression.func.value, prefix=prefix, indent=indent,
@@ -2228,6 +2423,7 @@ def _render_ifexp_statement(
     indent: int,
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
+    target_name: str | None = None,
 ) -> list[str] | None:
     condition_result = _render_condition_with_prelude(
         statement=statement,
@@ -2244,8 +2440,12 @@ def _render_ifexp_statement(
     else_value = _render_expression(expression.orelse, local_function_signatures)
     if then_value is None or else_value is None:
         return None
+    initialise = (
+        [f"{prefix}Set {target_name} to nil."] if target_name is not None else []
+    )
     return [
         *condition_prelude,
+        *initialise,
         f"{prefix}If {condition}:",
         f"{prefix}  {target_prefix}{then_value}{suffix}",
         f"{prefix}Otherwise:",
@@ -2298,6 +2498,27 @@ def _render_condition_with_prelude(
                 and not _has_nesting_hazard(rendered_collection)
                 and not _has_nesting_hazard(rendered_item)):
             return [], f"excludes item using {rendered_collection} and {rendered_item}"
+    if isinstance(expression, ast.Compare):
+        type_compare = _type_compare_parts(expression)
+        if type_compare is not None:
+            negated, value_node, helpers = type_compare
+            lowered_value = _render_expression_with_prelude(
+                statement=statement, expression=value_node, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered_value is not None:
+                value_prelude, value_text = lowered_value
+                if _has_nesting_hazard(value_text):
+                    value_temp = f"__ct_val_{line}_{col}"
+                    value_prelude = [
+                        *value_prelude,
+                        f"{prefix}Set {value_temp} to {value_text}.",
+                    ]
+                    value_text = value_temp
+                positive = _join_isinstance_helpers(helpers, value_text)
+                if negated:
+                    positive = f"{positive} is equal to false"
+                return value_prelude, positive
     none_compare = _none_compare_parts(expression)
     if none_compare is not None:
         kind, other = none_compare
@@ -2545,6 +2766,109 @@ def _none_compare_parts(expression: ast.expr) -> tuple[str, ast.expr] | None:
     return ("is" if isinstance(comparator, ast.Is) else "is not", other)
 
 
+def _type_compare_parts(
+    expression: ast.Compare,
+) -> tuple[bool, ast.expr, list[str]] | None:
+    if len(expression.ops) != 1 or len(expression.comparators) != 1:
+        return None
+    comparator = expression.ops[0]
+    if not isinstance(comparator, (ast.Eq, ast.Is, ast.NotEq, ast.IsNot)):
+        return None
+    negated = isinstance(comparator, (ast.NotEq, ast.IsNot))
+
+    def type_call_argument(node: ast.expr) -> ast.expr | None:
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "type" and len(node.args) == 1
+                and not node.keywords and not isinstance(node.args[0], ast.Starred)):
+            return node.args[0]
+        return None
+
+    right = expression.comparators[0]
+    left = expression.left
+    value_node = type_call_argument(left)
+    if value_node is not None:
+        type_node = right
+    else:
+        value_node = type_call_argument(right)
+        if value_node is None:
+            return None
+        type_node = left
+    helpers = _isinstance_helper_names(type_node)
+    if helpers is None:
+        return None
+    return negated, value_node, helpers
+
+
+def _str_format_to_joined_str(call: ast.Call) -> ast.JoinedStr | None:
+    if not isinstance(call.func, ast.Attribute) or call.func.attr != "format":
+        return None
+    template = call.func.value
+    template_text: str | None = None
+    if isinstance(template, ast.Constant) and isinstance(template.value, str):
+        template_text = template.value
+    elif isinstance(template, ast.Name):
+        template_text = _MODULE_STRING_CONSTANTS.get(template.id)
+    if template_text is None:
+        return None
+    if any(keyword.arg is None for keyword in call.keywords):
+        return None
+    if any(isinstance(argument, ast.Starred) for argument in call.args):
+        return None
+    formatter = _string_formatter()
+    try:
+        pieces = list(formatter.parse(template_text))
+    except ValueError:
+        return None
+    values: list[ast.expr] = []
+    used_arguments: set[int] = set()
+    used_keywords: set[str] = set()
+    for literal_text, field_name, format_spec, conversion in pieces:
+        if literal_text:
+            values.append(ast.Constant(value=literal_text))
+        if field_name is None:
+            continue
+        if conversion is not None:
+            return None
+        if format_spec and "{" in format_spec:
+            return None
+        if field_name == "":
+            index = len(used_arguments)
+            if index >= len(call.args):
+                return None
+            used_arguments.add(index)
+            value_node = call.args[index]
+        elif field_name.isdigit():
+            index = int(field_name)
+            if index >= len(call.args):
+                return None
+            used_arguments.add(index)
+            value_node = call.args[index]
+        else:
+            matches = [
+                keyword.value for keyword in call.keywords
+                if keyword.arg == field_name
+            ]
+            if not matches:
+                return None
+            used_keywords.add(field_name)
+            value_node = matches[0]
+        spec_node = ast.Constant(value=format_spec) if format_spec else None
+        values.append(
+            ast.FormattedValue(value=value_node, conversion=-1, format_spec=spec_node)
+        )
+    if not values or len(used_arguments) != len(call.args):
+        return None
+    if used_keywords != {keyword.arg for keyword in call.keywords if keyword.arg}:
+        return None
+    joined = ast.JoinedStr(values=values)
+    ast.copy_location(joined, call)
+    return joined
+
+
+def _string_formatter() -> "string.Formatter":
+    return string.Formatter()
+
+
 def _render_condition(
     expression: ast.expr,
     local_function_signatures: dict[str, LocalFunctionSignature],
@@ -2559,6 +2883,16 @@ def _render_condition(
     if isinstance(expression, ast.Compare):
         if len(expression.ops) != 1 or len(expression.comparators) != 1:
             return None
+        type_compare = _type_compare_parts(expression)
+        if type_compare is not None:
+            negated, value_node, helpers = type_compare
+            rendered_value = _render_expression(value_node, local_function_signatures)
+            if rendered_value is None or _has_nesting_hazard(rendered_value):
+                return None
+            positive = _join_isinstance_helpers(helpers, rendered_value)
+            if negated:
+                return f"{positive} is equal to false"
+            return positive
         none_compare = _none_compare_parts(expression)
         if none_compare is not None:
             kind, other = none_compare
@@ -2859,7 +3193,11 @@ def _collect_imported_libraries(
 ) -> tuple[str, ...]:
     imported: set[str] = set()
     used_names = _runtime_used_names(tree)
-    for statement in tree.body:
+    import_nodes = [
+        node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+    import_nodes.sort(key=lambda node: (node.lineno, node.col_offset))
+    for statement in import_nodes:
         if isinstance(statement, ast.Import):
             for alias in statement.names:
                 root = alias.name.split(".", 1)[0]
@@ -2877,41 +3215,58 @@ def _collect_imported_libraries(
                     )
                     continue
                 imported.add(mapped)
+                if bound_name in used_names:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        f"Imported module attributes are not translated: {alias.name}.",
+                    )
             continue
-        if isinstance(statement, ast.ImportFrom):
-            if statement.module is None:
+        if statement.module is None:
+            used_aliases = [
+                alias for alias in statement.names
+                if (alias.asname or alias.name) in used_names
+            ]
+            if used_aliases or any(alias.name == "*" for alias in statement.names):
                 _add_unsupported(
                     unsupported,
                     statement,
                     "Relative imports are not supported in transpile subset.",
                 )
-                continue
-            root = statement.module.split(".", 1)[0]
-            if root == "__future__":
-                continue
-            mapped = _MODULE_LIBRARY_MAP.get(root)
-            if mapped is not None:
-                imported.add(mapped)
-                continue
-            if any(alias.name == "*" for alias in statement.names):
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    f"Unsupported import module: {statement.module}.",
-                )
-                continue
-            used_aliases = [
-                alias for alias in statement.names
-                if (alias.asname or alias.name) in used_names
-            ]
-            if not used_aliases:
-                continue
+            continue
+        root = statement.module.split(".", 1)[0]
+        if root == "__future__":
+            continue
+        mapped = _MODULE_LIBRARY_MAP.get(root)
+        if mapped is not None:
+            imported.add(mapped)
+        if any(alias.name == "*" for alias in statement.names):
+            _add_unsupported(
+                unsupported,
+                statement,
+                f"Unsupported import module: {statement.module}.",
+            )
+            continue
+        used_aliases = [
+            alias for alias in statement.names
+            if (alias.asname or alias.name) in used_names
+        ]
+        if not used_aliases:
+            continue
+        if mapped is not None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                f"Imported names are not translated: {statement.module}.",
+            )
+        else:
             _add_unsupported(
                 unsupported,
                 statement,
                 f"Unsupported import module: {statement.module}.",
             )
     return tuple(sorted(imported))
+
 
 def _build_using_lines(imported_libraries: tuple[str, ...]) -> tuple[str, ...]:
     base = ("core", "io")
@@ -2937,10 +3292,18 @@ def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunct
         positional_count = len(statement.args.posonlyargs) + len(statement.args.args)
         required_kwonly = sum(1 for default in statement.args.kw_defaults if default is None)
         required_count = positional_count - len(default_values) + required_kwonly
+        keyword_defaults = tuple(
+            (argument.arg, default)
+            for argument, default in zip(statement.args.kwonlyargs, statement.args.kw_defaults)
+            if default is not None
+        )
         signatures[statement.name] = LocalFunctionSignature(
             parameter_names=parameter_names,
             required_parameter_count=required_count,
             default_values=default_values,
+            keyword_defaults=keyword_defaults,
+            positional_parameter_count=positional_count,
+            required_positional_count=positional_count - len(default_values),
         )
     return signatures
 
@@ -2951,14 +3314,14 @@ def _apply_local_function_defaults(
     rendered_args: list[str],
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> list[str] | None:
-    if len(rendered_args) >= len(signature.parameter_names):
+    positional_count = signature.positional_parameter_count
+    if len(rendered_args) >= positional_count:
         return rendered_args
-    if len(rendered_args) < signature.required_parameter_count:
+    if len(rendered_args) < signature.required_positional_count:
         return rendered_args
-    default_start = signature.required_parameter_count
     expanded = list(rendered_args)
-    for index in range(len(rendered_args), len(signature.parameter_names)):
-        default_index = index - default_start
+    for index in range(len(rendered_args), positional_count):
+        default_index = index - signature.required_positional_count
         if default_index < 0 or default_index >= len(signature.default_values):
             return None
         rendered_default = _render_expression(
@@ -2968,6 +3331,28 @@ def _apply_local_function_defaults(
         if rendered_default is None:
             return None
         expanded.append(rendered_default)
+    return expanded
+
+
+def _apply_local_keyword_defaults(
+    *,
+    signature: LocalFunctionSignature,
+    rendered_args: list[str],
+    provided_names: set[str],
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    expanded = list(rendered_args)
+    if signature.positional_parameter_count and (
+        len(expanded) < signature.required_positional_count
+    ):
+        return expanded
+    for name, default in signature.keyword_defaults:
+        if name in provided_names:
+            continue
+        rendered_default = _render_expression(default, local_function_signatures)
+        if rendered_default is None:
+            return None
+        expanded.append(f"{name} as {rendered_default}")
     return expanded
 
 

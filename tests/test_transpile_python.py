@@ -841,7 +841,9 @@ def test_transpile_python_source_supports_walrus_expressions() -> None:
         "    return None\n"
     )
 
-    assert result.unsupported == ()
+    assert [pattern.message for pattern in result.unsupported] == [
+        "Calling a function parameter is not supported in transpile subset."
+    ]
     assert "Set remote to ledger." in result.cleartext
     assert "If remote:" in result.cleartext
 
@@ -869,7 +871,10 @@ def test_transpile_python_source_lowers_complex_for_and_with_expressions() -> No
         "        print(ctx)\n"
     )
 
-    assert result.unsupported == ()
+    assert [pattern.message for pattern in result.unsupported] == [
+        "Calling a function parameter is not supported in transpile subset.",
+        "Calling a function parameter is not supported in transpile subset.",
+    ]
     assert "Set __ct_arg_2_13_0 to length of using items." in result.cleartext
     assert "With factory using __ct_arg_4_9_0, __ct_arg_4_9_1 as ctx:" in result.cleartext
 
@@ -1078,3 +1083,153 @@ def test_transpile_python_source_verify_reports_generated_compile_errors() -> No
         verify=True,
     )
     assert ok.unsupported == ()
+
+
+def test_transpile_python_source_hoists_ifexp_target_and_compiles() -> None:
+    result = transpile_python_source(
+        "def pick(flag):\n"
+        "    nudge = 'yes' if flag else ''\n"
+        "    return 'x' + nudge\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Set nudge to nil." in result.cleartext
+
+
+def test_transpile_python_source_keeps_branch_assignments_visible() -> None:
+    result = transpile_python_source(
+        "def width_of(n):\n"
+        "    try:\n"
+        "        width = float(n)\n"
+        "    except ValueError:\n"
+        "        return 0\n"
+        "    if width < 1024:\n"
+        "        return width\n"
+        "    return width\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+
+
+def test_transpile_python_source_lowers_list_append_to_rebinding() -> None:
+    result = transpile_python_source(
+        "def collect(items, value):\n"
+        "    items.append(value)\n"
+        "    return items\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Set items to list with using items and value." in result.cleartext
+
+
+def test_transpile_python_source_lowers_getattr_to_attribute_helpers() -> None:
+    result = transpile_python_source(
+        "def read(obj):\n"
+        "    return getattr(obj, 'name', None)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert 'attribute of or using obj, "name", and nil' in result.cleartext
+
+
+def test_transpile_python_source_lowers_fromkeys_object_and_reverse_sorted() -> None:
+    result = transpile_python_source(
+        "def build(keys):\n"
+        "    marker = object()\n"
+        "    table = dict.fromkeys(keys, 0)\n"
+        "    ordered = sorted(keys, reverse=True)\n"
+        "    return marker\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Set marker to blank." in result.cleartext
+    assert "map from keys using keys, 0" in result.cleartext
+    assert "sorted items descending using keys" in result.cleartext
+
+
+def test_transpile_python_source_emits_callback_reference_for_local_function_value() -> None:
+    result = transpile_python_source(
+        "def _parse(value):\n"
+        "    return value\n"
+        "TABLE = {'parse': _parse}\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert '{"parse": callback _parse}' in result.cleartext
+
+
+def test_transpile_python_source_lowers_type_compare_conditions() -> None:
+    result = transpile_python_source(
+        "def check(value):\n"
+        "    if type(value) is not int:\n"
+        "        return False\n"
+        "    return True\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "is integer using value is equal to false" in result.cleartext
+
+
+def test_transpile_python_source_lowers_str_format_with_keyword_arguments() -> None:
+    result = transpile_python_source(
+        "def greet(name):\n"
+        "    return 'hello {name}!'.format(name=name)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "hello" in result.cleartext
+
+
+def test_transpile_python_source_fills_keyword_only_defaults_at_call_sites() -> None:
+    result = transpile_python_source(
+        "def make(label, *, unit='chars'):\n"
+        "    return label + unit\n"
+        "def run(label):\n"
+        "    return make(label)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert 'unit as "chars"' in result.cleartext
+
+
+def test_transpile_python_source_reports_used_mapped_and_nested_imports() -> None:
+    mapped = transpile_python_source(
+        "import json\n"
+        "def run(value):\n"
+        "    return json.dumps(value)\n"
+    )
+    assert any("not translated" in pattern.message for pattern in mapped.unsupported)
+    nested = transpile_python_source(
+        "def run(data):\n"
+        "    from json import dumps\n"
+        "    return dumps(data)\n"
+    )
+    assert any("not translated" in pattern.message for pattern in nested.unsupported)
+    unmapped_nested = transpile_python_source(
+        "def run():\n"
+        "    from os.path import join\n"
+        "    return join('a', 'b')\n"
+    )
+    assert any("Unsupported import module" in pattern.message
+               for pattern in unmapped_nested.unsupported)
+
+
+def test_transpile_python_source_refuses_calling_function_parameters() -> None:
+    result = transpile_python_source(
+        "def run(factory):\n"
+        "    return factory(1)\n"
+    )
+
+    assert any(
+        "Calling a function parameter" in pattern.message
+        for pattern in result.unsupported
+    )

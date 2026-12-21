@@ -279,6 +279,7 @@ class TypeChecker:
                 )
                 if current_return is not None:
                     otherwise_return_types.append(current_return)
+            self._merge_branch_envs(env, [then_env, otherwise_env])
             return self._merge_optional_return_types(
                 then_return_types,
                 otherwise_return_types,
@@ -303,6 +304,7 @@ class TypeChecker:
                 )
                 if current_return is not None:
                     return_types.append(current_return)
+            self._merge_branch_envs(env, [loop_env], exclude={statement.item_name})
             if not return_types:
                 return None
             return self._resolve_return_type(return_types, statement.span)
@@ -324,6 +326,7 @@ class TypeChecker:
                 )
                 if current_return is not None:
                     return_types.append(current_return)
+            self._merge_branch_envs(env, [loop_env])
             if not return_types:
                 return None
             return self._resolve_return_type(return_types, statement.span)
@@ -354,6 +357,8 @@ class TypeChecker:
                 )
                 if current_return is not None:
                     otherwise_return_types.append(current_return)
+            exclude = {statement.error_name} if statement.error_name is not None else set()
+            self._merge_branch_envs(env, [try_env, otherwise_env], exclude=exclude)
             return self._merge_optional_return_types(
                 try_return_types,
                 otherwise_return_types,
@@ -378,10 +383,47 @@ class TypeChecker:
                 )
                 if current_return is not None:
                     return_types.append(current_return)
+            self._merge_branch_envs(env, [with_env], exclude={statement.binding_name})
             if not return_types:
                 return None
             return self._resolve_return_type(return_types, statement.span)
         raise AssertionError(f"Unhandled statement: {statement!r}")
+
+    def _merge_branch_envs(
+        self,
+        env: dict[str, str],
+        branch_envs: list[dict[str, str]],
+        exclude: set[str] | None = None,
+    ) -> None:
+        excluded = exclude or set()
+        names: set[str] = set()
+        for branch_env in branch_envs:
+            names.update(branch_env)
+        for name in names:
+            if name in excluded:
+                continue
+            types = [branch_env[name] for branch_env in branch_envs if name in branch_env]
+            if not types:
+                continue
+            if name in env and all(type_name == env[name] for type_name in types):
+                continue
+            merged = types[0]
+            for type_name in types[1:]:
+                if type_name == merged:
+                    continue
+                if not _types_compatible(merged, type_name):
+                    merged = "unknown"
+                elif "number" in {merged, type_name}:
+                    merged = "number"
+                elif "float" in {merged, type_name}:
+                    merged = "float"
+                elif merged in {"object", "unknown"}:
+                    merged = type_name
+                elif type_name in {"object", "unknown"}:
+                    continue
+                else:
+                    merged = "unknown"
+            env[name] = merged
 
     def _check_expression(
         self,
@@ -483,9 +525,16 @@ class TypeChecker:
             left = self._check_expression(expression.left, env, functions)
             right = self._check_expression(expression.right, env, functions)
             if expression.operator in {"+", "-", "*", "/"}:
+                left_stringish = (
+                    left in STRING_LIKE_TYPE_NAMES or left in {"unknown", "object"}
+                )
+                right_stringish = (
+                    right in STRING_LIKE_TYPE_NAMES or right in {"unknown", "object"}
+                )
                 if (expression.operator == "+"
-                        and left in STRING_LIKE_TYPE_NAMES
-                        and right in STRING_LIKE_TYPE_NAMES):
+                        and left_stringish and right_stringish
+                        and (left in STRING_LIKE_TYPE_NAMES
+                             or right in STRING_LIKE_TYPE_NAMES)):
                     return self._remember_expression_type(expression, "string")
                 if not (_is_number(left) and _is_number(right)):
                     raise type_error("Arithmetic expressions require numbers.", expression.span)
@@ -650,7 +699,7 @@ def _is_supported_declared_type(type_name: str) -> bool:
 
 
 def _types_compatible(left: str, right: str) -> bool:
-    if "unknown" in {left, right}:
+    if "unknown" in {left, right} or "object" in {left, right}:
         return True
     if left == right:
         return True
