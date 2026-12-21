@@ -1318,6 +1318,8 @@ _BUILTIN_HELPER_REFS: dict[str, str] = {}
 _ASSIGNED_NAMES: set[str] = set()
 _PARAMETER_NAMES: set[str] = set()
 _CLASS_METHOD_NAMES: set[str] = set()
+_CELL_NAMES: set[str] = set()
+_ACTIVE_CELL_NAMES: set[str] = set()
 _CLASS_MEMBER_METHODS: dict[str, set[str]] = {}
 _CLASS_MEMBER_FIELDS: dict[str, set[str]] = {}
 _RENDERING_CLASS_METHODS: set[str] = set()
@@ -1670,6 +1672,10 @@ def transpile_python_source(
     _PATH_NAMES.update(_collect_path_names(tree))
     _SOCKET_NAMES.clear()
     _SOCKET_NAMES.update(_collect_socket_names(tree))
+    _CELL_NAMES.clear()
+    _CELL_NAMES.update(_collect_global_cell_names(tree))
+    _ACTIVE_CELL_NAMES.clear()
+    _ACTIVE_CELL_NAMES.update(_CELL_NAMES)
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
     raised_exception_calls = {
@@ -2600,23 +2606,30 @@ def _render_class_statement(
             lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
         body_lines: list[str] = []
         _RENDERING_EXCEPTION_CLASS = synthetic_exception
-        for body_statement in member.body:
-            if isinstance(body_statement, ast.Pass):
-                continue
-            if (isinstance(body_statement, ast.Expr)
-                    and isinstance(body_statement.value, ast.Constant)
-                    and isinstance(body_statement.value.value, str)):
-                continue
-            rendered_body = _render_statement(
-                statement=body_statement,
-                unsupported=unsupported,
-                indent=indent + 2,
-                in_function=True,
-                local_function_signatures=local_function_signatures,
-            )
-            if rendered_body is None:
-                continue
-            body_lines.extend(rendered_body)
+        previous_member_cells = set(_ACTIVE_CELL_NAMES)
+        _ACTIVE_CELL_NAMES.clear()
+        _ACTIVE_CELL_NAMES.update(_function_active_cell_names(member))
+        try:
+            for body_statement in member.body:
+                if isinstance(body_statement, ast.Pass):
+                    continue
+                if (isinstance(body_statement, ast.Expr)
+                        and isinstance(body_statement.value, ast.Constant)
+                        and isinstance(body_statement.value.value, str)):
+                    continue
+                rendered_body = _render_statement(
+                    statement=body_statement,
+                    unsupported=unsupported,
+                    indent=indent + 2,
+                    in_function=True,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_body is None:
+                    continue
+                body_lines.extend(rendered_body)
+        finally:
+            _ACTIVE_CELL_NAMES.clear()
+            _ACTIVE_CELL_NAMES.update(previous_member_cells)
         if not body_lines:
             body_lines.append(f"{member_prefix}  Set __ct_noop_{member.lineno} to 0.")
         lines.extend(body_lines)
@@ -2640,6 +2653,130 @@ def _exception_type_label(node: ast.expr) -> str | None:
             return None
         return ", ".join(label for label in labels if label is not None)
     return None
+
+
+def _collect_target_names(target: ast.expr, out: set[str]) -> None:
+    if isinstance(target, ast.Name):
+        out.add(target.id)
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        for element in target.elts:
+            _collect_target_names(element, out)
+
+
+def _collect_module_assigned_names(statements: list[ast.stmt], out: set[str]) -> None:
+    for statement in statements:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(statement, ast.Assign):
+            for target in statement.targets:
+                _collect_target_names(target, out)
+        elif isinstance(statement, ast.AnnAssign):
+            _collect_target_names(statement.target, out)
+        elif isinstance(statement, (ast.For, ast.AsyncFor)):
+            _collect_target_names(statement.target, out)
+            _collect_module_assigned_names(statement.body, out)
+            _collect_module_assigned_names(statement.orelse, out)
+        elif isinstance(statement, ast.If):
+            _collect_module_assigned_names(statement.body, out)
+            _collect_module_assigned_names(statement.orelse, out)
+        elif isinstance(statement, ast.While):
+            _collect_module_assigned_names(statement.body, out)
+            _collect_module_assigned_names(statement.orelse, out)
+        elif isinstance(statement, ast.Try):
+            _collect_module_assigned_names(statement.body, out)
+            for handler in statement.handlers:
+                _collect_module_assigned_names(handler.body, out)
+            _collect_module_assigned_names(statement.orelse, out)
+            _collect_module_assigned_names(statement.finalbody, out)
+        elif isinstance(statement, (ast.With, ast.AsyncWith)):
+            for item in statement.items:
+                if item.optional_vars is not None:
+                    _collect_target_names(item.optional_vars, out)
+            _collect_module_assigned_names(statement.body, out)
+
+
+def _collect_global_cell_names(tree: ast.Module) -> set[str]:
+    declared_globals: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Global):
+            declared_globals.update(node.names)
+    if not declared_globals:
+        return set()
+    module_assigned: set[str] = set()
+    _collect_module_assigned_names(tree.body, module_assigned)
+    return declared_globals & module_assigned
+
+
+def _function_active_cell_names(function_node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    declared_globals: set[str] = set()
+    assigned: set[str] = set()
+    arguments = function_node.args
+    for argument in [
+        *arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs,
+    ]:
+        assigned.add(argument.arg)
+    if arguments.vararg is not None:
+        assigned.add(arguments.vararg.arg)
+    if arguments.kwarg is not None:
+        assigned.add(arguments.kwarg.arg)
+
+    def walk_statements(statements: list[ast.stmt]) -> None:
+        for statement in statements:
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            if isinstance(statement, ast.Global):
+                declared_globals.update(statement.names)
+                continue
+            if isinstance(statement, ast.Assign):
+                for target in statement.targets:
+                    _collect_target_names(target, assigned)
+            elif isinstance(statement, ast.AnnAssign):
+                _collect_target_names(statement.target, assigned)
+            elif isinstance(statement, ast.AugAssign):
+                _collect_target_names(statement.target, assigned)
+            elif isinstance(statement, (ast.For, ast.AsyncFor)):
+                _collect_target_names(statement.target, assigned)
+                walk_statements(statement.body)
+                walk_statements(statement.orelse)
+            elif isinstance(statement, ast.If):
+                walk_statements(statement.body)
+                walk_statements(statement.orelse)
+            elif isinstance(statement, ast.While):
+                walk_statements(statement.body)
+                walk_statements(statement.orelse)
+            elif isinstance(statement, ast.Try):
+                walk_statements(statement.body)
+                for handler in statement.handlers:
+                    walk_statements(handler.body)
+                walk_statements(statement.orelse)
+                walk_statements(statement.finalbody)
+            elif isinstance(statement, (ast.With, ast.AsyncWith)):
+                for item in statement.items:
+                    if item.optional_vars is not None:
+                        _collect_target_names(item.optional_vars, assigned)
+                walk_statements(statement.body)
+
+    walk_statements(function_node.body)
+    local_assigned = assigned - declared_globals
+    return (declared_globals & _CELL_NAMES) | (_CELL_NAMES - local_assigned)
+
+
+def _render_name_assignment_lines(
+    name: str,
+    expression: str,
+    prefix: str,
+    in_function: bool,
+) -> list[str]:
+    if not in_function and name in _CELL_NAMES:
+        return [f"{prefix}Set {name} to [{expression}]."]
+    if in_function and name in _ACTIVE_CELL_NAMES:
+        if _has_nesting_hazard(expression) or " " in expression:
+            return [
+                f"{prefix}Set __ct_cell_value to {expression}.",
+                f"{prefix}Call put entry using {name}, 0, and __ct_cell_value.",
+            ]
+        return [f"{prefix}Call put entry using {name}, 0, and {expression}."]
+    return [f"{prefix}Set {name} to {expression}."]
 
 
 def _is_simple_assignment_target(target: ast.expr) -> bool:
@@ -2831,6 +2968,35 @@ def _render_statement(
                     f"{prefix}Set {value_temp} to {expression}.",
                 ]
                 expression = value_temp
+            if collection_name in _ACTIVE_CELL_NAMES and isinstance(
+                target.value, ast.Name
+            ) and _ACTIVE_CELL_NAMES and collection_name in _CELL_NAMES:
+                cell_base = f"__ct_cell_base_{statement.lineno}_{statement.col_offset}"
+                cell_lines = [
+                    *prelude,
+                    f"{prefix}Set {cell_base} to item at using {collection_name} and 0.",
+                ]
+                if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
+                    key = json.dumps(target.slice.value, ensure_ascii=False)
+                    cell_lines.append(
+                        f"{prefix}Call put entry using {cell_base}, {key}, and {expression}."
+                    )
+                    return cell_lines
+                rendered_cell_index = _render_expression(
+                    target.slice, local_function_signatures
+                )
+                if rendered_cell_index is None:
+                    return None
+                if " " in rendered_cell_index:
+                    index_temp = f"__ct_sub_index_{statement.lineno}_{statement.col_offset}"
+                    cell_lines.append(
+                        f"{prefix}Set {index_temp} to {rendered_cell_index}."
+                    )
+                    rendered_cell_index = index_temp
+                cell_lines.append(
+                    f"{prefix}Call put entry using {cell_base}, {rendered_cell_index}, and {expression}."
+                )
+                return cell_lines
             if _imported_module_path(target.value) == "os.environ":
                 rendered_env_key = json.dumps(
                     target.slice.value, ensure_ascii=False
@@ -2998,14 +3164,17 @@ def _render_statement(
             )
             if lowered is not None:
                 prelude, expression = lowered
-                return [*prelude, f"{prefix}Set {name} to {expression}."]
+                return [
+                    *prelude,
+                    *_render_name_assignment_lines(name, expression, prefix, in_function),
+                ]
             _add_unsupported(
                 unsupported,
                 statement,
                 "Assignment value is not in the supported Python subset.",
             )
             return None
-        return [f"{prefix}Set {name} to {expression}."]
+        return _render_name_assignment_lines(name, expression, prefix, in_function)
 
     if isinstance(statement, ast.AnnAssign):
         if not isinstance(statement.target, ast.Name):
@@ -3060,14 +3229,21 @@ def _render_statement(
             )
             if lowered is not None:
                 prelude, expression = lowered
-                return [*prelude, f"{prefix}Set {statement.target.id} to {expression}."]
+                return [
+                    *prelude,
+                    *_render_name_assignment_lines(
+                        statement.target.id, expression, prefix, in_function
+                    ),
+                ]
             _add_unsupported(
                 unsupported,
                 statement,
                 "Annotated assignment value is not in the supported Python subset.",
             )
             return None
-        return [f"{prefix}Set {statement.target.id} to {expression}."]
+        return _render_name_assignment_lines(
+            statement.target.id, expression, prefix, in_function
+        )
 
     if isinstance(statement, ast.AugAssign):
         if isinstance(statement.target, ast.Attribute):
@@ -3279,6 +3455,29 @@ def _render_statement(
             )
             return None
         target_name = statement.target.id
+        if target_name in _ACTIVE_CELL_NAMES:
+            current_temp = f"__ct_aug_{statement.lineno}_{statement.col_offset}"
+            cell_lines = [
+                *prelude,
+                f"{prefix}Set {current_temp} to item at using {target_name} and 0.",
+            ]
+            if _has_nesting_hazard(right):
+                right_temp = f"__ct_aug_right_{statement.lineno}_{statement.col_offset}"
+                cell_lines.append(f"{prefix}Set {right_temp} to {right}.")
+                right = right_temp
+            if isinstance(statement.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+                cell_lines.append(
+                    f"{prefix}Set {current_temp} to {current_temp} {operator} {right}."
+                )
+            else:
+                cell_lines.append(
+                    f"{prefix}Set {current_temp} to {operator} using "
+                    f"{current_temp} and {right}."
+                )
+            cell_lines.append(
+                f"{prefix}Call put entry using {target_name}, 0, and {current_temp}."
+            )
+            return cell_lines
         if isinstance(statement.op, ast.Add) and isinstance(
             statement.value, (ast.List, ast.Tuple, ast.ListComp)
         ):
@@ -3351,6 +3550,15 @@ def _render_statement(
                 )
                 if extended_argument is not None:
                     extend_prelude, extend_text = extended_argument
+                    if extend_receiver in _ACTIVE_CELL_NAMES:
+                        extend_temp = f"__ct_cell_{statement.lineno}_{statement.col_offset}_old"
+                        extend_new = f"__ct_cell_{statement.lineno}_{statement.col_offset}_new"
+                        return [
+                            *extend_prelude,
+                            f"{prefix}Set {extend_temp} to item at using {extend_receiver} and 0.",
+                            f"{prefix}Set {extend_new} to list joined using {extend_temp} and {extend_text}.",
+                            f"{prefix}Call put entry using {extend_receiver}, 0, and {extend_new}.",
+                        ]
                     return [
                         *extend_prelude,
                         f"{prefix}Set {extend_receiver} to list joined using "
@@ -3372,6 +3580,15 @@ def _render_statement(
                 )
                 if lowered_argument is not None:
                     argument_prelude, argument_text = lowered_argument
+                    if receiver_name in _ACTIVE_CELL_NAMES:
+                        append_temp = f"__ct_cell_{statement.lineno}_{statement.col_offset}_old"
+                        append_new = f"__ct_cell_{statement.lineno}_{statement.col_offset}_new"
+                        return [
+                            *argument_prelude,
+                            f"{prefix}Set {append_temp} to item at using {receiver_name} and 0.",
+                            f"{prefix}Set {append_new} to list with using {append_temp} and {argument_text}.",
+                            f"{prefix}Call put entry using {receiver_name}, 0, and {append_new}.",
+                        ]
                     return [
                         *argument_prelude,
                         f"{prefix}Set {receiver_name} to list with using "
@@ -3440,6 +3657,9 @@ def _render_statement(
         body_lines: list[str] = []
         previous_handler_error = _HANDLER_ERROR_NAME
         _HANDLER_ERROR_NAME = None
+        previous_cell_context = set(_ACTIVE_CELL_NAMES)
+        _ACTIVE_CELL_NAMES.clear()
+        _ACTIVE_CELL_NAMES.update(_function_active_cell_names(statement))
         try:
             for child in statement.body:
                 rendered_child = _render_statement(
@@ -3454,6 +3674,8 @@ def _render_statement(
                 body_lines.extend(rendered_child)
         finally:
             _HANDLER_ERROR_NAME = previous_handler_error
+            _ACTIVE_CELL_NAMES.clear()
+            _ACTIVE_CELL_NAMES.update(previous_cell_context)
         if not body_lines:
             body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
@@ -4017,6 +4239,16 @@ def _render_statement(
     if isinstance(statement, ast.Pass):
         return []
 
+    if isinstance(statement, ast.Global):
+        if statement.names and all(name in _CELL_NAMES for name in statement.names):
+            return []
+        _add_unsupported(
+            unsupported,
+            statement,
+            "Unsupported statement type: Global.",
+        )
+        return None
+
     if isinstance(statement, ast.Raise):
         cause_lines: list[str] = []
         if statement.cause is not None:
@@ -4419,6 +4651,8 @@ def _render_expression(
             return _builtin_callback_reference(expression.id)
         if expression.id in local_function_signatures:
             return f"callback {_cleartext_function_name(expression.id)}"
+        if expression.id in _ACTIVE_CELL_NAMES:
+            return f"item at using {expression.id} and 0"
         return expression.id
 
     if isinstance(expression, ast.Attribute):
@@ -9750,6 +9984,8 @@ def _render_string_method_call(
         return f"strip end chars using {receiver} and {rendered_args[0]}"
     if method_name == "split" and not rendered_args:
         return f"split whitespace using {receiver}"
+    if method_name == "splitlines" and not rendered_args:
+        return f"split lines using {receiver}"
     if method_name == "rfind" and len(rendered_args) == 1:
         return f"find text last using {receiver} and {rendered_args[0]}"
     if method_name == "lower" and not rendered_args:

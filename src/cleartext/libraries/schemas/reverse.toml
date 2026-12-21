@@ -1511,3 +1511,14 @@ symbol_name = "reverse.next_value"
 parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = 'next(iter({arg0}))'
+
+[[functions]]
+source_name = "split lines"
+category = "text"
+concepts = ["text lines split"]
+keywords = ["splitlines", "lines", "split"]
+examples = ["Set lines to split lines using text."]
+symbol_name = "reverse.split_lines"
+parameter_types = ["unknown"]
+return_type = "iterable[string]"
+python_expression = 'list(({arg0}).splitlines())'

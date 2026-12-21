@@ -3915,3 +3915,65 @@ def test_transpile_python_source_lowers_dataclass_helpers() -> None:
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == 17
+
+
+def test_transpile_python_source_lowers_global_module_cells_and_splitlines() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "COUNT = 0\n"
+        "NAMES = []\n"
+        "FLAG = True\n"
+        "\n"
+        "\n"
+        "def bump():\n"
+        "    global COUNT\n"
+        "    COUNT += 1\n"
+        "\n"
+        "\n"
+        "def add(name):\n"
+        "    global NAMES\n"
+        "    NAMES.append(name)\n"
+        "\n"
+        "\n"
+        "def reset():\n"
+        "    global COUNT, FLAG\n"
+        "    COUNT = 0\n"
+        "    FLAG = False\n"
+        "\n"
+        "\n"
+        "def read():\n"
+        "    return COUNT\n"
+        "\n"
+        "\n"
+        "def shadow():\n"
+        "    COUNT = 99\n"
+        "    return COUNT\n"
+        "\n"
+        "\n"
+        "def run(text):\n"
+        "    bump()\n"
+        "    bump()\n"
+        "    add(\"a\")\n"
+        "    a = read()\n"
+        "    b = FLAG\n"
+        "    c = len(NAMES)\n"
+        "    d = shadow()\n"
+        "    e = read()\n"
+        "    reset()\n"
+        "    f = read()\n"
+        "    return a + b + c + d + e + f + len(text.splitlines())\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Set COUNT to [0]." in result.cleartext
+    assert "Set NAMES to [[]]." in result.cleartext
+    assert "Call put entry using COUNT, 0, and __ct_aug_" in result.cleartext
+    assert "Call put entry using FLAG, 0, and false." in result.cleartext
+    assert "  Set COUNT to 99." in result.cleartext
+    assert "split lines using text" in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]("a\nb\nc") == 105 + 3
