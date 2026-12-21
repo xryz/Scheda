@@ -1382,3 +1382,115 @@ def test_transpile_python_source_lowers_type_attributes() -> None:
     assert result.unsupported == ()
     assert "return type name using value." in result.cleartext
     assert "return type module using value." in result.cleartext
+
+
+def test_transpile_python_source_lowers_compiled_regex_patterns() -> None:
+    result = transpile_python_source(
+        "import re\n"
+        "\n"
+        "_WORD = re.compile(r'[a-z]+', re.IGNORECASE | re.MULTILINE)\n"
+        "\n"
+        "def run(text):\n"
+        "    if _WORD.search(text):\n"
+        "        return _WORD.sub('X', text)\n"
+        "    return _WORD.findall(text)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        'Set _WORD to compile regular expression with flags using "[a-z]+" and 10.'
+        in result.cleartext
+    )
+    assert "Set __ct_cond_6 to pattern search using _WORD, text." in result.cleartext
+    assert 'return pattern replace using _WORD, "X", and text.' in result.cleartext
+    assert "return pattern find all using _WORD, text." in result.cleartext
+
+
+def test_transpile_python_source_lowers_extended_string_methods() -> None:
+    result = transpile_python_source(
+        "def run(text):\n"
+        "    parts = text.rsplit(' ', 1)\n"
+        "    head = text.split(' ', 2)[0]\n"
+        "    return text.count('a', 1, 4), parts, text.index('x')\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        'Set parts to split text from right limited using text and " " and 1.'
+        in result.cleartext
+    )
+    assert 'split text limited using text and " " and 2' in result.cleartext
+    assert 'count text between using text and "a" and 1 and 4' in result.cleartext
+    assert 'index of item using text and "x"' in result.cleartext
+
+
+def test_transpile_python_source_lowers_extend_and_list_augassign() -> None:
+    result = transpile_python_source(
+        "def run(items, more):\n"
+        "    items.extend(more)\n"
+        "    items += ['a']\n"
+        "    return items\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Set items to list joined using items and more." in result.cleartext
+    assert "Set items to list joined using items and [\"a\"]." in result.cleartext
+
+
+def test_transpile_python_source_lowers_text_repetition() -> None:
+    result = transpile_python_source(
+        "def rule(width):\n"
+        "    return '-' * width\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert 'return repeat text using "-" and width.' in result.cleartext
+
+
+def test_transpile_python_source_lowers_bound_method_sort_keys() -> None:
+    result = transpile_python_source(
+        "EFFORT = ('none', 'low')\n"
+        "\n"
+        "def best(levels):\n"
+        "    return max(levels, key=EFFORT.index)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "return largest item by using levels, and callback __ctlambda1." in result.cleartext
+    assert "return index of item using EFFORT and __ct_bound." in result.cleartext
+
+
+def test_transpile_python_source_refuses_lambdas_that_capture_enclosing_locals() -> None:
+    result = transpile_python_source(
+        "def build(prefix):\n"
+        "    return sorted(['b', 'a'], key=lambda value: prefix + value)\n",
+        verify=True,
+    )
+
+    assert result.unsupported
+    module_level = transpile_python_source(
+        "_ROWS = ['b', 'a']\n"
+        "\n"
+        "def run():\n"
+        "    return sorted(_ROWS, key=lambda row: row.lower())\n",
+        verify=True,
+    )
+    assert module_level.unsupported == ()
+
+
+def test_transpile_python_source_list_literal_with_bracket_escapes_compiles() -> None:
+    result = transpile_python_source(
+        "def run(text):\n"
+        "    for wrapper in ('\\x1b[200~', '^[[201~'):\n"
+        "        text = text.replace(wrapper, '')\n"
+        "    return text\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert 'Repeat for each wrapper in [' in result.cleartext

@@ -68,7 +68,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("time", "time"), ("time", "monotonic"), ("time", "sleep"),
     ("json", "dumps"), ("json", "loads"),
     ("re", "match"), ("re", "search"), ("re", "fullmatch"),
-    ("re", "findall"), ("re", "sub"), ("re", "escape"),
+    ("re", "findall"), ("re", "sub"), ("re", "escape"), ("re", "compile"),
     ("os", "getenv"), ("os", "getpid"),
     ("os.path", "join"), ("os.path", "exists"), ("os.path", "isfile"),
     ("os.path", "isdir"), ("os.path", "basename"), ("os.path", "dirname"),
@@ -79,6 +79,52 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("sys", "argv"): "argv",
 }
+
+_COMPILED_PATTERN_NAMES: set[str] = set()
+
+_RE_FLAG_VALUES: dict[str, int] = {
+    "IGNORECASE": 2, "I": 2,
+    "MULTILINE": 8, "M": 8,
+    "DOTALL": 16, "S": 16,
+    "UNICODE": 32, "U": 32,
+    "VERBOSE": 64, "X": 64,
+    "ASCII": 256, "A": 256,
+}
+
+
+def _evaluate_re_flags(node: ast.expr) -> int | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(
+        node.value, bool
+    ):
+        return node.value
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        if _MODULE_ALIASES.get(node.value.id) == "re":
+            return _RE_FLAG_VALUES.get(node.attr)
+        return None
+    if isinstance(node, ast.Name) and node.id in _FROM_IMPORTS:
+        module_path, attribute = _FROM_IMPORTS[node.id]
+        if module_path == "re":
+            return _RE_FLAG_VALUES.get(attribute)
+        return None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        left = _evaluate_re_flags(node.left)
+        right = _evaluate_re_flags(node.right)
+        if left is not None and right is not None:
+            return left | right
+    return None
+
+
+def _pattern_method_helper(attribute: str, argument_count: int) -> str | None:
+    table = {
+        ("search", 1): "pattern search",
+        ("match", 1): "pattern match",
+        ("fullmatch", 1): "pattern full match",
+        ("findall", 1): "pattern find all",
+        ("finditer", 1): "pattern find iter",
+        ("sub", 2): "pattern replace",
+        ("split", 1): "pattern split",
+    }
+    return table.get((attribute, argument_count))
 
 
 def _module_call_shape(
@@ -192,6 +238,7 @@ _BUILTIN_HELPER_LINES: list[str] = []
 _BUILTIN_HELPER_REFS: dict[str, str] = {}
 _ASSIGNED_NAMES: set[str] = set()
 _PARAMETER_NAMES: set[str] = set()
+_MODULE_LEVEL_NAMES: set[str] = set()
 _MODULE_STRING_CONSTANTS: dict[str, str] = {}
 
 
@@ -205,6 +252,52 @@ class UnsupportedPattern:
 class TranspileResult:
     cleartext: str
     unsupported: tuple[UnsupportedPattern, ...]
+
+
+def _evaluate_constant_expression(
+    node: ast.expr,
+    constants: dict[str, str],
+) -> object | None:
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, (str, int)) and not isinstance(node.value, bool):
+            return node.value
+        return None
+    if isinstance(node, ast.Name):
+        return constants.get(node.id)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _evaluate_constant_expression(node.left, constants)
+        right = _evaluate_constant_expression(node.right, constants)
+        if isinstance(left, str) and isinstance(right, str):
+            return left + right
+        return None
+    if isinstance(node, ast.Subscript):
+        collection = _evaluate_constant_expression(node.value, constants)
+        index = _evaluate_constant_expression(node.slice, constants)
+        if isinstance(index, int) and not isinstance(index, bool):
+            if isinstance(collection, (str, list)):
+                try:
+                    return collection[index]
+                except IndexError:
+                    return None
+        return None
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "split" and not node.keywords):
+        base = _evaluate_constant_expression(node.func.value, constants)
+        if not isinstance(base, str):
+            return None
+        arguments = [
+            _evaluate_constant_expression(argument, constants)
+            for argument in node.args
+        ]
+        if any(argument is None for argument in arguments):
+            return None
+        if not all(isinstance(argument, (str, int)) for argument in arguments):
+            return None
+        try:
+            return base.split(*arguments)
+        except TypeError:
+            return None
+    return None
 
 
 @dataclass(frozen=True)
@@ -226,16 +319,36 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
     _LAMBDA_COUNTER = 0
     _ASSIGNED_NAMES.clear()
     _ASSIGNED_NAMES.update(_collect_assigned_names(tree))
+    _MODULE_LEVEL_NAMES.clear()
+    for top_statement in tree.body:
+        if isinstance(top_statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            _MODULE_LEVEL_NAMES.add(top_statement.name)
+        elif isinstance(top_statement, ast.Assign):
+            for top_target in top_statement.targets:
+                if isinstance(top_target, ast.Name):
+                    _MODULE_LEVEL_NAMES.add(top_target.id)
+        elif isinstance(top_statement, ast.AnnAssign) and isinstance(
+            top_statement.target, ast.Name
+        ):
+            _MODULE_LEVEL_NAMES.add(top_statement.target.id)
+        elif isinstance(top_statement, ast.Import):
+            for top_alias in top_statement.names:
+                _MODULE_LEVEL_NAMES.add(top_alias.asname or top_alias.name.split(".")[0])
+        elif isinstance(top_statement, ast.ImportFrom):
+            for top_alias in top_statement.names:
+                _MODULE_LEVEL_NAMES.add(top_alias.asname or top_alias.name)
     _MODULE_STRING_CONSTANTS.clear()
     for constant_statement in tree.body:
         if (isinstance(constant_statement, ast.Assign)
                 and len(constant_statement.targets) == 1
-                and isinstance(constant_statement.targets[0], ast.Name)
-                and isinstance(constant_statement.value, ast.Constant)
-                and isinstance(constant_statement.value.value, str)):
-            _MODULE_STRING_CONSTANTS[constant_statement.targets[0].id] = (
-                constant_statement.value.value
+                and isinstance(constant_statement.targets[0], ast.Name)):
+            evaluated_constant = _evaluate_constant_expression(
+                constant_statement.value, _MODULE_STRING_CONSTANTS
             )
+            if isinstance(evaluated_constant, str):
+                _MODULE_STRING_CONSTANTS[constant_statement.targets[0].id] = (
+                    evaluated_constant
+                )
     unsupported: list[UnsupportedPattern] = []
     local_function_signatures = _collect_local_function_signatures(tree)
     _PARAMETER_NAMES.clear()
@@ -254,6 +367,24 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
         if function_statement.args.kwarg is not None:
             _PARAMETER_NAMES.add(function_statement.args.kwarg.arg)
     imported_libraries = _collect_imported_libraries(tree, unsupported)
+    _COMPILED_PATTERN_NAMES.clear()
+    for pattern_node in ast.walk(tree):
+        if isinstance(pattern_node, (ast.Assign, ast.AnnAssign)):
+            pattern_value = pattern_node.value
+            if pattern_value is None:
+                continue
+            if not isinstance(pattern_value, ast.Call):
+                continue
+            if _module_call_parts(pattern_value) != ("re", "compile"):
+                continue
+            pattern_targets = (
+                pattern_node.targets
+                if isinstance(pattern_node, ast.Assign)
+                else [pattern_node.target]
+            )
+            for pattern_target in pattern_targets:
+                if isinstance(pattern_target, ast.Name):
+                    _COMPILED_PATTERN_NAMES.add(pattern_target.id)
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
     if _needs_bytes_literals(tree):
@@ -618,6 +749,13 @@ def _render_statement(
             )
             return None
         target_name = statement.target.id
+        if isinstance(statement.op, ast.Add) and isinstance(
+            statement.value, (ast.List, ast.Tuple)
+        ):
+            return [
+                *prelude,
+                f"{prefix}Set {target_name} to list joined using {target_name} and {right}.",
+            ]
         return [*prelude, f"{prefix}Set {target_name} to {target_name} {operator} {right}."]
 
     if isinstance(statement, ast.Expr):
@@ -644,6 +782,27 @@ def _render_statement(
             return [f"{prefix}{print_line}"]
         if isinstance(statement.value, ast.Call):
             append_call = statement.value
+            if (isinstance(append_call.func, ast.Attribute)
+                    and append_call.func.attr == "extend"
+                    and not append_call.keywords
+                    and len(append_call.args) == 1
+                    and isinstance(append_call.func.value, ast.Name)):
+                extend_receiver = append_call.func.value.id
+                extended_argument = _render_atomic_expression_with_prelude(
+                    statement=statement,
+                    expression=append_call.args[0],
+                    prefix=prefix,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if extended_argument is not None:
+                    extend_prelude, extend_text = extended_argument
+                    return [
+                        *extend_prelude,
+                        f"{prefix}Set {extend_receiver} to list joined using "
+                        f"{extend_receiver} and {extend_text}.",
+                    ]
             if (isinstance(append_call.func, ast.Attribute)
                     and append_call.func.attr == "append"
                     and not append_call.keywords
@@ -1271,7 +1430,12 @@ def _render_expression(
             return None
         parameter_names = [argument.arg for argument in arguments.args]
         parameter_set = set(parameter_names)
-        allowed = parameter_set | set(local_function_signatures) | {"str", "len", "list", "dict", "set"}
+        allowed = (
+            parameter_set
+            | set(local_function_signatures)
+            | _MODULE_LEVEL_NAMES
+            | {"str", "len", "list", "dict", "set"}
+        )
         for node in ast.walk(expression.body):
             if isinstance(node, ast.Name) and node.id not in allowed:
                 return None
@@ -1400,6 +1564,13 @@ def _render_expression(
             return None
         if _has_nesting_hazard(left) or _has_nesting_hazard(right):
             return None
+        if isinstance(expression.op, ast.Mult):
+            if _is_textish_literal(expression.left):
+                return f"repeat text using {left} and {right}"
+            if _is_textish_literal(expression.right):
+                return f"repeat text using {right} and {left}"
+            if isinstance(expression.left, (ast.List, ast.Tuple)):
+                return f"repeat list using {left} and {right}"
         operator = _binop_word(expression.op)
         if operator is None:
             return None
@@ -1486,6 +1657,25 @@ def _render_expression(
         if composition is not None:
             return composition
         module_parts = _module_call_parts(expression)
+        if module_parts == ("re", "compile"):
+            if expression.keywords or len(expression.args) not in (1, 2):
+                return None
+            if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                return None
+            rendered_pattern = _render_expression(
+                expression.args[0], local_function_signatures
+            )
+            if rendered_pattern is None or _has_nesting_hazard(rendered_pattern):
+                return None
+            if len(expression.args) == 1:
+                return "compile regular expression using " + rendered_pattern
+            flags_value = _evaluate_re_flags(expression.args[1])
+            if flags_value is None:
+                return None
+            return (
+                "compile regular expression with flags using "
+                f"{rendered_pattern} and {flags_value}"
+            )
         if module_parts is not None:
             if expression.keywords:
                 return None
@@ -1566,9 +1756,10 @@ def _render_expression(
                     return None
                 if len(rendered_args) != 1:
                     return None
-                rendered_key = _render_expression(
-                    expression.keywords[0].value, local_function_signatures
-                )
+                key_node = expression.keywords[0].value
+                if isinstance(key_node, ast.Attribute):
+                    key_node = _bound_method_lambda(key_node) or key_node
+                rendered_key = _render_expression(key_node, local_function_signatures)
                 if rendered_key is None:
                     return None
                 helper = "largest item by" if function_id == "max" else "smallest item by"
@@ -1589,8 +1780,11 @@ def _render_expression(
                             return None
                         reverse_flag = sorted_flag.value
                     else:
+                        key_node = sorted_keyword.value
+                        if isinstance(key_node, ast.Attribute):
+                            key_node = _bound_method_lambda(key_node) or key_node
                         rendered_key = _render_expression(
-                            sorted_keyword.value, local_function_signatures
+                            key_node, local_function_signatures
                         )
                         if rendered_key is None:
                             return None
@@ -1672,11 +1866,34 @@ def _render_expression(
                     return None
                 rendered_args.append(f"{keyword.arg} as {rendered}")
             if not expression.keywords:
+                if (isinstance(expression.func.value, ast.Name)
+                        and expression.func.value.id in _COMPILED_PATTERN_NAMES):
+                    pattern_helper = _pattern_method_helper(
+                        expression.func.attr, len(rendered_args)
+                    )
+                    if pattern_helper is not None:
+                        return (
+                            pattern_helper + " using "
+                            + _join_call_arguments(
+                                [expression.func.value.id, *rendered_args]
+                            )
+                        )
                 lowered_method = _render_string_method_call(
                     expression.func.attr, rendered_collection, rendered_args
                 )
                 if lowered_method is not None:
                     return lowered_method
+                if expression.func.attr in {
+                    "search", "match", "fullmatch", "findall", "finditer", "sub",
+                }:
+                    pattern_helper = _pattern_method_helper(
+                        expression.func.attr, len(rendered_args)
+                    )
+                    if pattern_helper is not None:
+                        return (
+                            pattern_helper + " using "
+                            + _join_call_arguments([rendered_collection, *rendered_args])
+                        )
                 if (isinstance(expression.func.value, ast.Name)
                         and expression.func.value.id == "dict"
                         and expression.func.attr == "fromkeys"
@@ -1752,6 +1969,11 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if isinstance(node, ast.JoinedStr):
             return True
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+            if isinstance(node.left, ast.Constant) and isinstance(node.left.value, str):
+                return True
+            if isinstance(node.right, ast.Constant) and isinstance(node.right.value, str):
+                return True
         if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
             return True
         if isinstance(node, ast.Dict) and any(key is None for key in node.keys):
@@ -1784,7 +2006,7 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             if node.func.attr in {
                 "strip", "lstrip", "rstrip", "lower", "upper", "startswith", "endswith",
                 "split", "replace", "join", "find", "rfind", "append", "fromkeys",
-                "format",
+                "format", "extend", "rsplit", "count", "index",
             }:
                 return True
         if isinstance(node, ast.IfExp):
@@ -2264,6 +2486,22 @@ def _render_expression_with_prelude(
             operand_prelude, operand_text = lowered
             prelude.extend(operand_prelude)
             prelude.append(f"{prefix}Set {temp_name} to {operand_text}.")
+        if isinstance(expression.op, ast.Mult):
+            if _is_textish_literal(expression.left):
+                prelude.append(
+                    f"{prefix}Set {temp} to repeat text using {left_temp} and {right_temp}."
+                )
+                return prelude, temp
+            if _is_textish_literal(expression.right):
+                prelude.append(
+                    f"{prefix}Set {temp} to repeat text using {right_temp} and {left_temp}."
+                )
+                return prelude, temp
+            if isinstance(expression.left, (ast.List, ast.Tuple)):
+                prelude.append(
+                    f"{prefix}Set {temp} to repeat list using {left_temp} and {right_temp}."
+                )
+                return prelude, temp
         if isinstance(expression.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
             prelude.append(
                 f"{prefix}Set {temp} to {left_temp} {op_name} {right_temp}."
@@ -2432,6 +2670,35 @@ def _render_expression_with_prelude(
     if isinstance(expression, ast.Call):
         prelude: list[str] = []
         module_parts = _module_call_parts(expression)
+        if module_parts == ("re", "compile"):
+            if expression.keywords or len(expression.args) not in (1, 2):
+                return None
+            if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                return None
+            lowered_pattern = _render_expression_with_prelude(
+                statement=statement, expression=expression.args[0], prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_pattern is None:
+                return None
+            pattern_prelude, pattern_text = lowered_pattern
+            if _has_nesting_hazard(pattern_text):
+                pattern_temp = f"__ct_arg_{line}_{col}_0"
+                pattern_prelude = [
+                    *pattern_prelude,
+                    f"{prefix}Set {pattern_temp} to {pattern_text}.",
+                ]
+                pattern_text = pattern_temp
+            if len(expression.args) == 1:
+                return pattern_prelude, "compile regular expression using " + pattern_text
+            flags_value = _evaluate_re_flags(expression.args[1])
+            if flags_value is None:
+                return None
+            return pattern_prelude, (
+                "compile regular expression with flags using "
+                f"{pattern_text} and {flags_value}"
+            )
         if module_parts is not None:
             if expression.keywords:
                 return None
@@ -2615,6 +2882,14 @@ def _render_expression_with_prelude(
                 return prelude, function_name
             return prelude, function_name + " using " + _join_call_arguments(rendered_args)
         if isinstance(expression.func, ast.Attribute):
+            if expression.func.attr == "format":
+                formatted = _str_format_to_joined_str(expression)
+                if formatted is not None:
+                    return _render_expression_with_prelude(
+                        statement=statement, expression=formatted, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
             if (isinstance(expression.func.value, ast.Name)
                     and expression.func.value.id == "dict"
                     and expression.func.attr == "fromkeys"
@@ -2685,11 +2960,32 @@ def _render_expression_with_prelude(
                 prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
                 rendered_args.append(f"{keyword.arg} as {kw_temp}")
             if not expanded_keywords:
+                if (isinstance(expression.func.value, ast.Name)
+                        and expression.func.value.id in _COMPILED_PATTERN_NAMES):
+                    pattern_helper = _pattern_method_helper(
+                        expression.func.attr, len(rendered_args)
+                    )
+                    if pattern_helper is not None:
+                        return prelude, (
+                            pattern_helper + " using "
+                            + _join_call_arguments([recv_temp, *rendered_args])
+                        )
                 lowered_method = _render_string_method_call(
                     expression.func.attr, recv_temp, rendered_args
                 )
                 if lowered_method is not None:
                     return prelude, lowered_method
+                if expression.func.attr in {
+                    "search", "match", "fullmatch", "findall", "finditer", "sub",
+                }:
+                    pattern_helper = _pattern_method_helper(
+                        expression.func.attr, len(rendered_args)
+                    )
+                    if pattern_helper is not None:
+                        return prelude, (
+                            pattern_helper + " using "
+                            + _join_call_arguments([recv_temp, *rendered_args])
+                        )
             if not rendered_args:
                 return prelude, f"method {expression.func.attr} on {recv_temp}"
             return prelude, (
@@ -3139,7 +3435,10 @@ def _str_format_to_joined_str(call: ast.Call) -> ast.JoinedStr | None:
                 return None
             used_keywords.add(field_name)
             value_node = matches[0]
-        spec_node = ast.Constant(value=format_spec) if format_spec else None
+        spec_node = (
+            ast.JoinedStr(values=[ast.Constant(value=format_spec)])
+            if format_spec else None
+        )
         values.append(
             ast.FormattedValue(value=value_node, conversion=-1, format_spec=spec_node)
         )
@@ -3191,6 +3490,39 @@ def _type_attribute_parts(expression: ast.Attribute) -> tuple[str, ast.expr] | N
             and not value.keywords and not isinstance(value.args[0], ast.Starred)):
         return helper, value.args[0]
     return None
+
+
+def _is_textish_literal(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, str)
+    if isinstance(node, ast.JoinedStr):
+        return True
+    return False
+
+
+def _bound_method_lambda(node: ast.Attribute) -> ast.Lambda | None:
+    if _imported_module_path(node) is not None:
+        return None
+    argument_name = "__ct_bound"
+    lambda_node = ast.Lambda(
+        args=ast.arguments(
+            posonlyargs=[],
+            args=[ast.arg(arg=argument_name)],
+            vararg=None,
+            kwonlyargs=[],
+            kw_defaults=[],
+            kwarg=None,
+            defaults=[],
+        ),
+        body=ast.Call(
+            func=node,
+            args=[ast.Name(id=argument_name, ctx=ast.Load())],
+            keywords=[],
+        ),
+    )
+    ast.copy_location(lambda_node, node)
+    ast.fix_missing_locations(lambda_node)
+    return lambda_node
 
 
 def _render_condition(
@@ -3436,7 +3768,7 @@ def _render_call_composition(
     call: ast.Call,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> str | None:
-    chain = _flatten_call_chain(call)
+    chain = _flatten_call_chain(call, local_function_signatures)
     if chain is None:
         return None
     seed_expression, step_names = chain
@@ -3448,10 +3780,16 @@ def _render_call_composition(
     return rendered_seed + ", " + ", ".join(step_names)
 
 
-def _flatten_call_chain(call: ast.Call) -> tuple[ast.expr, list[str]] | None:
+def _flatten_call_chain(
+    call: ast.Call,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> tuple[ast.expr, list[str]] | None:
     if not isinstance(call.func, ast.Name):
         return None
     if call.keywords or len(call.args) != 1:
+        return None
+    own_signature = local_function_signatures.get(call.func.id)
+    if own_signature is not None and len(own_signature.parameter_names) != 1:
         return None
     current_seed = call.args[0]
     step_names = [_render_function_name(call.func.id)]
@@ -3459,6 +3797,9 @@ def _flatten_call_chain(call: ast.Call) -> tuple[ast.expr, list[str]] | None:
         if not isinstance(current_seed.func, ast.Name):
             return None
         if current_seed.keywords or len(current_seed.args) != 1:
+            return None
+        step_signature = local_function_signatures.get(current_seed.func.id)
+        if step_signature is not None and len(step_signature.parameter_names) != 1:
             return None
         step_names.append(_render_function_name(current_seed.func.id))
         current_seed = current_seed.args[0]
@@ -3913,6 +4254,20 @@ def _render_string_method_call(
         return f"text ends with using {receiver} and {rendered_args[0]}"
     if method_name == "split" and len(rendered_args) == 1:
         return f"split text using {receiver} and {rendered_args[0]}"
+    if method_name == "split" and len(rendered_args) == 2:
+        return (
+            f"split text limited using {receiver} and {rendered_args[0]} "
+            f"and {rendered_args[1]}"
+        )
+    if method_name == "rsplit" and not rendered_args:
+        return f"split whitespace from right using {receiver}"
+    if method_name == "rsplit" and len(rendered_args) == 1:
+        return f"split text from right using {receiver} and {rendered_args[0]}"
+    if method_name == "rsplit" and len(rendered_args) == 2:
+        return (
+            f"split text from right limited using {receiver} and {rendered_args[0]} "
+            f"and {rendered_args[1]}"
+        )
     if method_name == "replace" and len(rendered_args) == 2:
         return (
             f"replace text using {receiver} and {rendered_args[0]} and {rendered_args[1]}"
@@ -3921,6 +4276,17 @@ def _render_string_method_call(
         return f"join text using {rendered_args[0]} and {receiver}"
     if method_name == "find" and len(rendered_args) == 1:
         return f"find text using {receiver} and {rendered_args[0]}"
+    if method_name == "count" and len(rendered_args) == 1:
+        return f"count text using {receiver} and {rendered_args[0]}"
+    if method_name == "count" and len(rendered_args) == 2:
+        return f"count text from using {receiver} and {rendered_args[0]} and {rendered_args[1]}"
+    if method_name == "count" and len(rendered_args) == 3:
+        return (
+            f"count text between using {receiver} and {rendered_args[0]} "
+            f"and {rendered_args[1]} and {rendered_args[2]}"
+        )
+    if method_name == "index" and len(rendered_args) == 1:
+        return f"index of item using {receiver} and {rendered_args[0]}"
     return None
 
 

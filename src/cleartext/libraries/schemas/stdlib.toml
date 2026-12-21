@@ -1145,3 +1145,104 @@ symbol_name = "stdlib.argv"
 parameter_types = []
 return_type = "unknown"
 python_expression = 'sys.argv'
+
+# --- Python module story (2026-12-21): compiled regex patterns ---
+
+[[functions]]
+source_name = "compile regular expression"
+category = "text"
+concepts = ["regex compile"]
+keywords = ["regex", "compile", "pattern"]
+examples = ["Set compiled to compile regular expression using pattern."]
+symbol_name = "stdlib.compile_regular_expression"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = 're.compile({arg0})'
+
+[[functions]]
+source_name = "compile regular expression with flags"
+category = "text"
+concepts = ["regex compile with flags"]
+keywords = ["regex", "compile", "flags"]
+examples = ["Set compiled to compile regular expression with flags using pattern and 2."]
+symbol_name = "stdlib.compile_regular_expression_with_flags"
+parameter_types = ["string", "integer"]
+return_type = "unknown"
+python_expression = 're.compile({arg0}, {arg1})'
+
+[[functions]]
+source_name = "pattern search"
+category = "text"
+concepts = ["compiled regex search"]
+keywords = ["regex", "search", "pattern"]
+examples = ["Set found to pattern search using compiled and text."]
+symbol_name = "stdlib.pattern_search"
+parameter_types = ["unknown", "string"]
+return_type = "unknown"
+python_expression = '({arg0}).search({arg1})'
+
+[[functions]]
+source_name = "pattern match"
+category = "text"
+concepts = ["compiled regex match"]
+keywords = ["regex", "match", "pattern"]
+examples = ["Set found to pattern match using compiled and text."]
+symbol_name = "stdlib.pattern_match"
+parameter_types = ["unknown", "string"]
+return_type = "unknown"
+python_expression = '({arg0}).match({arg1})'
+
+[[functions]]
+source_name = "pattern full match"
+category = "text"
+concepts = ["compiled regex full match"]
+keywords = ["regex", "fullmatch", "pattern"]
+examples = ["Set found to pattern full match using compiled and text."]
+symbol_name = "stdlib.pattern_full_match"
+parameter_types = ["unknown", "string"]
+return_type = "unknown"
+python_expression = '({arg0}).fullmatch({arg1})'
+
+[[functions]]
+source_name = "pattern find all"
+category = "text"
+concepts = ["compiled regex find all"]
+keywords = ["regex", "findall", "pattern"]
+examples = ["Set found to pattern find all using compiled and text."]
+symbol_name = "stdlib.pattern_find_all"
+parameter_types = ["unknown", "string"]
+return_type = "unknown"
+python_expression = '({arg0}).findall({arg1})'
+
+[[functions]]
+source_name = "pattern find iter"
+category = "text"
+concepts = ["compiled regex find iterator"]
+keywords = ["regex", "finditer", "pattern"]
+examples = ["Set found to pattern find iter using compiled and text."]
+symbol_name = "stdlib.pattern_find_iter"
+parameter_types = ["unknown", "string"]
+return_type = "unknown"
+python_expression = '({arg0}).finditer({arg1})'
+
+[[functions]]
+source_name = "pattern replace"
+category = "text"
+concepts = ["compiled regex replace"]
+keywords = ["regex", "sub", "replace"]
+examples = ["Set replaced to pattern replace using compiled and replacement and text."]
+symbol_name = "stdlib.pattern_replace"
+parameter_types = ["unknown", "string", "string"]
+return_type = "string"
+python_expression = '({arg0}).sub({arg1}, {arg2})'
+
+[[functions]]
+source_name = "pattern split"
+category = "text"
+concepts = ["compiled regex split"]
+keywords = ["regex", "split", "pattern"]
+examples = ["Set parts to pattern split using compiled and text."]
+symbol_name = "stdlib.pattern_split"
+parameter_types = ["unknown", "string"]
+return_type = "unknown"
+python_expression = '({arg0}).split({arg1})'

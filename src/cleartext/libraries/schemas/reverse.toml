@@ -283,6 +283,127 @@ return_type = "integer"
 python_expression = 'int({arg0})'
 
 [[functions]]
+source_name = "split text limited"
+category = "text"
+concepts = ["text splitting with limit"]
+keywords = ["split", "text", "limit", "maxsplit"]
+examples = ["Set parts to split text limited using text and \" \" and 1."]
+symbol_name = "reverse.split_text_limited"
+parameter_types = ["string", "string", "integer"]
+return_type = "iterable[string]"
+python_expression = "({arg0}).split({arg1}, {arg2})"
+
+[[functions]]
+source_name = "split text from right"
+category = "text"
+concepts = ["text splitting from the right"]
+keywords = ["rsplit", "split", "text"]
+examples = ["Set parts to split text from right using text and \" \"."]
+symbol_name = "reverse.split_text_from_right"
+parameter_types = ["string", "string"]
+return_type = "iterable[string]"
+python_expression = "({arg0}).rsplit({arg1})"
+
+[[functions]]
+source_name = "split text from right limited"
+category = "text"
+concepts = ["text splitting from the right with limit"]
+keywords = ["rsplit", "split", "text", "limit"]
+examples = ["Set parts to split text from right limited using text and \" \" and 1."]
+symbol_name = "reverse.split_text_from_right_limited"
+parameter_types = ["string", "string", "integer"]
+return_type = "iterable[string]"
+python_expression = "({arg0}).rsplit({arg1}, {arg2})"
+
+[[functions]]
+source_name = "split whitespace from right"
+category = "text"
+concepts = ["whitespace splitting from the right"]
+keywords = ["rsplit", "split", "whitespace"]
+examples = ["Set parts to split whitespace from right using text."]
+symbol_name = "reverse.split_whitespace_from_right"
+parameter_types = ["string"]
+return_type = "iterable[string]"
+python_expression = "({arg0}).rsplit()"
+
+[[functions]]
+source_name = "repeat text"
+category = "text"
+concepts = ["repeat text n times"]
+keywords = ["repeat", "text", "multiply"]
+examples = ["Set line to repeat text using \"-\" and 10."]
+symbol_name = "reverse.repeat_text"
+parameter_types = ["string", "integer"]
+return_type = "string"
+python_expression = "({arg0}) * ({arg1})"
+
+[[functions]]
+source_name = "repeat list"
+category = "collections"
+concepts = ["repeat list n times"]
+keywords = ["repeat", "list", "multiply"]
+examples = ["Set zeros to repeat list using [0] and 4."]
+symbol_name = "reverse.repeat_list"
+parameter_types = ["unknown", "integer"]
+return_type = "unknown"
+python_expression = "list({arg0}) * ({arg1})"
+
+[[functions]]
+source_name = "index of item"
+category = "collections"
+concepts = ["position of a value in a sequence"]
+keywords = ["index", "position", "find"]
+examples = ["Set position to index of item using items and value."]
+symbol_name = "reverse.index_of_item"
+parameter_types = ["unknown", "unknown"]
+return_type = "integer"
+python_expression = "({arg0}).index({arg1})"
+
+[[functions]]
+source_name = "count text"
+category = "text"
+concepts = ["count occurrences in text"]
+keywords = ["count", "text", "occurrences"]
+examples = ["Set n to count text using text and \"a\"."]
+symbol_name = "reverse.count_text"
+parameter_types = ["string", "string"]
+return_type = "integer"
+python_expression = "({arg0}).count({arg1})"
+
+[[functions]]
+source_name = "count text from"
+category = "text"
+concepts = ["count occurrences from an offset"]
+keywords = ["count", "text", "offset"]
+examples = ["Set n to count text from using text and \"a\" and 2."]
+symbol_name = "reverse.count_text_from"
+parameter_types = ["string", "string", "integer"]
+return_type = "integer"
+python_expression = "({arg0}).count({arg1}, {arg2})"
+
+[[functions]]
+source_name = "count text between"
+category = "text"
+concepts = ["count occurrences in a range"]
+keywords = ["count", "text", "range"]
+examples = ["Set n to count text between using text and \"a\" and 2 and 5."]
+symbol_name = "reverse.count_text_between"
+parameter_types = ["string", "string", "integer", "integer"]
+return_type = "integer"
+python_expression = "({arg0}).count({arg1}, {arg2}, {arg3})"
+
+[[functions]]
+source_name = "list joined"
+category = "collections"
+concepts = ["concatenate two lists"]
+keywords = ["extend", "join", "list", "append"]
+examples = ["Set merged to list joined using first and second."]
+symbol_name = "reverse.list_joined"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "list({arg0}) + list({arg1})"
+
+[[functions]]
 source_name = "split text"
 category = "text"
 concepts = ["text splitting"]

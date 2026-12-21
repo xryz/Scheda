@@ -613,6 +613,10 @@ class Parser:
                 argument_names=argument_names,
                 span=span,
             )
+        if text.startswith("[") and text.endswith("]"):
+            return self._parse_collection_literal(text, span)
+        if text.startswith("{") and text.endswith("}"):
+            return self._parse_collection_literal(text, span)
         map_access = _split_trailing_map_access(text)
         if map_access is not None:
             collection_text, key_text = map_access
@@ -633,10 +637,6 @@ class Parser:
                 key=key_value,
                 span=span,
             )
-        if text.startswith("[") and text.endswith("]"):
-            return self._parse_collection_literal(text, span)
-        if text.startswith("{") and text.endswith("}"):
-            return self._parse_collection_literal(text, span)
         if text.startswith('"'):
             try:
                 value = ast.literal_eval(text)
