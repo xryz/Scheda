@@ -4082,7 +4082,7 @@ def _render_statement(
                     right_temp = f"__ct_aug_right_{statement.lineno}_{statement.col_offset}"
                     lines.append(f"{prefix}Set {right_temp} to {right_text}.")
                     right_text = right_temp
-            operator = _binop_word(statement.op)
+            operator = _augassign_word(statement.op)
             if operator is None:
                 _add_unsupported(
                     unsupported,
@@ -4187,7 +4187,7 @@ def _render_statement(
                     right_temp = f"__ct_aug_right_{statement.lineno}_{statement.col_offset}"
                     subscript_lines.append(f"{prefix}Set {right_temp} to {right_text}.")
                     right_text = right_temp
-            operator = _binop_word(statement.op)
+            operator = _augassign_word(statement.op)
             if operator is None:
                 _add_unsupported(
                     unsupported,
@@ -4232,7 +4232,7 @@ def _render_statement(
                 )
                 return None
             prelude, right = lowered
-        operator = _binop_word(statement.op)
+        operator = _augassign_word(statement.op)
         if operator is None:
             _add_unsupported(
                 unsupported,
@@ -4271,7 +4271,12 @@ def _render_statement(
                 *prelude,
                 f"{prefix}Set {target_name} to list joined using {target_name} and {right}.",
             ]
-        return [*prelude, f"{prefix}Set {target_name} to {target_name} {operator} {right}."]
+        if isinstance(statement.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            return [*prelude, f"{prefix}Set {target_name} to {target_name} {operator} {right}."]
+        return [
+            *prelude,
+            f"{prefix}Set {target_name} to {operator} using {target_name} and {right}.",
+        ]
 
     if isinstance(statement, ast.Expr):
         if isinstance(statement.value, ast.Constant):
@@ -7207,6 +7212,22 @@ def _binop_word(operator: ast.operator) -> str | None:
     return None
 
 
+def _augassign_word(operator: ast.operator) -> str | None:
+    if isinstance(operator, (ast.Add, ast.Sub, ast.Mult, ast.Div)) or isinstance(
+        operator, (ast.Mod, ast.FloorDiv, ast.Pow, ast.BitAnd, ast.BitOr, ast.BitXor,
+                   ast.LShift, ast.RShift)
+    ):
+        basic = {
+            ast.Add: "plus", ast.Sub: "minus", ast.Mult: "times", ast.Div: "divided by",
+            ast.Mod: "remainder", ast.FloorDiv: "floor divide", ast.Pow: "power of",
+            ast.BitAnd: "bitwise and", ast.BitOr: "bitwise or",
+            ast.BitXor: "bitwise xor", ast.LShift: "shift left",
+            ast.RShift: "shift right",
+        }
+        return basic[type(operator)]
+    return None
+
+
 def _needs_bytes_literals(tree: ast.Module) -> bool:
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, (bytes, bytearray)):
@@ -7243,6 +7264,10 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
         if isinstance(node, ast.Constant) and node.value is None:
             return True
         if isinstance(node, ast.BinOp) and not isinstance(
+            node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)
+        ):
+            return True
+        if isinstance(node, ast.AugAssign) and not isinstance(
             node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)
         ):
             return True

@@ -3371,6 +3371,37 @@ def test_transpile_python_source_lowers_classmethods() -> None:
     assert namespace["run"]() == [4, 5, "point", "point", 1]
 
 
+def test_transpile_python_source_lowers_extended_augmented_assignments() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run():\n"
+        "    x = 17\n"
+        "    x %= 5\n"
+        "    y = 17\n"
+        "    y //= 5\n"
+        "    z = 2\n"
+        "    z **= 3\n"
+        "    a = 6\n"
+        "    a |= 1\n"
+        "    a &= 7\n"
+        "    a ^= 2\n"
+        "    b = 1\n"
+        "    b <<= 3\n"
+        "    b >>= 1\n"
+        "    return [x, y, z, a, b]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "to remainder using x and 5" in result.cleartext
+    assert "to bitwise xor using a and 2" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [2, 3, 8, 5, 4]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
