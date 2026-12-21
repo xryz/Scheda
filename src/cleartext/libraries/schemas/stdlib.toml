@@ -3497,3 +3497,390 @@ symbol_name = "stdlib.any_address"
 parameter_types = []
 return_type = "unknown"
 python_expression = 'socket.INADDR_ANY'
+
+# --- Python module story (2026-12-21): os surface 2, json load/dump, sys.modules ---
+
+[[functions]]
+source_name = "open path descriptor"
+category = "module story"
+concepts = ["os.open path flags"]
+keywords = ["os", "open"]
+examples = ["Set fd to open path descriptor using path and flags."]
+symbol_name = "stdlib.open_path_descriptor"
+parameter_types = ["unknown", "unknown"]
+return_type = "integer"
+python_expression = 'os.open({arg0}, {arg1})'
+
+[[functions]]
+source_name = "open path descriptor with mode"
+category = "module story"
+concepts = ["os.open path flags mode"]
+keywords = ["os", "open", "mode"]
+examples = ["Set fd to open path descriptor with mode using path, flags and mode."]
+symbol_name = "stdlib.open_path_descriptor_with_mode"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "integer"
+python_expression = 'os.open({arg0}, {arg1}, {arg2})'
+
+[[functions]]
+source_name = "close file descriptor"
+category = "module story"
+concepts = ["os.close"]
+keywords = ["os", "close"]
+examples = ["Call close file descriptor using fd."]
+symbol_name = "stdlib.close_file_descriptor"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'os.close({arg0})'
+
+[[functions]]
+source_name = "write file descriptor data"
+category = "module story"
+concepts = ["os.write"]
+keywords = ["os", "write"]
+examples = ["Set count to write file descriptor data using fd and data."]
+symbol_name = "stdlib.write_file_descriptor_data"
+parameter_types = ["unknown", "unknown"]
+return_type = "integer"
+python_expression = 'os.write({arg0}, _ct_bytes({arg1}))'
+
+[[functions]]
+source_name = "sync file descriptor"
+category = "module story"
+concepts = ["os.fsync"]
+keywords = ["os", "fsync"]
+examples = ["Call sync file descriptor using fd."]
+symbol_name = "stdlib.sync_file_descriptor"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'os.fsync({arg0})'
+
+[[functions]]
+source_name = "current user id"
+category = "module story"
+concepts = ["os.getuid"]
+keywords = ["os", "getuid"]
+examples = ["Set uid to current user id."]
+symbol_name = "stdlib.current_user_id"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.getuid()'
+
+[[functions]]
+source_name = "signal process"
+category = "module story"
+concepts = ["os.kill"]
+keywords = ["os", "kill"]
+examples = ["Call signal process using pid and sig."]
+symbol_name = "stdlib.signal_process"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'os.kill({arg0}, {arg1})'
+
+[[functions]]
+source_name = "signal process group"
+category = "module story"
+concepts = ["os.killpg"]
+keywords = ["os", "killpg"]
+examples = ["Call signal process group using pgid and sig."]
+symbol_name = "stdlib.signal_process_group"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'os.killpg({arg0}, {arg1})'
+
+[[functions]]
+source_name = "path access allowed"
+category = "module story"
+concepts = ["os.access"]
+keywords = ["os", "access"]
+examples = ["Set ok to path access allowed using path and mode."]
+symbol_name = "stdlib.path_access_allowed"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = 'os.access({arg0}, {arg1})'
+
+[[functions]]
+source_name = "change path mode"
+category = "module story"
+concepts = ["os.chmod"]
+keywords = ["os", "chmod"]
+examples = ["Call change path mode using path and mode."]
+symbol_name = "stdlib.change_path_mode"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'os.chmod({arg0}, {arg1})'
+
+[[functions]]
+source_name = "path stat result"
+category = "module story"
+concepts = ["os.stat"]
+keywords = ["os", "stat"]
+examples = ["Set info to path stat result using path."]
+symbol_name = "stdlib.path_stat_result"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'os.stat({arg0})'
+
+[[functions]]
+source_name = "make directories"
+category = "module story"
+concepts = ["os.makedirs"]
+keywords = ["os", "makedirs"]
+examples = ["Call make directories using path, {}."]
+symbol_name = "stdlib.make_directories"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'os.makedirs({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "list directory names"
+category = "module story"
+concepts = ["os.listdir"]
+keywords = ["os", "listdir"]
+examples = ["Set names to list directory names using path."]
+symbol_name = "stdlib.list_directory_names"
+parameter_types = ["unknown"]
+return_type = "iterable[string]"
+python_expression = 'os.listdir({arg0})'
+
+[[functions]]
+source_name = "list current directory names"
+category = "module story"
+concepts = ["os.listdir current"]
+keywords = ["os", "listdir"]
+examples = ["Set names to list current directory names."]
+symbol_name = "stdlib.list_current_directory_names"
+parameter_types = []
+return_type = "iterable[string]"
+python_expression = 'os.listdir()'
+
+[[functions]]
+source_name = "scan directory"
+category = "module story"
+concepts = ["os.scandir"]
+keywords = ["os", "scandir"]
+examples = ["Set entries to scan directory using path."]
+symbol_name = "stdlib.scan_directory"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(os.scandir({arg0}))'
+
+[[functions]]
+source_name = "path split extension"
+category = "module story"
+concepts = ["os.path.splitext"]
+keywords = ["os.path", "splitext"]
+examples = ["Set parts to path split extension using path."]
+symbol_name = "stdlib.path_split_extension"
+parameter_types = ["unknown"]
+return_type = "iterable[string]"
+python_expression = 'list(os.path.splitext({arg0}))'
+
+[[functions]]
+source_name = "path is absolute"
+category = "module story"
+concepts = ["os.path.isabs"]
+keywords = ["os.path", "isabs"]
+examples = ["Set flag to path is absolute using path."]
+symbol_name = "stdlib.path_is_absolute"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'os.path.isabs({arg0})'
+
+[[functions]]
+source_name = "normalised path"
+category = "module story"
+concepts = ["os.path.normpath"]
+keywords = ["os.path", "normpath"]
+examples = ["Set clean to normalised path using path."]
+symbol_name = "stdlib.normalised_path"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'os.path.normpath({arg0})'
+
+[[functions]]
+source_name = "path size"
+category = "module story"
+concepts = ["os.path.getsize"]
+keywords = ["os.path", "getsize"]
+examples = ["Set size to path size using path."]
+symbol_name = "stdlib.path_size"
+parameter_types = ["unknown"]
+return_type = "integer"
+python_expression = 'os.path.getsize({arg0})'
+
+[[functions]]
+source_name = "json value from file"
+category = "module story"
+concepts = ["json.load"]
+keywords = ["json", "load"]
+examples = ["Set value to json value from file using handle."]
+symbol_name = "stdlib.json_value_from_file"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'json.load({arg0})'
+
+[[functions]]
+source_name = "write json value to file"
+category = "module story"
+concepts = ["json.dump"]
+keywords = ["json", "dump"]
+examples = ["Call write json value to file using value, handle, and {}."]
+symbol_name = "stdlib.write_json_value_to_file"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'json.dump({arg0}, {arg1}, **dict({arg2}))'
+
+[[functions]]
+source_name = "module table"
+category = "module story"
+concepts = ["sys.modules"]
+keywords = ["sys", "modules"]
+examples = ["Set table to module table."]
+symbol_name = "stdlib.module_table"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sys.modules'
+
+[[functions]]
+source_name = "create flag"
+category = "module story"
+concepts = ["os.O_CREAT constant"]
+keywords = ["os", "O_CREAT"]
+examples = ["Set flag to create flag."]
+symbol_name = "stdlib.create_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.O_CREAT'
+
+[[functions]]
+source_name = "write only flag"
+category = "module story"
+concepts = ["os.O_WRONLY constant"]
+keywords = ["os", "O_WRONLY"]
+examples = ["Set flag to write only flag."]
+symbol_name = "stdlib.write_only_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.O_WRONLY'
+
+[[functions]]
+source_name = "read only flag"
+category = "module story"
+concepts = ["os.O_RDONLY constant"]
+keywords = ["os", "O_RDONLY"]
+examples = ["Set flag to read only flag."]
+symbol_name = "stdlib.read_only_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.O_RDONLY'
+
+[[functions]]
+source_name = "read write flag"
+category = "module story"
+concepts = ["os.O_RDWR constant"]
+keywords = ["os", "O_RDWR"]
+examples = ["Set flag to read write flag."]
+symbol_name = "stdlib.read_write_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.O_RDWR'
+
+[[functions]]
+source_name = "exclusive flag"
+category = "module story"
+concepts = ["os.O_EXCL constant"]
+keywords = ["os", "O_EXCL"]
+examples = ["Set flag to exclusive flag."]
+symbol_name = "stdlib.exclusive_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.O_EXCL'
+
+[[functions]]
+source_name = "truncate flag"
+category = "module story"
+concepts = ["os.O_TRUNC constant"]
+keywords = ["os", "O_TRUNC"]
+examples = ["Set flag to truncate flag."]
+symbol_name = "stdlib.truncate_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.O_TRUNC'
+
+[[functions]]
+source_name = "append flag"
+category = "module story"
+concepts = ["os.O_APPEND constant"]
+keywords = ["os", "O_APPEND"]
+examples = ["Set flag to append flag."]
+symbol_name = "stdlib.append_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.O_APPEND'
+
+[[functions]]
+source_name = "nonblocking flag"
+category = "module story"
+concepts = ["os.O_NONBLOCK constant"]
+keywords = ["os", "O_NONBLOCK"]
+examples = ["Set flag to nonblocking flag."]
+symbol_name = "stdlib.nonblocking_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.O_NONBLOCK'
+
+[[functions]]
+source_name = "no follow flag"
+category = "module story"
+concepts = ["os.O_NOFOLLOW constant"]
+keywords = ["os", "O_NOFOLLOW"]
+examples = ["Set flag to no follow flag."]
+symbol_name = "stdlib.no_follow_flag"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.O_NOFOLLOW'
+
+[[functions]]
+source_name = "execute access mode"
+category = "module story"
+concepts = ["os.X_OK constant"]
+keywords = ["os", "X_OK"]
+examples = ["Set flag to execute access mode."]
+symbol_name = "stdlib.execute_access_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.X_OK'
+
+[[functions]]
+source_name = "read access mode"
+category = "module story"
+concepts = ["os.R_OK constant"]
+keywords = ["os", "R_OK"]
+examples = ["Set flag to read access mode."]
+symbol_name = "stdlib.read_access_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.R_OK'
+
+[[functions]]
+source_name = "write access mode"
+category = "module story"
+concepts = ["os.W_OK constant"]
+keywords = ["os", "W_OK"]
+examples = ["Set flag to write access mode."]
+symbol_name = "stdlib.write_access_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.W_OK'
+
+[[functions]]
+source_name = "exists access mode"
+category = "module story"
+concepts = ["os.F_OK constant"]
+keywords = ["os", "F_OK"]
+examples = ["Set flag to exists access mode."]
+symbol_name = "stdlib.exists_access_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'os.F_OK'

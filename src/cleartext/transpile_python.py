@@ -73,7 +73,7 @@ _FROM_IMPORTS: dict[str, tuple[str, str]] = {}
 
 _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("time", "time"), ("time", "monotonic"), ("time", "sleep"),
-    ("json", "dumps"), ("json", "loads"),
+    ("json", "dumps"), ("json", "loads"), ("json", "load"), ("json", "dump"),
     ("re", "match"), ("re", "search"), ("re", "fullmatch"),
     ("re", "findall"), ("re", "sub"), ("re", "escape"), ("re", "compile"),
     ("re", "split"), ("re", "finditer"),
@@ -81,9 +81,14 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("os", "fdopen"),
     ("os", "getcwd"), ("os", "unlink"), ("os", "remove"),
     ("os", "replace"), ("os", "rename"),
+    ("os", "open"), ("os", "close"), ("os", "write"), ("os", "fsync"),
+    ("os", "getuid"), ("os", "kill"), ("os", "killpg"), ("os", "access"),
+    ("os", "chmod"), ("os", "stat"), ("os", "makedirs"), ("os", "listdir"),
+    ("os", "scandir"),
     ("os.path", "join"), ("os.path", "exists"), ("os.path", "isfile"),
     ("os.path", "isdir"), ("os.path", "basename"), ("os.path", "dirname"),
-    ("os.path", "abspath"),
+    ("os.path", "abspath"), ("os.path", "splitext"), ("os.path", "isabs"),
+    ("os.path", "normpath"), ("os.path", "getsize"),
     ("sys", "exit"),
     ("sys.path", "insert"), ("sys.path", "append"),
     ("shlex", "quote"), ("shlex", "join"), ("shlex", "split"),
@@ -148,6 +153,20 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "name"): "os name",
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
+    ("sys", "modules"): "module table",
+    ("os", "O_CREAT"): "create flag",
+    ("os", "O_WRONLY"): "write only flag",
+    ("os", "O_RDONLY"): "read only flag",
+    ("os", "O_RDWR"): "read write flag",
+    ("os", "O_EXCL"): "exclusive flag",
+    ("os", "O_TRUNC"): "truncate flag",
+    ("os", "O_APPEND"): "append flag",
+    ("os", "O_NONBLOCK"): "nonblocking flag",
+    ("os", "O_NOFOLLOW"): "no follow flag",
+    ("os", "X_OK"): "execute access mode",
+    ("os", "R_OK"): "read access mode",
+    ("os", "W_OK"): "write access mode",
+    ("os", "F_OK"): "exists access mode",
     ("socket", "AF_INET"): "inet family",
     ("socket", "AF_INET6"): "inet6 family",
     ("socket", "AF_UNIX"): "unix family",
@@ -254,6 +273,8 @@ def _module_call_shape(
         return "json text", arguments
     if key == ("json", "loads") and count == 1:
         return "json value from text", arguments
+    if key == ("json", "load") and count == 1:
+        return "json value from file", arguments
     if key == ("re", "search") and count == 2:
         return "search regular expression", [arguments[1], arguments[0]]
     if key == ("re", "match") and count == 2:
@@ -314,6 +335,42 @@ def _module_call_shape(
         return "delete file", arguments
     if key in {("os", "replace"), ("os", "rename")} and count == 2:
         return "rename path", arguments
+    if key == ("os", "open") and count == 2:
+        return "open path descriptor", arguments
+    if key == ("os", "open") and count == 3:
+        return "open path descriptor with mode", arguments
+    if key == ("os", "close") and count == 1:
+        return "close file descriptor", arguments
+    if key == ("os", "write") and count == 2:
+        return "write file descriptor data", arguments
+    if key == ("os", "fsync") and count == 1:
+        return "sync file descriptor", arguments
+    if key == ("os", "getuid") and count == 0:
+        return "current user id", []
+    if key == ("os", "kill") and count == 2:
+        return "signal process", arguments
+    if key == ("os", "killpg") and count == 2:
+        return "signal process group", arguments
+    if key == ("os", "access") and count == 2:
+        return "path access allowed", arguments
+    if key == ("os", "chmod") and count == 2:
+        return "change path mode", arguments
+    if key == ("os", "stat") and count == 1:
+        return "path stat result", arguments
+    if key == ("os", "listdir") and count == 0:
+        return "list current directory names", []
+    if key == ("os", "listdir") and count == 1:
+        return "list directory names", arguments
+    if key == ("os", "scandir") and count == 1:
+        return "scan directory", arguments
+    if key == ("os.path", "splitext") and count == 1:
+        return "path split extension", arguments
+    if key == ("os.path", "isabs") and count == 1:
+        return "path is absolute", arguments
+    if key == ("os.path", "normpath") and count == 1:
+        return "normalised path", arguments
+    if key == ("os.path", "getsize") and count == 1:
+        return "path size", arguments
     if key == ("os.environ", "pop") and count == 1:
         return "remove environment variable", arguments
     if key == ("os.environ", "pop") and count == 2 and arguments[1] == "nil":
@@ -3480,6 +3537,48 @@ def _render_statement(
             suppress_lines.append(f"{prefix}Otherwise:")
             suppress_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno}_caught to 0.")
             return suppress_lines
+        if (len(statement.items) == 1
+                and isinstance(first_item.optional_vars, ast.Name)
+                and isinstance(first_item.context_expr, ast.Call)
+                and _module_call_parts(first_item.context_expr) == ("os", "scandir")
+                and len(first_item.context_expr.args) == 1
+                and not first_item.context_expr.keywords
+                and not isinstance(first_item.context_expr.args[0], ast.Starred)):
+            lowered_scandir = _render_expression_with_prelude(
+                statement=statement,
+                expression=first_item.context_expr.args[0],
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_scandir is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "With context expression is not in the supported Python subset.",
+                )
+                return None
+            scandir_prelude, scandir_path = lowered_scandir
+            scandir_lines: list[str] = [*scandir_prelude]
+            if _has_nesting_hazard(scandir_path):
+                scandir_temp = f"__ct_scandir_{statement.lineno}"
+                scandir_lines.append(f"{prefix}Set {scandir_temp} to {scandir_path}.")
+                scandir_path = scandir_temp
+            scandir_lines.append(
+                f"{prefix}Set {first_item.optional_vars.id} to scan directory using {scandir_path}."
+            )
+            for scandir_child in statement.body:
+                rendered_scandir_child = _render_statement(
+                    statement=scandir_child,
+                    unsupported=unsupported,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_scandir_child is not None:
+                    scandir_lines.extend(rendered_scandir_child)
+            return scandir_lines
         lines: list[str] = []
         nested_indent = indent
         for index, item in enumerate(statement.items):
@@ -4285,6 +4384,40 @@ def _render_expression(
             )
             return socket_helper + " using " + _join_call_arguments(
                 [*rendered_socket_args, _render_option_map(socket_option_entries)]
+            )
+        if module_parts in {("os", "makedirs"), ("json", "dump")}:
+            helper_name = (
+                "make directories" if module_parts == ("os", "makedirs")
+                else "write json value to file"
+            )
+            required_count = 1 if module_parts == ("os", "makedirs") else 2
+            if (len(expression.args) != required_count
+                    or any(isinstance(argument, ast.Starred) for argument in expression.args)):
+                return None
+            positional_rendered: list[str] = []
+            for option_argument in expression.args:
+                rendered_option_argument = _render_expression(
+                    option_argument, local_function_signatures
+                )
+                if (rendered_option_argument is None
+                        or _has_nesting_hazard(rendered_option_argument)):
+                    return None
+                positional_rendered.append(rendered_option_argument)
+            option_entries: list[str] = []
+            for option_keyword in expression.keywords:
+                if option_keyword.arg is None:
+                    return None
+                rendered_option_value = _render_expression(
+                    option_keyword.value, local_function_signatures
+                )
+                if (rendered_option_value is None
+                        or _has_nesting_hazard(rendered_option_value)):
+                    return None
+                option_entries.append(
+                    f"{json.dumps(option_keyword.arg)}: {rendered_option_value}"
+                )
+            return helper_name + " using " + _join_call_arguments(
+                [*positional_rendered, _render_option_map(option_entries)]
             )
         if module_parts == ("sqlite3", "connect"):
             if (len(expression.args) != 1
@@ -5980,6 +6113,55 @@ def _render_expression_with_prelude(
             prelude.extend(socket_prelude)
             return prelude, socket_helper + " using " + _join_call_arguments(
                 [*socket_arg_texts, _render_option_map(socket_option_entries)]
+            )
+        if module_parts in {("os", "makedirs"), ("json", "dump")}:
+            helper_name = (
+                "make directories" if module_parts == ("os", "makedirs")
+                else "write json value to file"
+            )
+            required_count = 1 if module_parts == ("os", "makedirs") else 2
+            if (len(expression.args) != required_count
+                    or any(isinstance(argument, ast.Starred) for argument in expression.args)):
+                return None
+            option_prelude: list[str] = []
+            option_texts: list[str] = []
+            option_index = 0
+            for option_argument in expression.args:
+                lowered_option_argument = _render_expression_with_prelude(
+                    statement=statement, expression=option_argument, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_option_argument is None:
+                    return None
+                argument_prelude_lines, argument_text = lowered_option_argument
+                option_prelude.extend(argument_prelude_lines)
+                option_temp = f"__ct_arg_{line}_{col}_{option_index}"
+                option_index += 1
+                option_prelude.append(f"{prefix}Set {option_temp} to {argument_text}.")
+                option_texts.append(option_temp)
+            option_entries: list[str] = []
+            for option_keyword in expression.keywords:
+                if option_keyword.arg is None:
+                    return None
+                lowered_option_value = _render_expression_with_prelude(
+                    statement=statement, expression=option_keyword.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_option_value is None:
+                    return None
+                option_value_prelude, option_value_text = lowered_option_value
+                option_prelude.extend(option_value_prelude)
+                option_temp = f"__ct_arg_{line}_{col}_{option_index}"
+                option_index += 1
+                option_prelude.append(f"{prefix}Set {option_temp} to {option_value_text}.")
+                option_entries.append(
+                    f"{json.dumps(option_keyword.arg)}: {option_temp}"
+                )
+            prelude.extend(option_prelude)
+            return prelude, helper_name + " using " + _join_call_arguments(
+                [*option_texts, _render_option_map(option_entries)]
             )
         if module_parts == ("sqlite3", "connect"):
             if (len(expression.args) != 1

@@ -3494,3 +3494,66 @@ def test_transpile_python_source_lowers_subscript_augassign_and_delete() -> None
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == 21
+
+
+def test_transpile_python_source_lowers_os_surface_two_json_and_modules(tmp_path) -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import os\n"
+        "import sys\n"
+        "\n"
+        "\n"
+        "def run(path):\n"
+        "    fd = os.open(path, os.O_CREAT | os.O_WRONLY, 0o600)\n"
+        "    os.write(fd, b\"hi\")\n"
+        "    os.fsync(fd)\n"
+        "    os.close(fd)\n"
+        "    size = os.path.getsize(path)\n"
+        "    stem, ext = os.path.splitext(\"a.txt\")\n"
+        "    table = sys.modules\n"
+        "    return size == 2 and stem == \"a\" and ext == \".txt\" and isinstance(table, dict)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "open path descriptor with mode using " in result.cleartext
+    assert "  Call write file descriptor data using " in result.cleartext
+    assert "  Set size to path size using path." in result.cleartext
+    assert "  Set stem to item at using __ct_unpack_10 to " in result.cleartext or (
+        "path split extension using \"a.txt\"." in result.cleartext
+    )
+    assert "  Set table to module table." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"](str(tmp_path / "data.bin")) is True
+
+
+def test_transpile_python_source_lowers_os_scandir_with_and_makedirs(tmp_path) -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import os\n"
+        "\n"
+        "\n"
+        "def run(base):\n"
+        "    target = os.path.join(base, \"sub\", \"deep\")\n"
+        "    os.makedirs(target, exist_ok=True)\n"
+        "    count = 0\n"
+        "    with os.scandir(target) as entries:\n"
+        "        for entry in entries:\n"
+        "            count += 1\n"
+        "    return count\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert '  Call make directories using target, {"exist_ok": true}.' in result.cleartext
+    assert "  Set entries to scan directory using target." in result.cleartext
+    assert "  Repeat for each entry in entries:" in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"](str(tmp_path)) == 0
+    assert (tmp_path / "sub" / "deep").is_dir()
