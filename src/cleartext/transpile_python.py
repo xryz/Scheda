@@ -62,7 +62,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 
 _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
-    "logging",
+    "logging", "pathlib",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -93,6 +93,9 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("pathlib", "Path"), ("pathlib", "PurePath"),
+    ("pathlib", "PosixPath"), ("pathlib", "PurePosixPath"),
+    ("pathlib.Path", "home"), ("pathlib.Path", "cwd"),
     ("logging", "getLogger"), ("logging", "debug"), ("logging", "info"),
     ("logging", "warning"), ("logging", "error"), ("logging", "critical"),
     ("logging", "exception"),
@@ -280,6 +283,18 @@ def _module_call_shape(
         if arguments[1] == "utc timezone":
             return "utc datetime from unix seconds", [arguments[0]]
         return "datetime from unix seconds in zone", arguments
+    if key in {("pathlib", "Path"), ("pathlib", "PurePath"),
+               ("pathlib", "PosixPath"), ("pathlib", "PurePosixPath")}:
+        if count == 0:
+            return "path from text", ['"."']
+        if count == 1:
+            return "path from text", arguments
+        if count == 2:
+            return "path join", arguments
+    if key == ("pathlib.Path", "home") and count == 0:
+        return "home path", []
+    if key == ("pathlib.Path", "cwd") and count == 0:
+        return "current directory", []
     if key == ("logging", "getLogger") and count == 0:
         return "root log channel", []
     if key == ("logging", "getLogger") and count == 1:
@@ -301,6 +316,222 @@ def _imported_module_path(node: ast.expr) -> str | None:
     return None
 
 
+_PATH_NAMES: set[str] = set()
+
+_PATH_CLASS_KEYS = frozenset({
+    ("pathlib", "Path"),
+    ("pathlib", "PurePath"),
+    ("pathlib", "PosixPath"),
+    ("pathlib", "PurePosixPath"),
+})
+
+_PATH_ATTRIBUTE_HELPERS: dict[str, str] = {
+    "name": "path name",
+    "parent": "path parent",
+    "parents": "path parents",
+    "stem": "path stem",
+    "suffix": "path suffix",
+}
+
+
+def _annotation_mentions_path(node: ast.expr | None) -> bool:
+    if node is None:
+        return False
+    if isinstance(node, ast.Name):
+        return node.id in {"Path", "PurePath", "PosixPath", "PurePosixPath"} or (
+            _FROM_IMPORTS.get(node.id) in _PATH_CLASS_KEYS
+        )
+    if isinstance(node, ast.Attribute):
+        return node.attr in {"Path", "PurePath", "PosixPath", "PurePosixPath"}
+    if isinstance(node, ast.BinOp):
+        return _annotation_mentions_path(node.left) or _annotation_mentions_path(node.right)
+    if isinstance(node, ast.Subscript):
+        return _annotation_mentions_path(node.slice) or _annotation_mentions_path(node.value)
+    if isinstance(node, (ast.Tuple, ast.List)):
+        return any(_annotation_mentions_path(element) for element in node.elts)
+    return False
+
+
+def _path_sequence_expression(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "parents"
+        and _path_like_expression(node.value)
+    )
+
+
+def _path_iterable_expression(node: ast.expr) -> bool:
+    if isinstance(node, (ast.List, ast.Tuple)):
+        if not node.elts:
+            return False
+        for element in node.elts:
+            if isinstance(element, ast.Starred):
+                if not _path_sequence_expression(element.value):
+                    return False
+            elif not _path_like_expression(element):
+                return False
+        return True
+    return _path_sequence_expression(node)
+
+
+def _path_like_expression(node: ast.expr) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in _PATH_NAMES
+    if isinstance(node, ast.Call):
+        func = node.func
+        if isinstance(func, ast.Name):
+            return (_FROM_IMPORTS.get(func.id) in _PATH_CLASS_KEYS
+                    or func.id in _PATH_NAMES)
+        if isinstance(func, ast.Attribute):
+            if isinstance(func.value, ast.Name):
+                if _FROM_IMPORTS.get(func.value.id) in _PATH_CLASS_KEYS:
+                    return func.attr in {"home", "cwd"}
+                if _MODULE_ALIASES.get(func.value.id) == "pathlib":
+                    return func.attr in {
+                        "Path", "PurePath", "PosixPath", "PurePosixPath",
+                    }
+            if func.attr in {
+                "resolve", "expanduser", "absolute", "with_name", "with_suffix",
+                "joinpath",
+            }:
+                return _path_like_expression(func.value)
+            module_path = _imported_module_path(func)
+            if module_path in {
+                "pathlib.Path", "pathlib.PurePath", "pathlib.PosixPath",
+                "pathlib.PurePosixPath", "pathlib.Path.home", "pathlib.Path.cwd",
+            }:
+                return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return _path_like_expression(node.left) or _path_like_expression(node.right)
+    if isinstance(node, ast.Attribute) and node.attr == "parent":
+        return _path_like_expression(node.value)
+    return False
+
+
+def _collect_path_names(tree: ast.Module) -> set[str]:
+    saved = set(_PATH_NAMES)
+    _PATH_NAMES.clear()
+    assignments: list[tuple[str, ast.expr]] = []
+    loops: list[tuple[str, ast.expr]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    assignments.append((target.id, node.value))
+        elif (isinstance(node, ast.AnnAssign) and node.value is not None
+                and isinstance(node.target, ast.Name)):
+            assignments.append((node.target.id, node.value))
+        elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+            loops.append((node.target.id, node.iter))
+        elif isinstance(node, ast.FunctionDef):
+            for argument in [
+                *node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs
+            ]:
+                if _annotation_mentions_path(argument.annotation):
+                    _PATH_NAMES.add(argument.arg)
+            if _annotation_mentions_path(node.returns):
+                _PATH_NAMES.add(node.name)
+    changed = True
+    while changed:
+        changed = False
+        for name, value in assignments:
+            if name in _PATH_NAMES:
+                continue
+            if _path_like_expression(value):
+                _PATH_NAMES.add(name)
+                changed = True
+        for name, iterable in loops:
+            if name in _PATH_NAMES:
+                continue
+            if _path_iterable_expression(iterable):
+                _PATH_NAMES.add(name)
+                changed = True
+    collected = set(_PATH_NAMES)
+    _PATH_NAMES.clear()
+    _PATH_NAMES.update(saved)
+    return collected
+
+
+def _path_method_call_text(
+    attribute: str,
+    receiver_text: str,
+    positional_texts: list[str],
+    keywords: list[ast.keyword],
+) -> str | None:
+    keyword_names = {keyword.arg for keyword in keywords}
+
+    def utf8_encoding_only(kw_list: list[ast.keyword]) -> bool:
+        if len(kw_list) != 1:
+            return False
+        keyword = kw_list[0]
+        if keyword.arg != "encoding":
+            return False
+        value = keyword.value
+        return (isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+                and value.value.lower().replace("_", "-") == "utf-8")
+
+    if attribute == "exists" and not positional_texts and not keywords:
+        return f"path exists using {receiver_text}"
+    if attribute == "is_file" and not positional_texts and not keywords:
+        return f"path is file using {receiver_text}"
+    if attribute == "is_dir" and not positional_texts and not keywords:
+        return f"path is directory using {receiver_text}"
+    if attribute == "resolve" and not positional_texts and not keywords:
+        return f"real path using {receiver_text}"
+    if attribute == "expanduser" and not positional_texts and not keywords:
+        return f"expand user path using {receiver_text}"
+    if attribute == "absolute" and not positional_texts and not keywords:
+        return f"absolute path using {receiver_text}"
+    if attribute == "unlink" and not positional_texts and not keywords:
+        return f"delete file using {receiver_text}"
+    if attribute == "read_text" and not positional_texts and (
+        not keywords or utf8_encoding_only(keywords)
+    ):
+        return f"read file as text using {receiver_text}"
+    if attribute == "iterdir" and not positional_texts and not keywords:
+        return f"list directory paths using {receiver_text}"
+    if attribute == "glob" and len(positional_texts) == 1 and not keywords:
+        return f"path glob using {receiver_text} and {positional_texts[0]}"
+    if attribute == "rglob" and len(positional_texts) == 1 and not keywords:
+        return f"path rglob using {receiver_text} and {positional_texts[0]}"
+    if attribute == "relative_to" and len(positional_texts) == 1 and not keywords:
+        return f"path relative to using {receiver_text} and {positional_texts[0]}"
+    if attribute == "as_posix" and not positional_texts and not keywords:
+        return f"path posix text using {receiver_text}"
+    if attribute == "touch" and not positional_texts and not keywords:
+        return f"touch file path using {receiver_text}"
+    if attribute == "is_symlink" and not positional_texts and not keywords:
+        return f"path is symlink using {receiver_text}"
+    if (attribute == "unlink" and not positional_texts
+            and keyword_names == {"missing_ok"}
+            and all(
+                isinstance(keyword.value, ast.Constant)
+                and keyword.value.value is True
+                for keyword in keywords
+            )):
+        return f"delete file if exists using {receiver_text}"
+    if attribute == "write_text" and len(positional_texts) == 1 and (
+        not keywords or utf8_encoding_only(keywords)
+    ):
+        return f"write text to file using {receiver_text} and {positional_texts[0]}"
+    if attribute == "with_name" and len(positional_texts) == 1 and not keywords:
+        return f"path with name using {receiver_text} and {positional_texts[0]}"
+    if attribute == "with_suffix" and len(positional_texts) == 1 and not keywords:
+        return f"path with suffix using {receiver_text} and {positional_texts[0]}"
+    if attribute == "joinpath" and len(positional_texts) == 1 and not keywords:
+        return f"path join using {receiver_text} and {positional_texts[0]}"
+    if (attribute == "mkdir" and not positional_texts
+            and keyword_names == {"parents", "exist_ok"}
+            and all(
+                isinstance(keyword.value, ast.Constant)
+                and keyword.value.value is True
+                for keyword in keywords
+            )):
+        return f"make directory using {receiver_text}"
+    return None
+
+
 def _module_call_parts(expression: ast.Call) -> tuple[str, str] | None:
     func = expression.func
     if isinstance(func, ast.Name):
@@ -308,6 +539,10 @@ def _module_call_parts(expression: ast.Call) -> tuple[str, str] | None:
             return _FROM_IMPORTS[func.id]
         return None
     if isinstance(func, ast.Attribute):
+        if isinstance(func.value, ast.Name) and func.value.id in _FROM_IMPORTS:
+            from_module, from_attribute = _FROM_IMPORTS[func.value.id]
+            if (from_module, from_attribute) in _PATH_CLASS_KEYS:
+                return (f"{from_module}.{from_attribute}", func.attr)
         module_path = _imported_module_path(func.value)
         if module_path is not None:
             return module_path, func.attr
@@ -791,10 +1026,12 @@ def transpile_python_source(
             for pattern_target in pattern_targets:
                 if isinstance(pattern_target, ast.Name):
                     _COMPILED_PATTERN_NAMES.add(pattern_target.id)
+    _PATH_NAMES.clear()
+    _PATH_NAMES.update(_collect_path_names(tree))
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
     uses_stdlib_value = any(
-        (isinstance(name_node, ast.Name) and name_node.id == "__name__")
+        (isinstance(name_node, ast.Name) and name_node.id in {"__name__", "__file__"})
         or (isinstance(name_node, ast.Subscript)
             and _imported_module_path(name_node.value) == "os.environ")
         for name_node in ast.walk(tree)
@@ -2943,6 +3180,8 @@ def _render_expression(
             return None
         if expression.id == "__name__":
             return "modulename"
+        if expression.id == "__file__":
+            return "module file path"
         if expression.id in _FROM_IMPORTS:
             value_target = _MODULE_VALUE_TARGETS.get(_FROM_IMPORTS[expression.id])
             if value_target is not None:
@@ -2974,6 +3213,16 @@ def _render_expression(
                 )
                 if value_target is not None:
                     return value_target
+        if _path_like_expression(expression.value):
+            path_attribute_helper = _PATH_ATTRIBUTE_HELPERS.get(expression.attr)
+            if path_attribute_helper is None:
+                return None
+            rendered_path = _render_expression(
+                expression.value, local_function_signatures
+            )
+            if rendered_path is None or _has_nesting_hazard(rendered_path):
+                return None
+            return f"{path_attribute_helper} using {rendered_path}"
         rendered_collection = _render_expression(expression.value, local_function_signatures)
         if rendered_collection is None or _has_nesting_hazard(rendered_collection):
             return None
@@ -3054,6 +3303,11 @@ def _render_expression(
             or isinstance(expression.right, (ast.List, ast.Tuple, ast.ListComp))
         ):
             return f"list join using {left} and {right}"
+        if isinstance(expression.op, ast.Div) and (
+            _path_like_expression(expression.left)
+            or _path_like_expression(expression.right)
+        ):
+            return f"path join using {left} and {right}"
         if isinstance(expression.op, ast.Mult):
             if _is_textish_literal(expression.left):
                 return f"repeat text using {left} and {right}"
@@ -3439,6 +3693,16 @@ def _render_expression(
                 if rendered is None or _has_nesting_hazard(rendered):
                     return None
                 rendered_args.append(f"{keyword.arg} as {rendered}")
+            if _path_like_expression(expression.func.value):
+                path_call = _path_method_call_text(
+                    expression.func.attr,
+                    rendered_collection,
+                    rendered_args[:len(expression.args)],
+                    expression.keywords,
+                )
+                if path_call is None:
+                    return None
+                return path_call
             method_signature = _METHOD_SIGNATURES.get(expression.func.attr)
             if method_signature is not None:
                 if not expression.keywords:
@@ -4019,6 +4283,26 @@ def _render_expression_with_prelude(
                 ]
                 type_text = type_temp
             return type_prelude, f"{helper} using {type_text}"
+        if _path_like_expression(expression.value):
+            path_attribute_helper = _PATH_ATTRIBUTE_HELPERS.get(expression.attr)
+            if path_attribute_helper is None:
+                return None
+            lowered_path = _render_expression_with_prelude(
+                statement=statement, expression=expression.value, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_path is None:
+                return None
+            path_prelude, path_text = lowered_path
+            if _has_nesting_hazard(path_text):
+                path_temp = f"__ct_attr_{line}_{col}"
+                path_prelude = [
+                    *path_prelude,
+                    f"{prefix}Set {path_temp} to {path_text}.",
+                ]
+                path_text = path_temp
+            return path_prelude, f"{path_attribute_helper} using {path_text}"
         base = _render_expression_with_prelude(
             statement=statement, expression=expression.value, prefix=prefix, indent=indent,
             in_function=in_function, local_function_signatures=local_function_signatures,
@@ -4201,6 +4485,14 @@ def _render_expression_with_prelude(
                     f"{prefix}Set {temp} to repeat list using {left_temp} and {right_temp}."
                 )
                 return prelude, temp
+        if isinstance(expression.op, ast.Div) and (
+            _path_like_expression(expression.left)
+            or _path_like_expression(expression.right)
+        ):
+            prelude.append(
+                f"{prefix}Set {temp} to path join using {left_temp} and {right_temp}."
+            )
+            return prelude, temp
         if isinstance(expression.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
             prelude.append(
                 f"{prefix}Set {temp} to {left_temp} {op_name} {right_temp}."
@@ -4825,6 +5117,16 @@ def _render_expression_with_prelude(
                 prelude.extend(kw_prelude)
                 prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
                 rendered_args.append(f"{keyword.arg} as {kw_temp}")
+            if _path_like_expression(expression.func.value):
+                path_call = _path_method_call_text(
+                    expression.func.attr,
+                    recv_temp,
+                    rendered_args[:len(expanded_args)],
+                    expanded_keywords,
+                )
+                if path_call is None:
+                    return None
+                return prelude, path_call
             if not expanded_keywords and expression.func.attr not in _CLASS_METHOD_NAMES:
                 if (isinstance(expression.func.value, ast.Name)
                         and expression.func.value.id in _COMPILED_PATTERN_NAMES):

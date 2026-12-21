@@ -2826,3 +2826,104 @@ def test_transpile_python_source_lowers_module_datetime_and_alias_forms() -> Non
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == "1970-01-01T00:00:00+00:00"
+
+
+def test_transpile_python_source_lowers_pathlib_path_workflow(tmp_path) -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def run(base):\n"
+        "    root = Path(base)\n"
+        "    target = root / \"sub\" / \"note.txt\"\n"
+        "    target.parent.mkdir(parents=True, exist_ok=True)\n"
+        "    target.write_text(\"hello\")\n"
+        "    ok = (target.exists() and target.is_file() and target.name == \"note.txt\"\n"
+        "          and target.suffix == \".txt\")\n"
+        "    data = target.read_text()\n"
+        "    return ok and data == \"hello\" and target.stem == \"note\" and target.parent.name == \"sub\"\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert '  Set root to path from text using base.' in result.cleartext
+    assert '  Call make directory using __ct_recv_7_4.' in result.cleartext
+    assert '  Call write text to file using target and "hello".' in result.cleartext
+    assert '  Set data to read file as text using target.' in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"](str(tmp_path)) is True
+    assert (tmp_path / "sub" / "note.txt").read_text(encoding="utf-8") == "hello"
+
+
+def test_transpile_python_source_lowers_pathlib_module_form_and_file_path() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import pathlib\n"
+        "\n"
+        "\n"
+        "def here():\n"
+        "    return pathlib.Path(__file__).parent.name\n"
+        "\n"
+        "\n"
+        "def home_exists():\n"
+        "    return pathlib.Path.home().exists()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Set __ct_attr_5_11 to path from text using module file path." in result.cleartext
+    assert "  Set __ct_attr_5_11 to path parent using __ct_attr_5_11." in result.cleartext
+    assert "  return path exists using home path." in result.cleartext
+
+    namespace: dict[str, object] = {"__file__": "/tmp/demo/here.txt"}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["here"]() == "demo"
+    assert isinstance(namespace["home_exists"](), bool)
+
+
+def test_transpile_python_source_refuses_unmapped_path_methods() -> None:
+    result = transpile_python_source(
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def run(d):\n"
+        "    p = Path(d)\n"
+        "    return p.stat()\n",
+        verify=True,
+    )
+    assert result.unsupported != ()
+
+
+def test_transpile_python_source_lowers_pathlib_glob_and_iterdir(tmp_path) -> None:
+    from cleartext.compiler import compile_source
+
+    (tmp_path / "b.txt").write_text("b", encoding="utf-8")
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "c.txt").write_text("c", encoding="utf-8")
+
+    result = transpile_python_source(
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def run(d):\n"
+        "    p = Path(d)\n"
+        "    globbed = sorted(p.glob(\"*.txt\"))\n"
+        "    deep = sorted(p.rglob(\"*.txt\"))\n"
+        "    entries = sorted(p.iterdir())\n"
+        "    return len(globbed) == 2 and len(deep) == 3 and len(entries) == 3\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert " to path glob using p and \"*.txt\"." in result.cleartext
+    assert " to path rglob using p and \"*.txt\"." in result.cleartext
+    assert " to list directory paths using p." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"](str(tmp_path)) is True

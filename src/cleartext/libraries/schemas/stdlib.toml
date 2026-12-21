@@ -1860,3 +1860,203 @@ symbol_name = "stdlib.datetime_from_unix_seconds_in_zone"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = 'datetime.datetime.fromtimestamp({arg0}, {arg1})'
+
+# --- Python module story (2026-12-21): pathlib Path surface ---
+
+[[functions]]
+source_name = "module file path"
+category = "system"
+concepts = ["module file location"]
+keywords = ["file", "module", "__file__"]
+examples = ["Set here to module file path."]
+symbol_name = "stdlib.module_file_path"
+parameter_types = []
+return_type = "string"
+python_expression = '__file__'
+
+[[functions]]
+source_name = "path from text"
+category = "filesystem"
+concepts = ["path construction"]
+keywords = ["path", "pathlib", "Path"]
+examples = ["Set p to path from text using \"a/b\"."]
+symbol_name = "stdlib.path_from_text"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'str(pathlib.Path({arg0}))'
+
+[[functions]]
+source_name = "path name"
+category = "filesystem"
+concepts = ["final path component"]
+keywords = ["path", "name", "basename"]
+examples = ["Set n to path name using p."]
+symbol_name = "stdlib.path_name"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'pathlib.Path({arg0}).name'
+
+[[functions]]
+source_name = "path parent"
+category = "filesystem"
+concepts = ["parent directory path"]
+keywords = ["path", "parent", "dirname"]
+examples = ["Set up to path parent using p."]
+symbol_name = "stdlib.path_parent"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'str(pathlib.Path({arg0}).parent)'
+
+[[functions]]
+source_name = "path stem"
+category = "filesystem"
+concepts = ["path stem"]
+keywords = ["path", "stem"]
+examples = ["Set s to path stem using p."]
+symbol_name = "stdlib.path_stem"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'pathlib.Path({arg0}).stem'
+
+[[functions]]
+source_name = "path suffix"
+category = "filesystem"
+concepts = ["path suffix"]
+keywords = ["path", "suffix", "extension"]
+examples = ["Set s to path suffix using p."]
+symbol_name = "stdlib.path_suffix"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'pathlib.Path({arg0}).suffix'
+
+[[functions]]
+source_name = "path with name"
+category = "filesystem"
+concepts = ["path replaced name"]
+keywords = ["path", "with_name"]
+examples = ["Set q to path with name using p and \"b.txt\"."]
+symbol_name = "stdlib.path_with_name"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = 'str(pathlib.Path({arg0}).with_name({arg1}))'
+
+[[functions]]
+source_name = "path with suffix"
+category = "filesystem"
+concepts = ["path replaced suffix"]
+keywords = ["path", "with_suffix"]
+examples = ["Set q to path with suffix using p and \".md\"."]
+symbol_name = "stdlib.path_with_suffix"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = 'str(pathlib.Path({arg0}).with_suffix({arg1}))'
+
+[[functions]]
+source_name = "home path"
+category = "filesystem"
+concepts = ["home directory path"]
+keywords = ["home", "path", "pathlib"]
+examples = ["Set home to home path."]
+symbol_name = "stdlib.home_path"
+parameter_types = []
+return_type = "string"
+python_expression = 'str(pathlib.Path.home())'
+
+[[functions]]
+source_name = "path parents"
+category = "filesystem"
+concepts = ["parent paths sequence"]
+keywords = ["path", "parents"]
+examples = ["Set ups to path parents using p."]
+symbol_name = "stdlib.path_parents"
+parameter_types = ["unknown"]
+return_type = "iterable[string]"
+python_expression = '[str(item) for item in pathlib.Path({arg0}).parents]'
+
+[[functions]]
+source_name = "list directory paths"
+category = "filesystem"
+concepts = ["directory entries"]
+keywords = ["path", "iterdir", "entries", "list directory"]
+examples = ["Set entries to list directory paths using p."]
+symbol_name = "stdlib.list_directory_paths"
+parameter_types = ["unknown"]
+return_type = "iterable[string]"
+python_expression = '[str(item) for item in pathlib.Path({arg0}).iterdir()]'
+
+[[functions]]
+source_name = "path glob"
+category = "filesystem"
+concepts = ["glob under path"]
+keywords = ["path", "glob"]
+examples = ["Set hits to path glob using p and \"*.txt\"."]
+symbol_name = "stdlib.path_glob"
+parameter_types = ["unknown", "unknown"]
+return_type = "iterable[string]"
+python_expression = '[str(item) for item in pathlib.Path({arg0}).glob({arg1})]'
+
+[[functions]]
+source_name = "path rglob"
+category = "filesystem"
+concepts = ["recursive glob under path"]
+keywords = ["path", "rglob", "recursive"]
+examples = ["Set hits to path rglob using p and \"*.txt\"."]
+symbol_name = "stdlib.path_rglob"
+parameter_types = ["unknown", "unknown"]
+return_type = "iterable[string]"
+python_expression = '[str(item) for item in pathlib.Path({arg0}).rglob({arg1})]'
+
+[[functions]]
+source_name = "path relative to"
+category = "filesystem"
+concepts = ["relative path"]
+keywords = ["path", "relative_to"]
+examples = ["Set rel to path relative to using p and base."]
+symbol_name = "stdlib.path_relative_to"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = 'str(pathlib.Path({arg0}).relative_to({arg1}))'
+
+[[functions]]
+source_name = "path posix text"
+category = "filesystem"
+concepts = ["posix path text"]
+keywords = ["path", "as_posix"]
+examples = ["Set text to path posix text using p."]
+symbol_name = "stdlib.path_posix_text"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'pathlib.Path({arg0}).as_posix()'
+
+[[functions]]
+source_name = "touch file path"
+category = "filesystem"
+concepts = ["file timestamp touch"]
+keywords = ["path", "touch"]
+examples = ["Set ok to touch file path using p."]
+symbol_name = "stdlib.touch_file_path"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).touch() or True)'
+
+[[functions]]
+source_name = "path is symlink"
+category = "filesystem"
+concepts = ["symlink check"]
+keywords = ["path", "is_symlink"]
+examples = ["Set ok to path is symlink using p."]
+symbol_name = "stdlib.path_is_symlink"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'pathlib.Path({arg0}).is_symlink()'
+
+[[functions]]
+source_name = "delete file if exists"
+category = "filesystem"
+concepts = ["conditional file removal"]
+keywords = ["path", "unlink", "missing_ok"]
+examples = ["Set ok to delete file if exists using p."]
+symbol_name = "stdlib.delete_file_if_exists"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).unlink(missing_ok=True) or True)'
