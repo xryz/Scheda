@@ -75,6 +75,21 @@ def _ct_run_tasks_together(callbacks):
     return asyncio.run(runner())
 
 
+def _ct_isinstance_of(value, name):
+    target = globals().get(name)
+    if target is None:
+        target = getattr(builtins, name, None)
+    if target is None and "." in name:
+        module_name, _, attribute = name.rpartition(".")
+        try:
+            target = getattr(importlib.import_module(module_name), attribute)
+        except Exception:
+            target = None
+    if target is None:
+        return False
+    return isinstance(value, target)
+
+
 def _ct_bytes(value):
     if isinstance(value, (bytes, bytearray, str)):
         return value
@@ -5627,3 +5642,14 @@ symbol_name = "stdlib.unlock_lock_type"
 parameter_types = []
 return_type = "integer"
 python_expression = 'fcntl.F_UNLCK'
+
+[[functions]]
+source_name = "is instance of"
+category = "type checks"
+concepts = ["runtime class check"]
+keywords = ["isinstance", "type check", "instance"]
+examples = ['Set ok to is instance of using value and "Point".']
+symbol_name = "stdlib.is_instance_of"
+parameter_types = ["unknown", "string"]
+return_type = "boolean"
+python_expression = '_ct_isinstance_of({arg0}, {arg1})'

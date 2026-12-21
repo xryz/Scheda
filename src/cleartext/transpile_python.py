@@ -6537,6 +6537,36 @@ def _render_expression_with_prelude(
     line = getattr(expression, "lineno", getattr(statement, "lineno", 1))
     col = getattr(expression, "col_offset", 0)
     temp = f"__ct_val_{line}_{col}"
+    if isinstance(expression, ast.Lambda):
+        if not in_function:
+            return None
+        arguments = expression.args
+        if (arguments.vararg is not None or arguments.kwarg is not None
+                or arguments.kwonlyargs or arguments.defaults
+                or arguments.posonlyargs):
+            return None
+        parameter_names = [argument.arg for argument in arguments.args]
+        body_prefix = prefix + "  "
+        lowered_body = _render_expression_with_prelude(
+            statement=statement,
+            expression=expression.body,
+            prefix=body_prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_body is None:
+            return None
+        body_prelude, body_text = lowered_body
+        global _LAMBDA_COUNTER
+        _LAMBDA_COUNTER += 1
+        lambda_name = f"__ctlambda{_LAMBDA_COUNTER}"
+        lambda_lines = [f"{prefix}To {lambda_name}:"]
+        for parameter_name in parameter_names:
+            lambda_lines.append(f"{prefix}  expect {parameter_name} as unknown.")
+        lambda_lines.extend(body_prelude)
+        lambda_lines.append(f"{prefix}  return {body_text}.")
+        return lambda_lines, f"callback {lambda_name}"
     if isinstance(expression, ast.NamedExpr):
         if not isinstance(expression.target, ast.Name):
             return None
@@ -10221,16 +10251,26 @@ def _render_slice_expression(
     return f"slice of using {rendered_collection} and {bounds[0]} and {bounds[1]}"
 
 
+def _isinstance_helper_name_for(type_name: str) -> str | None:
+    helper = _ISINSTANCE_HELPERS.get(type_name)
+    if helper is not None:
+        return helper
+    if (type_name in _CLASS_NAMES
+            or type_name in _PROJECT_IMPORTED_CLASS_NAMES):
+        return f"__isinstance__:{type_name}"
+    return None
+
+
 def _isinstance_helper_names(type_node: ast.expr) -> list[str] | None:
     if isinstance(type_node, ast.Name):
-        helper = _ISINSTANCE_HELPERS.get(type_node.id)
+        helper = _isinstance_helper_name_for(type_node.id)
         return [helper] if helper is not None else None
     if isinstance(type_node, (ast.Tuple, ast.List)):
         helpers: list[str] = []
         for element in type_node.elts:
             if not isinstance(element, ast.Name):
                 return None
-            helper = _ISINSTANCE_HELPERS.get(element.id)
+            helper = _isinstance_helper_name_for(element.id)
             if helper is None:
                 return None
             helpers.append(helper)
@@ -10239,7 +10279,15 @@ def _isinstance_helper_names(type_node: ast.expr) -> list[str] | None:
 
 
 def _join_isinstance_helpers(helpers: list[str], rendered_value: str) -> str:
-    parts = [f"{helper} using {rendered_value}" for helper in helpers]
+    parts: list[str] = []
+    for helper in helpers:
+        if helper.startswith("__isinstance__:"):
+            type_name = helper.split(":", 1)[1]
+            parts.append(
+                f"is instance of using {rendered_value} and {json.dumps(type_name)}"
+            )
+        else:
+            parts.append(f"{helper} using {rendered_value}")
     if len(parts) == 1:
         return parts[0]
     return "check any using [" + ", ".join(parts) + "]"

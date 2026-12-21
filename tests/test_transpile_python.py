@@ -2326,6 +2326,46 @@ def test_transpile_python_source_lowers_types_io_queue_itertools_signal_fcntl() 
     ]
 
 
+def test_transpile_python_source_checks_local_classes_and_closes_over_locals() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Point:\n"
+        "    def __init__(self, x):\n"
+        "        self.x = x\n"
+        "\n"
+        "\n"
+        "class Dot(Point):\n"
+        "    pass\n"
+        "\n"
+        "\n"
+        "def check(value):\n"
+        "    if isinstance(value, Point):\n"
+        "        return True\n"
+        "    if isinstance(value, (Point, dict)):\n"
+        "        return True\n"
+        "    return False\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    target = \"B\"\n"
+        "    items = [{\"name\": \"a\"}, {\"name\": \"B\"}]\n"
+        "    pick = lambda item: item[\"name\"] == target\n"
+        "    fn = lambda raw: raw if pick(raw) else None\n"
+        "    chosen = fn(items[1])\n"
+        "    return [check(Point(1)), check(Dot(2)), check({}), chosen[\"name\"], fn(items[0])]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'is instance of using value and "Point"' in result.cleartext
+    assert "To __ctlambda" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [True, True, True, "B", None]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
