@@ -66,6 +66,13 @@ _DYNAMIC_MODULES: frozenset[str] = frozenset({
     "array", "posixpath", "ntpath", "pwd", "grp", "termios", "tty",
     "sysconfig", "linecache", "keyword", "token", "tokenize", "pkgutil",
     "locale", "xml", "msvcrt", "winreg",
+    "asyncio", "fastapi", "aiohttp", "rich", "prompt_toolkit", "websockets",
+    "PIL", "acp", "openai", "requests", "telegram", "mcp", "google",
+    "discord", "starlette", "openpyxl", "pypdf", "qrcode", "docx",
+    "tiktoken", "jwt", "playwright", "ruamel", "fire", "uvicorn",
+    "slack_sdk", "packaging", "boto3", "httpcore", "cryptography",
+    "truststore", "http", "unittest", "curses", "plistlib", "wave", "site",
+    "gc", "zlib", "faulthandler", "email",
 })
 
 
@@ -95,6 +102,13 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "array", "posixpath", "ntpath", "pwd", "grp", "termios", "tty",
     "sysconfig", "linecache", "keyword", "token", "tokenize", "pkgutil",
     "locale", "xml", "msvcrt", "winreg",
+    "asyncio", "fastapi", "aiohttp", "rich", "prompt_toolkit", "websockets",
+    "PIL", "acp", "openai", "requests", "telegram", "mcp", "google",
+    "discord", "starlette", "openpyxl", "pypdf", "qrcode", "docx",
+    "tiktoken", "jwt", "playwright", "ruamel", "fire", "uvicorn",
+    "slack_sdk", "packaging", "boto3", "httpcore", "cryptography",
+    "truststore", "http", "unittest", "curses", "plistlib", "wave", "site",
+    "gc", "zlib", "faulthandler", "email",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
     "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil", "httpx",

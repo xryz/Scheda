@@ -3012,6 +3012,28 @@ def test_transpile_python_source_lowers_extended_dynamic_stdlib_modules() -> Non
     assert namespace["run"]() == [5, "&lt;a&gt;", "e", "10.0.0.1", 6]
 
 
+def test_transpile_python_source_lowers_third_party_and_more_stdlib_modules() -> None:
+    source = (
+        "import requests\n"
+        "from rich.console import Console\n"
+        "import asyncio\n"
+        "import gc\n"
+        "\n"
+        "\n"
+        "def run(url):\n"
+        "    gc.collect()\n"
+        "    console = Console()\n"
+        "    return requests.get(url)\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'module function using "requests" and "get" and [url]' in result.cleartext
+    assert 'module function using "rich.console" and "Console" and []' in result.cleartext
+    assert 'module function using "gc" and "collect" and []' in result.cleartext
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
