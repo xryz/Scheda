@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import asyncio", "import csv", "import ctypes", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import asyncio", "import csv", "import ctypes", "import datetime", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -1167,6 +1167,28 @@ symbol_name = "stdlib.write_output_text"
 parameter_types = ["string"]
 return_type = "integer"
 python_expression = '(sys.stdout.write({arg0}) or 0)'
+
+[[functions]]
+source_name = "sha256 of bytes"
+category = "hashing"
+concepts = ["sha256 digest of bytes"]
+keywords = ["sha256", "hash", "digest", "bytes"]
+examples = ["Set digest to sha256 of bytes using data."]
+symbol_name = "stdlib.sha256_of_bytes"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'hashlib.sha256({arg0}).hexdigest()'
+
+[[functions]]
+source_name = "iso datetime seconds"
+category = "time"
+concepts = ["ISO-8601 text to epoch seconds"]
+keywords = ["datetime", "fromisoformat", "timestamp", "iso"]
+examples = ["Set seconds to iso datetime seconds using text."]
+symbol_name = "stdlib.iso_datetime_seconds"
+parameter_types = ["string"]
+return_type = "number"
+python_expression = 'datetime.datetime.fromisoformat({arg0}).timestamp()'
 
 [[functions]]
 source_name = "modulename"

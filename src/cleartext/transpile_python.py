@@ -59,7 +59,9 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 }
 
 
-_TRANSLATED_MODULES: frozenset[str] = frozenset({"os", "sys", "re", "time", "json", "shlex"})
+_TRANSLATED_MODULES: frozenset[str] = frozenset({
+    "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
+})
 
 _MODULE_ALIASES: dict[str, str] = {}
 _FROM_IMPORTS: dict[str, tuple[str, str]] = {}
@@ -78,6 +80,8 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("shlex", "quote"), ("shlex", "join"), ("shlex", "split"),
     ("os.environ", "get"),
     ("sys.stderr", "write"), ("sys.stdout", "write"),
+    ("hashlib", "sha256"), ("datetime", "fromisoformat"),
+    ("datetime.datetime", "fromisoformat"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -289,6 +293,85 @@ def _render_json_dumps_options(
         ])
     )
     return call_text, prelude
+
+
+def _render_encode_call(
+    expression: ast.Call,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    hoist: tuple[ast.stmt, str, int, bool] | None,
+    into: list[str] | None,
+) -> tuple[list[str], str] | None:
+    if len(expression.args) > 2 or len(expression.keywords) > 1:
+        return None
+    if any(keyword.arg != "errors" for keyword in expression.keywords):
+        return None
+    if any(isinstance(argument, ast.Starred) for argument in expression.args):
+        return None
+    collected: list[str] = []
+
+    def render(node: ast.expr, suffix: int) -> str | None:
+        if hoist is None:
+            rendered = _render_expression(node, local_function_signatures)
+            if rendered is None or _has_nesting_hazard(rendered):
+                return None
+            return rendered
+        statement, prefix, indent, in_function = hoist
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=node, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        node_prelude, node_text = lowered
+        collected.extend(node_prelude)
+        if _has_nesting_hazard(node_text):
+            temp = f"__ct_arg_{expression.lineno}_{expression.col_offset}_{suffix}"
+            collected.append(f"{prefix}Set {temp} to {node_text}.")
+            node_text = temp
+        return node_text
+
+    receiver_text = render(expression.func.value, 0)
+    if receiver_text is None:
+        return None
+    positionals: list[str] = []
+    for argument_index, argument in enumerate(expression.args):
+        rendered_positional = render(argument, argument_index + 1)
+        if rendered_positional is None:
+            return None
+        positionals.append(rendered_positional)
+    errors_text: str | None = None
+    for keyword in expression.keywords:
+        errors_text = render(keyword.value, 3)
+        if errors_text is None:
+            return None
+    encoding_text = positionals[0] if positionals else '"utf-8"'
+    if errors_text is None:
+        errors_text = positionals[1] if len(positionals) == 2 else '"strict"'
+    if into is not None:
+        into.extend(collected)
+    return collected, (
+        f"encode text as using {receiver_text} and {encoding_text} and {errors_text}"
+    )
+
+
+def _chained_module_call(expression: ast.Call) -> tuple[str, ast.expr] | None:
+    func = expression.func
+    if not isinstance(func, ast.Attribute) or expression.args or expression.keywords:
+        return None
+    inner = func.value
+    if not isinstance(inner, ast.Call):
+        return None
+    if len(inner.args) != 1 or inner.keywords:
+        return None
+    if any(isinstance(argument, ast.Starred) for argument in inner.args):
+        return None
+    parts = _module_call_parts(inner)
+    if parts == ("hashlib", "sha256") and func.attr == "hexdigest":
+        return "sha256 of bytes", inner.args[0]
+    if parts in {("datetime", "fromisoformat"), ("datetime.datetime", "fromisoformat")}:
+        if func.attr == "timestamp":
+            return "iso datetime seconds", inner.args[0]
+    return None
 
 
 def _render_module_call(shape: tuple[str, list[str]]) -> str:
@@ -892,7 +975,7 @@ def _render_statement(
             return None
         target_name = statement.target.id
         if isinstance(statement.op, ast.Add) and isinstance(
-            statement.value, (ast.List, ast.Tuple)
+            statement.value, (ast.List, ast.Tuple, ast.ListComp)
         ):
             return [
                 *prelude,
@@ -1719,6 +1802,11 @@ def _render_expression(
             or isinstance(expression.right, (ast.Dict, ast.DictComp))
         ):
             return f"map merge using {left} and {right}"
+        if isinstance(expression.op, ast.Add) and (
+            isinstance(expression.left, (ast.List, ast.Tuple, ast.ListComp))
+            or isinstance(expression.right, (ast.List, ast.Tuple, ast.ListComp))
+        ):
+            return f"list join using {left} and {right}"
         if isinstance(expression.op, ast.Mult):
             if _is_textish_literal(expression.left):
                 return f"repeat text using {left} and {right}"
@@ -1811,6 +1899,13 @@ def _render_expression(
         composition = _render_call_composition(expression, local_function_signatures)
         if composition is not None:
             return composition
+        chained = _chained_module_call(expression)
+        if chained is not None:
+            chained_helper, chained_argument = chained
+            rendered_chained = _render_expression(chained_argument, local_function_signatures)
+            if rendered_chained is None or _has_nesting_hazard(rendered_chained):
+                return None
+            return f"{chained_helper} using {rendered_chained}"
         module_parts = _module_call_parts(expression)
         if (module_parts is not None and module_parts[0] == "re"
                 and module_parts[1] in {
@@ -2037,6 +2132,12 @@ def _render_expression(
             formatted = _str_format_to_joined_str(expression)
             if formatted is not None:
                 return _render_expression(formatted, local_function_signatures)
+            if expression.func.attr == "encode":
+                encoded_call = _render_encode_call(
+                    expression, local_function_signatures, hoist=None, into=None
+                )
+                if encoded_call is not None:
+                    return encoded_call[1]
             rendered_collection = _render_expression(
                 expression.func.value, local_function_signatures
             )
@@ -2175,6 +2276,16 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 return True
             if isinstance(node.right, ast.Constant) and isinstance(node.right.value, str):
                 return True
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            if isinstance(node.left, (ast.List, ast.Tuple, ast.ListComp)):
+                return True
+            if isinstance(node.right, (ast.List, ast.Tuple, ast.ListComp)):
+                return True
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            if isinstance(node.left, (ast.Dict, ast.DictComp)):
+                return True
+            if isinstance(node.right, (ast.Dict, ast.DictComp)):
+                return True
         if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
             return True
         if isinstance(node, ast.Dict) and any(
@@ -2212,7 +2323,7 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 "strip", "lstrip", "rstrip", "lower", "upper", "startswith", "endswith",
                 "split", "replace", "join", "find", "rfind", "append", "fromkeys",
                 "format", "extend", "rsplit", "count", "index",
-                "removeprefix", "removesuffix",
+                "removeprefix", "removesuffix", "encode",
             }:
                 return True
         if isinstance(node, ast.IfExp):
@@ -2752,6 +2863,14 @@ def _render_expression_with_prelude(
                 f"{prefix}Set {temp} to map merge using {left_temp} and {right_temp}."
             )
             return prelude, temp
+        if isinstance(expression.op, ast.Add) and (
+            isinstance(expression.left, (ast.List, ast.Tuple, ast.ListComp))
+            or isinstance(expression.right, (ast.List, ast.Tuple, ast.ListComp))
+        ):
+            prelude.append(
+                f"{prefix}Set {temp} to list join using {left_temp} and {right_temp}."
+            )
+            return prelude, temp
         if isinstance(expression.op, ast.Mult):
             if _is_textish_literal(expression.left):
                 prelude.append(
@@ -2975,6 +3094,25 @@ def _render_expression_with_prelude(
         return prelude, "[" + ", ".join(elements) + "]"
     if isinstance(expression, ast.Call):
         prelude: list[str] = []
+        chained = _chained_module_call(expression)
+        if chained is not None:
+            chained_helper, chained_argument = chained
+            lowered_chained = _render_expression_with_prelude(
+                statement=statement, expression=chained_argument, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_chained is None:
+                return None
+            chained_prelude, chained_text = lowered_chained
+            if _has_nesting_hazard(chained_text):
+                chained_temp = f"__ct_arg_{line}_{col}_0"
+                chained_prelude = [
+                    *chained_prelude,
+                    f"{prefix}Set {chained_temp} to {chained_text}.",
+                ]
+                chained_text = chained_temp
+            return list(chained_prelude), f"{chained_helper} using {chained_text}"
         module_parts = _module_call_parts(expression)
         if (module_parts is not None and module_parts[0] == "re"
                 and module_parts[1] in {
@@ -3243,6 +3381,13 @@ def _render_expression_with_prelude(
                 return prelude, function_name
             return prelude, function_name + " using " + _join_call_arguments(rendered_args)
         if isinstance(expression.func, ast.Attribute):
+            if expression.func.attr == "encode":
+                encoded_call = _render_encode_call(
+                    expression, local_function_signatures,
+                    hoist=(statement, prefix, indent, in_function), into=prelude,
+                )
+                if encoded_call is not None:
+                    return prelude, encoded_call[1]
             if expression.func.attr == "format":
                 formatted = _str_format_to_joined_str(expression)
                 if formatted is not None:
@@ -4339,6 +4484,9 @@ def _collect_imported_libraries(
             module_path = statement.module
             for alias in statement.names:
                 local_name = alias.asname or alias.name
+                if module_path == "datetime" and alias.name == "datetime":
+                    _MODULE_ALIASES[local_name] = "datetime"
+                    continue
                 if (module_path, alias.name) in _MODULE_KNOWN_CALLS or (
                     module_path, alias.name
                 ) in _MODULE_VALUE_TARGETS:

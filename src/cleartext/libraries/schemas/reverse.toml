@@ -1128,6 +1128,17 @@ return_type = "boolean"
 python_expression = "({arg0}).endswith({arg1})"
 
 [[functions]]
+source_name = "encode text as"
+category = "text"
+concepts = ["encode text to bytes"]
+keywords = ["encode", "bytes", "utf-8", "errors"]
+examples = ["Set data to encode text as using text and \"utf-8\" and \"strict\"."]
+symbol_name = "reverse.encode_text_as"
+parameter_types = ["string", "string", "string"]
+return_type = "unknown"
+python_expression = "({arg0}).encode({arg1}, errors={arg2})"
+
+[[functions]]
 source_name = "strip text prefix"
 category = "text"
 concepts = ["remove a leading prefix"]

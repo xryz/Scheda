@@ -1751,3 +1751,63 @@ def test_transpile_python_source_lowers_dynamic_dict_keys() -> None:
     label = namespace["label"]
     assert label(True, "x") == {"error": "x", "truncated": True}
     assert label(False, "x") == {"output": "x", "truncated": True}
+
+
+def test_transpile_python_source_lowers_encode_and_sha256_chain() -> None:
+    import hashlib
+
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import hashlib\n"
+        "def digest(text):\n"
+        "    return hashlib.sha256(text.encode('utf-8', errors='surrogatepass')).hexdigest()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        'encode text as using text and "utf-8" and "surrogatepass"' in result.cleartext
+    )
+    assert "sha256 of bytes using __ct_arg_3_11_0" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["digest"]("hello") == hashlib.sha256(b"hello").hexdigest()
+
+
+def test_transpile_python_source_lowers_iso_datetime_timestamp() -> None:
+    import datetime as datetime_module
+
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from datetime import datetime\n"
+        "def seconds(raw):\n"
+        "    return datetime.fromisoformat(raw).timestamp()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "return iso datetime seconds using raw." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    raw = "2026-12-21T00:00:00+00:00"
+    assert namespace["seconds"](raw) == datetime_module.datetime.fromisoformat(raw).timestamp()
+
+
+def test_transpile_python_source_joins_lists_with_literals_and_comprehensions() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "def grow(items, extra):\n"
+        "    items += [value for value in extra]\n"
+        "    return items + [1]\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "list joined using items and __ct_val_2_13" in result.cleartext
+    assert "return list join using items and [1]." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["grow"]([0], [2, 3]) == [0, 2, 3, 1]
