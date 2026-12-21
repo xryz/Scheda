@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import socket", "import sqlite3", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request", "import collections", "import copy", "import dataclasses", "import urllib.parse", "import urllib.error"]
+python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import logging", "import math", "import platform", "import socket", "import sqlite3", "import stat", "import secrets", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request", "import collections", "import copy", "import dataclasses", "import urllib.parse", "import urllib.error"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -4637,3 +4637,377 @@ symbol_name = "stdlib.new_http_request"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = '_ct_url_request({arg0}, {arg1})'
+
+[[functions]]
+source_name = "temporary directory manager options"
+category = "filesystem"
+concepts = ["temporary directory context"]
+keywords = ["tempfile", "TemporaryDirectory"]
+examples = ['With temporary directory manager options using opts as root:']
+symbol_name = "stdlib.temporary_directory_manager_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'tempfile.TemporaryDirectory(**dict({arg0}))'
+
+[[functions]]
+source_name = "temporary directory path options"
+category = "filesystem"
+concepts = ["temporary directory"]
+keywords = ["tempfile", "mkdtemp"]
+examples = ['Set root to temporary directory path options using opts.']
+symbol_name = "stdlib.temporary_directory_path_options"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'tempfile.mkdtemp(**dict({arg0}))'
+
+[[functions]]
+source_name = "temporary file manager options"
+category = "filesystem"
+concepts = ["temporary file context"]
+keywords = ["tempfile", "NamedTemporaryFile"]
+examples = ['With temporary file manager options using opts as handle:']
+symbol_name = "stdlib.temporary_file_manager_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'tempfile.NamedTemporaryFile(**dict({arg0}))'
+
+[[functions]]
+source_name = "anonymous temporary file options"
+category = "filesystem"
+concepts = ["temporary file"]
+keywords = ["tempfile", "TemporaryFile"]
+examples = ['With anonymous temporary file options using opts as handle:']
+symbol_name = "stdlib.anonymous_temporary_file_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'tempfile.TemporaryFile(**dict({arg0}))'
+
+[[functions]]
+source_name = "temporary file descriptor"
+category = "filesystem"
+concepts = ["temporary file descriptor"]
+keywords = ["tempfile", "mkstemp"]
+examples = ['Set pair to temporary file descriptor.']
+symbol_name = "stdlib.temporary_file_descriptor"
+parameter_types = []
+return_type = "iterable[unknown]"
+python_expression = 'list(tempfile.mkstemp())'
+
+[[functions]]
+source_name = "temporary file descriptor options"
+category = "filesystem"
+concepts = ["temporary file descriptor"]
+keywords = ["tempfile", "mkstemp"]
+examples = ['Set pair to temporary file descriptor options using opts.']
+symbol_name = "stdlib.temporary_file_descriptor_options"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(tempfile.mkstemp(**dict({arg0})))'
+
+[[functions]]
+source_name = "shallow copy"
+category = "module story"
+concepts = ["copy.copy"]
+keywords = ["copy", "copy"]
+examples = ['Set clone to shallow copy using value.']
+symbol_name = "stdlib.shallow_copy"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'copy.copy({arg0})'
+
+[[functions]]
+source_name = "deep copy"
+category = "module story"
+concepts = ["copy.deepcopy"]
+keywords = ["copy", "deepcopy"]
+examples = ['Set clone to deep copy using value.']
+symbol_name = "stdlib.deep_copy"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'copy.deepcopy({arg0})'
+
+[[functions]]
+source_name = "secret token hex"
+category = "module story"
+concepts = ["secrets.token_hex"]
+keywords = ["secrets", "token_hex"]
+examples = ['Set token to secret token hex using 16.']
+symbol_name = "stdlib.secret_token_hex"
+parameter_types = ["integer"]
+return_type = "string"
+python_expression = 'secrets.token_hex({arg0})'
+
+[[functions]]
+source_name = "secret token url safe"
+category = "module story"
+concepts = ["secrets.token_urlsafe"]
+keywords = ["secrets", "token_urlsafe"]
+examples = ['Set token to secret token url safe using 16.']
+symbol_name = "stdlib.secret_token_url_safe"
+parameter_types = ["integer"]
+return_type = "string"
+python_expression = 'secrets.token_urlsafe({arg0})'
+
+[[functions]]
+source_name = "secret token bytes"
+category = "module story"
+concepts = ["secrets.token_bytes"]
+keywords = ["secrets", "token_bytes"]
+examples = ['Set token to secret token bytes using 16.']
+symbol_name = "stdlib.secret_token_bytes"
+parameter_types = ["integer"]
+return_type = "unknown"
+python_expression = 'secrets.token_bytes({arg0})'
+
+[[functions]]
+source_name = "secret choice"
+category = "module story"
+concepts = ["secrets.choice"]
+keywords = ["secrets", "choice"]
+examples = ['Set pick to secret choice using items.']
+symbol_name = "stdlib.secret_choice"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'secrets.choice({arg0})'
+
+[[functions]]
+source_name = "secret random below"
+category = "module story"
+concepts = ["secrets.randbelow"]
+keywords = ["secrets", "randbelow"]
+examples = ['Set roll to secret random below using 6.']
+symbol_name = "stdlib.secret_random_below"
+parameter_types = ["integer"]
+return_type = "integer"
+python_expression = 'secrets.randbelow({arg0})'
+
+[[functions]]
+source_name = "secret random bits"
+category = "module story"
+concepts = ["secrets.randbits"]
+keywords = ["secrets", "randbits"]
+examples = ['Set bits to secret random bits using 8.']
+symbol_name = "stdlib.secret_random_bits"
+parameter_types = ["integer"]
+return_type = "integer"
+python_expression = 'secrets.randbits({arg0})'
+
+[[functions]]
+source_name = "regular file mode"
+category = "module story"
+concepts = ["stat.S_ISREG"]
+keywords = ["stat", "S_ISREG"]
+examples = ['Set ok to regular file mode using mode.']
+symbol_name = "stdlib.regular_file_mode"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'stat.S_ISREG({arg0})'
+
+[[functions]]
+source_name = "directory mode"
+category = "module story"
+concepts = ["stat.S_ISDIR"]
+keywords = ["stat", "S_ISDIR"]
+examples = ['Set ok to directory mode using mode.']
+symbol_name = "stdlib.directory_mode"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'stat.S_ISDIR({arg0})'
+
+[[functions]]
+source_name = "link mode"
+category = "module story"
+concepts = ["stat.S_ISLNK"]
+keywords = ["stat", "S_ISLNK"]
+examples = ['Set ok to link mode using mode.']
+symbol_name = "stdlib.link_mode"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'stat.S_ISLNK({arg0})'
+
+[[functions]]
+source_name = "fifo mode"
+category = "module story"
+concepts = ["stat.S_ISFIFO"]
+keywords = ["stat", "S_ISFIFO"]
+examples = ['Set ok to fifo mode using mode.']
+symbol_name = "stdlib.fifo_mode"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'stat.S_ISFIFO({arg0})'
+
+[[functions]]
+source_name = "socket mode"
+category = "module story"
+concepts = ["stat.S_ISSOCK"]
+keywords = ["stat", "S_ISSOCK"]
+examples = ['Set ok to socket mode using mode.']
+symbol_name = "stdlib.socket_mode"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'stat.S_ISSOCK({arg0})'
+
+[[functions]]
+source_name = "character device mode"
+category = "module story"
+concepts = ["stat.S_ISCHR"]
+keywords = ["stat", "S_ISCHR"]
+examples = ['Set ok to character device mode using mode.']
+symbol_name = "stdlib.character_device_mode"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'stat.S_ISCHR({arg0})'
+
+[[functions]]
+source_name = "block device mode"
+category = "module story"
+concepts = ["stat.S_ISBLK"]
+keywords = ["stat", "S_ISBLK"]
+examples = ['Set ok to block device mode using mode.']
+symbol_name = "stdlib.block_device_mode"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'stat.S_ISBLK({arg0})'
+
+[[functions]]
+source_name = "file mode permissions"
+category = "module story"
+concepts = ["stat.S_IMODE"]
+keywords = ["stat", "S_IMODE"]
+examples = ['Set bits to file mode permissions using mode.']
+symbol_name = "stdlib.file_mode_permissions"
+parameter_types = ["unknown"]
+return_type = "integer"
+python_expression = 'stat.S_IMODE({arg0})'
+
+[[functions]]
+source_name = "user read mode"
+category = "module story"
+concepts = ["stat.S_IRUSR constant"]
+keywords = ["stat", "S_IRUSR"]
+examples = ['Set bits to user read mode.']
+symbol_name = "stdlib.user_read_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IRUSR'
+
+[[functions]]
+source_name = "user write mode"
+category = "module story"
+concepts = ["stat.S_IWUSR constant"]
+keywords = ["stat", "S_IWUSR"]
+examples = ['Set bits to user write mode.']
+symbol_name = "stdlib.user_write_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IWUSR'
+
+[[functions]]
+source_name = "user execute mode"
+category = "module story"
+concepts = ["stat.S_IXUSR constant"]
+keywords = ["stat", "S_IXUSR"]
+examples = ['Set bits to user execute mode.']
+symbol_name = "stdlib.user_execute_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IXUSR'
+
+[[functions]]
+source_name = "group read mode"
+category = "module story"
+concepts = ["stat.S_IRGRP constant"]
+keywords = ["stat", "S_IRGRP"]
+examples = ['Set bits to group read mode.']
+symbol_name = "stdlib.group_read_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IRGRP'
+
+[[functions]]
+source_name = "group write mode"
+category = "module story"
+concepts = ["stat.S_IWGRP constant"]
+keywords = ["stat", "S_IWGRP"]
+examples = ['Set bits to group write mode.']
+symbol_name = "stdlib.group_write_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IWGRP'
+
+[[functions]]
+source_name = "group execute mode"
+category = "module story"
+concepts = ["stat.S_IXGRP constant"]
+keywords = ["stat", "S_IXGRP"]
+examples = ['Set bits to group execute mode.']
+symbol_name = "stdlib.group_execute_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IXGRP'
+
+[[functions]]
+source_name = "other read mode"
+category = "module story"
+concepts = ["stat.S_IROTH constant"]
+keywords = ["stat", "S_IROTH"]
+examples = ['Set bits to other read mode.']
+symbol_name = "stdlib.other_read_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IROTH'
+
+[[functions]]
+source_name = "other write mode"
+category = "module story"
+concepts = ["stat.S_IWOTH constant"]
+keywords = ["stat", "S_IWOTH"]
+examples = ['Set bits to other write mode.']
+symbol_name = "stdlib.other_write_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IWOTH'
+
+[[functions]]
+source_name = "other execute mode"
+category = "module story"
+concepts = ["stat.S_IXOTH constant"]
+keywords = ["stat", "S_IXOTH"]
+examples = ['Set bits to other execute mode.']
+symbol_name = "stdlib.other_execute_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IXOTH'
+
+[[functions]]
+source_name = "user rwx mode"
+category = "module story"
+concepts = ["stat.S_IRWXU constant"]
+keywords = ["stat", "S_IRWXU"]
+examples = ['Set bits to user rwx mode.']
+symbol_name = "stdlib.user_rwx_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IRWXU'
+
+[[functions]]
+source_name = "group rwx mode"
+category = "module story"
+concepts = ["stat.S_IRWXG constant"]
+keywords = ["stat", "S_IRWXG"]
+examples = ['Set bits to group rwx mode.']
+symbol_name = "stdlib.group_rwx_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IRWXG'
+
+[[functions]]
+source_name = "other rwx mode"
+category = "module story"
+concepts = ["stat.S_IRWXO constant"]
+keywords = ["stat", "S_IRWXO"]
+examples = ['Set bits to other rwx mode.']
+symbol_name = "stdlib.other_rwx_mode"
+parameter_types = []
+return_type = "integer"
+python_expression = 'stat.S_IRWXO'

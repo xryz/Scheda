@@ -72,6 +72,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
+    "copy", "stat", "secrets",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -160,6 +161,15 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("logging", "getLogger"), ("logging", "debug"), ("logging", "info"),
     ("logging", "warning"), ("logging", "error"), ("logging", "critical"),
     ("logging", "exception"),
+    ("tempfile", "mkstemp"),
+    ("copy", "copy"), ("copy", "deepcopy"),
+    ("secrets", "token_hex"), ("secrets", "token_urlsafe"),
+    ("secrets", "token_bytes"), ("secrets", "choice"),
+    ("secrets", "randbelow"), ("secrets", "randbits"),
+    ("secrets", "compare_digest"),
+    ("stat", "S_ISREG"), ("stat", "S_ISDIR"), ("stat", "S_ISLNK"),
+    ("stat", "S_ISFIFO"), ("stat", "S_ISSOCK"), ("stat", "S_ISCHR"),
+    ("stat", "S_ISBLK"), ("stat", "S_IMODE"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -206,6 +216,18 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("argparse", "ArgumentDefaultsHelpFormatter"): "argument defaults help formatter",
     ("argparse", "SUPPRESS"): "suppress default",
     ("argparse", "REMAINDER"): "remainder option",
+    ("stat", "S_IRUSR"): "user read mode",
+    ("stat", "S_IWUSR"): "user write mode",
+    ("stat", "S_IXUSR"): "user execute mode",
+    ("stat", "S_IRGRP"): "group read mode",
+    ("stat", "S_IWGRP"): "group write mode",
+    ("stat", "S_IXGRP"): "group execute mode",
+    ("stat", "S_IROTH"): "other read mode",
+    ("stat", "S_IWOTH"): "other write mode",
+    ("stat", "S_IXOTH"): "other execute mode",
+    ("stat", "S_IRWXU"): "user rwx mode",
+    ("stat", "S_IRWXG"): "group rwx mode",
+    ("stat", "S_IRWXO"): "other rwx mode",
     ("math", "pi"): "pi constant",
     ("math", "e"): "e constant",
     ("math", "inf"): "infinity constant",
@@ -462,6 +484,48 @@ def _module_call_shape(
         return "new bounded semaphore", arguments
     if key == ("threading", "Thread") and count == 5:
         return "new thread", arguments
+    if key == ("tempfile", "mkstemp") and count == 0:
+        return "temporary file descriptor", []
+    if key == ("copy", "copy") and count == 1:
+        return "shallow copy", arguments
+    if key == ("copy", "deepcopy") and count == 1:
+        return "deep copy", arguments
+    if key == ("secrets", "token_hex") and count == 1:
+        return "secret token hex", arguments
+    if key == ("secrets", "token_hex") and count == 0:
+        return "secret token hex", ["32"]
+    if key == ("secrets", "token_urlsafe") and count == 1:
+        return "secret token url safe", arguments
+    if key == ("secrets", "token_urlsafe") and count == 0:
+        return "secret token url safe", ["32"]
+    if key == ("secrets", "token_bytes") and count == 1:
+        return "secret token bytes", arguments
+    if key == ("secrets", "token_bytes") and count == 0:
+        return "secret token bytes", ["32"]
+    if key == ("secrets", "choice") and count == 1:
+        return "secret choice", arguments
+    if key == ("secrets", "randbelow") and count == 1:
+        return "secret random below", arguments
+    if key == ("secrets", "randbits") and count == 1:
+        return "secret random bits", arguments
+    if key == ("secrets", "compare_digest") and count == 2:
+        return "signature matches", arguments
+    if key == ("stat", "S_ISREG") and count == 1:
+        return "regular file mode", arguments
+    if key == ("stat", "S_ISDIR") and count == 1:
+        return "directory mode", arguments
+    if key == ("stat", "S_ISLNK") and count == 1:
+        return "link mode", arguments
+    if key == ("stat", "S_ISFIFO") and count == 1:
+        return "fifo mode", arguments
+    if key == ("stat", "S_ISSOCK") and count == 1:
+        return "socket mode", arguments
+    if key == ("stat", "S_ISCHR") and count == 1:
+        return "character device mode", arguments
+    if key == ("stat", "S_ISBLK") and count == 1:
+        return "block device mode", arguments
+    if key == ("stat", "S_IMODE") and count == 1:
+        return "file mode permissions", arguments
     if key == ("tempfile", "TemporaryDirectory") and count == 0:
         return "temporary directory manager", []
     if key == ("tempfile", "mkdtemp") and count == 0:
@@ -5177,14 +5241,32 @@ def _render_expression(
                     rendered_url_value,
                     "{" + ", ".join(urllib_entries) + "}",
                 ])
-        if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk"), ("dataclasses", "replace")}:
+        if (module_parts in {
+            ("os", "makedirs"), ("json", "dump"), ("os", "walk"),
+            ("dataclasses", "replace"),
+        } or (module_parts is not None
+              and module_parts[0] == "tempfile"
+              and bool(expression.keywords)
+              and module_parts in {
+                  ("tempfile", "TemporaryDirectory"), ("tempfile", "mkdtemp"),
+                  ("tempfile", "NamedTemporaryFile"), ("tempfile", "TemporaryFile"),
+                  ("tempfile", "mkstemp"),
+              })):
             helper_name = {
                 ("os", "makedirs"): "make directories",
                 ("json", "dump"): "write json value to file",
                 ("os", "walk"): "walk directory",
                 ("dataclasses", "replace"): "replace dataclass fields",
+                ("tempfile", "TemporaryDirectory"): "temporary directory manager options",
+                ("tempfile", "mkdtemp"): "temporary directory path options",
+                ("tempfile", "NamedTemporaryFile"): "temporary file manager options",
+                ("tempfile", "TemporaryFile"): "anonymous temporary file options",
+                ("tempfile", "mkstemp"): "temporary file descriptor options",
             }[module_parts]
-            required_count = 2 if module_parts == ("json", "dump") else 1
+            required_count = {
+                ("json", "dump"): 2, ("os", "makedirs"): 1,
+                ("os", "walk"): 1, ("dataclasses", "replace"): 1,
+            }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
                 return None
@@ -7333,14 +7415,32 @@ def _render_expression_with_prelude(
                     url_value_text,
                     "{" + ", ".join(urllib_entries) + "}",
                 ])
-        if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk"), ("dataclasses", "replace")}:
+        if (module_parts in {
+            ("os", "makedirs"), ("json", "dump"), ("os", "walk"),
+            ("dataclasses", "replace"),
+        } or (module_parts is not None
+              and module_parts[0] == "tempfile"
+              and bool(expression.keywords)
+              and module_parts in {
+                  ("tempfile", "TemporaryDirectory"), ("tempfile", "mkdtemp"),
+                  ("tempfile", "NamedTemporaryFile"), ("tempfile", "TemporaryFile"),
+                  ("tempfile", "mkstemp"),
+              })):
             helper_name = {
                 ("os", "makedirs"): "make directories",
                 ("json", "dump"): "write json value to file",
                 ("os", "walk"): "walk directory",
                 ("dataclasses", "replace"): "replace dataclass fields",
+                ("tempfile", "TemporaryDirectory"): "temporary directory manager options",
+                ("tempfile", "mkdtemp"): "temporary directory path options",
+                ("tempfile", "NamedTemporaryFile"): "temporary file manager options",
+                ("tempfile", "TemporaryFile"): "anonymous temporary file options",
+                ("tempfile", "mkstemp"): "temporary file descriptor options",
             }[module_parts]
-            required_count = 2 if module_parts == ("json", "dump") else 1
+            required_count = {
+                ("json", "dump"): 2, ("os", "makedirs"): 1,
+                ("os", "walk"): 1, ("dataclasses", "replace"): 1,
+            }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
                 return None

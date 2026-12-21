@@ -2219,6 +2219,47 @@ def test_transpile_python_source_resolves_project_reexports_and_defaults(
     assert namespace["run"]() == ["hi!", "3", "x.txt", "abc"]
 
 
+def test_transpile_python_source_lowers_tempfile_options_and_module_batch() -> None:
+    source = (
+        "import copy\n"
+        "import os\n"
+        "import secrets\n"
+        "import shutil\n"
+        "import stat\n"
+        "import tempfile\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    with tempfile.TemporaryDirectory(prefix=\"ct-test-\") as inside:\n"
+        "        made = tempfile.mkdtemp(prefix=\"ct-test-\")\n"
+        "        shutil.rmtree(made)\n"
+        "        fd, path = tempfile.mkstemp(prefix=\"ct-test-\")\n"
+        "        os.close(fd)\n"
+        "        os.unlink(path)\n"
+        "        clone = copy.deepcopy({\"a\": 1})\n"
+        "        shallow = copy.copy({\"b\": 2})\n"
+        "        token = secrets.token_hex(4)\n"
+        "        url_token = secrets.token_urlsafe(4)\n"
+        "        return [inside != \"\", len(token) == 8, len(url_token) > 4,\n"
+        "                stat.S_ISDIR(0o40755), stat.S_IMODE(0o100644) == 0o644,\n"
+        "                clone[\"a\"] == 1, shallow[\"b\"] == 2]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "temporary directory manager options using" in result.cleartext
+    assert "temporary file descriptor options using" in result.cleartext
+    assert "shallow copy using" in result.cleartext
+    assert "deep copy using" in result.cleartext
+    assert "secret token hex using 4" in result.cleartext
+    assert "directory mode using 16877" in result.cleartext
+    from cleartext.compiler import compile_source
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [True, True, True, True, True, True, True]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
