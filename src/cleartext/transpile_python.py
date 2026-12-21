@@ -998,6 +998,24 @@ def _path_method_call_text(
                 for keyword in keywords
             )):
         return f"make directory using {receiver_text}"
+    if attribute == "mkdir" and not positional_texts and not keywords:
+        return f"make single directory using {receiver_text}"
+    if attribute == "mkdir" and not positional_texts and keywords:
+        return (
+            "make directory options using "
+            + _join_call_arguments([
+                receiver_text, _render_keyword_options(rendered_keywords),
+            ])
+        )
+    if attribute == "stat" and not positional_texts and not keywords:
+        return f"path stat result using {receiver_text}"
+    if attribute == "lstat" and not positional_texts and not keywords:
+        return f"path link stat result using {receiver_text}"
+    if attribute == "chmod" and len(positional_texts) == 1 and not keywords:
+        return (
+            "change path mode using "
+            + _join_call_arguments([receiver_text, positional_texts[0]])
+        )
     return None
 
 
@@ -1591,7 +1609,7 @@ def transpile_python_source(
             and _imported_module_path(name_node.value) == "os.environ")
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
-            and (name_node.func.id in {"open", "SystemExit", "__import__", "globals"}
+            and (name_node.func.id in {"open", "SystemExit", "__import__", "globals", "input"}
                  or (name_node.func.id in _BUILTIN_EXCEPTION_BASES
                      and id(name_node) not in raised_exception_calls)))
         or (isinstance(name_node, ast.Assign)
@@ -4359,8 +4377,8 @@ def _render_expression(
             )
             return f"{key_set_helper} using {left} and {right}"
         if isinstance(expression.op, ast.Add) and (
-            isinstance(expression.left, (ast.List, ast.Tuple, ast.ListComp))
-            or isinstance(expression.right, (ast.List, ast.Tuple, ast.ListComp))
+            _is_list_like_expression(expression.left)
+            or _is_list_like_expression(expression.right)
         ):
             return f"list join using {left} and {right}"
         if isinstance(expression.op, ast.Div) and (
@@ -4493,6 +4511,27 @@ def _render_expression(
                 f"{helper_prefix} with flags using {rendered_text}, "
                 f"{rendered_pattern}, and {flags_value}"
             )
+        if (module_parts == ("re", "sub") and len(expression.args) == 3
+                and len(expression.keywords) == 1
+                and expression.keywords[0].arg == "flags"
+                and not any(isinstance(argument, ast.Starred)
+                            for argument in expression.args)):
+            rendered_sub_text = _render_expression(expression.args[2], local_function_signatures)
+            rendered_sub_pattern = _render_expression(expression.args[0], local_function_signatures)
+            rendered_sub_repl = _render_expression(expression.args[1], local_function_signatures)
+            sub_flags_value = _evaluate_re_flags(expression.keywords[0].value)
+            if (rendered_sub_text is not None and rendered_sub_pattern is not None
+                    and rendered_sub_repl is not None and sub_flags_value is not None
+                    and not _has_nesting_hazard(rendered_sub_text)
+                    and not _has_nesting_hazard(rendered_sub_pattern)
+                    and not _has_nesting_hazard(rendered_sub_repl)):
+                return (
+                    "replace regular expression with flags using "
+                    + _join_call_arguments([
+                        rendered_sub_text, rendered_sub_pattern,
+                        rendered_sub_repl, str(sub_flags_value),
+                    ])
+                )
         if module_parts == ("json", "dumps") and expression.keywords:
             json_options = _render_json_dumps_options(
                 expression, local_function_signatures, hoist=None
@@ -4600,6 +4639,32 @@ def _render_expression(
             return socket_helper + " using " + _join_call_arguments(
                 [*rendered_socket_args, _render_option_map(socket_option_entries)]
             )
+        if (module_parts == ("shutil", "rmtree") and expression.keywords
+                and len(expression.args) == 1
+                and not any(isinstance(argument, ast.Starred) for argument in expression.args)
+                and all(keyword.arg is not None for keyword in expression.keywords)):
+            rendered_rmtree_path = _render_expression(
+                expression.args[0], local_function_signatures
+            )
+            rmtree_entries: list[str] = []
+            for rmtree_keyword in expression.keywords:
+                rendered_rmtree_option = _render_expression(
+                    rmtree_keyword.value, local_function_signatures
+                )
+                if (rendered_rmtree_option is None
+                        or _has_nesting_hazard(rendered_rmtree_option)):
+                    rmtree_entries = []
+                    break
+                rmtree_entries.append(
+                    f"{json.dumps(rmtree_keyword.arg)}: {rendered_rmtree_option}"
+                )
+            if (rendered_rmtree_path is not None
+                    and not _has_nesting_hazard(rendered_rmtree_path)
+                    and rmtree_entries):
+                return "remove directory options using " + _join_call_arguments([
+                    rendered_rmtree_path,
+                    "{" + ", ".join(rmtree_entries) + "}",
+                ])
         if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk")}:
             helper_name = {
                 ("os", "makedirs"): "make directories",
@@ -4844,7 +4909,7 @@ def _render_expression(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
-            if (function_id in {"compile", "exec", "eval", "locals", "vars", "input"}
+            if (function_id in {"compile", "exec", "eval", "locals", "vars"}
                     and function_id not in local_function_signatures):
                 return None
             if function_id == "open":
@@ -5034,6 +5099,18 @@ def _render_expression(
                             "{" + ", ".join(import_option_entries) + "}",
                         ])
                     )
+            if (function_id == "input" and not expression.keywords
+                    and len(expression.args) <= 1
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
+                if not expression.args:
+                    return "read input line"
+                rendered_prompt = _render_expression(
+                    expression.args[0], local_function_signatures
+                )
+                if (rendered_prompt is not None
+                        and not _has_nesting_hazard(rendered_prompt)):
+                    return "read input line with prompt using " + rendered_prompt
             if _is_callback_call_name(function_id, local_function_signatures):
                 if expression.keywords:
                     return None
@@ -6016,8 +6093,8 @@ def _render_expression_with_prelude(
             )
             return prelude, temp
         if isinstance(expression.op, ast.Add) and (
-            isinstance(expression.left, (ast.List, ast.Tuple, ast.ListComp))
-            or isinstance(expression.right, (ast.List, ast.Tuple, ast.ListComp))
+            _is_list_like_expression(expression.left)
+            or _is_list_like_expression(expression.right)
         ):
             prelude.append(
                 f"{prefix}Set {temp} to list join using {left_temp} and {right_temp}."
@@ -6320,6 +6397,42 @@ def _render_expression_with_prelude(
                 f"{helper_prefix} with flags using {text_value}, "
                 f"{pattern_value}, and {flags_value}"
             )
+        if (module_parts == ("re", "sub") and len(expression.args) == 3
+                and len(expression.keywords) == 1
+                and expression.keywords[0].arg == "flags"
+                and not any(isinstance(argument, ast.Starred)
+                            for argument in expression.args)):
+            sub_flag_value = _evaluate_re_flags(expression.keywords[0].value)
+            if sub_flag_value is not None:
+                sub_prelude: list[str] = []
+                sub_texts: list[str] = []
+                sub_ok = True
+                for sub_index, sub_argument in enumerate(
+                    (expression.args[2], expression.args[0], expression.args[1])
+                ):
+                    lowered_sub = _render_expression_with_prelude(
+                        statement=statement, expression=sub_argument, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_sub is None:
+                        sub_ok = False
+                        break
+                    sub_argument_prelude, sub_argument_text = lowered_sub
+                    sub_prelude.extend(sub_argument_prelude)
+                    if _has_nesting_hazard(sub_argument_text):
+                        sub_temp = f"__ct_arg_{line}_{col}_rs{sub_index}"
+                        sub_prelude.append(f"{prefix}Set {sub_temp} to {sub_argument_text}.")
+                        sub_argument_text = sub_temp
+                    sub_texts.append(sub_argument_text)
+                if sub_ok:
+                    prelude.extend(sub_prelude)
+                    return prelude, (
+                        "replace regular expression with flags using "
+                        + _join_call_arguments([
+                            *sub_texts, str(sub_flag_value),
+                        ])
+                    )
         if module_parts == ("json", "dumps") and expression.keywords:
             json_options = _render_json_dumps_options(
                 expression, local_function_signatures, hoist=(statement, prefix, indent, in_function)
@@ -6466,6 +6579,52 @@ def _render_expression_with_prelude(
             return prelude, socket_helper + " using " + _join_call_arguments(
                 [*socket_arg_texts, _render_option_map(socket_option_entries)]
             )
+        if (module_parts == ("shutil", "rmtree") and expression.keywords
+                and len(expression.args) == 1
+                and not any(isinstance(argument, ast.Starred) for argument in expression.args)
+                and all(keyword.arg is not None for keyword in expression.keywords)):
+            rmtree_prelude: list[str] = []
+            lowered_rmtree_path = _render_expression_with_prelude(
+                statement=statement, expression=expression.args[0], prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_rmtree_path is None:
+                return None
+            rmtree_path_prelude, rmtree_path_text = lowered_rmtree_path
+            rmtree_prelude.extend(rmtree_path_prelude)
+            if _has_nesting_hazard(rmtree_path_text):
+                rmtree_path_temp = f"__ct_arg_{line}_{col}_rm0"
+                rmtree_prelude.append(f"{prefix}Set {rmtree_path_temp} to {rmtree_path_text}.")
+                rmtree_path_text = rmtree_path_temp
+            rmtree_entries: list[str] = []
+            rmtree_ok = True
+            for rmtree_index, rmtree_keyword in enumerate(expression.keywords, start=1):
+                lowered_rmtree_option = _render_expression_with_prelude(
+                    statement=statement, expression=rmtree_keyword.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_rmtree_option is None:
+                    rmtree_ok = False
+                    break
+                rmtree_option_prelude, rmtree_option_text = lowered_rmtree_option
+                rmtree_prelude.extend(rmtree_option_prelude)
+                if _has_nesting_hazard(rmtree_option_text):
+                    rmtree_option_temp = f"__ct_arg_{line}_{col}_rm{rmtree_index}"
+                    rmtree_prelude.append(
+                        f"{prefix}Set {rmtree_option_temp} to {rmtree_option_text}."
+                    )
+                    rmtree_option_text = rmtree_option_temp
+                rmtree_entries.append(
+                    f"{json.dumps(rmtree_keyword.arg)}: {rmtree_option_text}"
+                )
+            if rmtree_ok and rmtree_entries:
+                prelude.extend(rmtree_prelude)
+                return prelude, "remove directory options using " + _join_call_arguments([
+                    rmtree_path_text,
+                    "{" + ", ".join(rmtree_entries) + "}",
+                ])
         if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk")}:
             helper_name = {
                 ("os", "makedirs"): "make directories",
@@ -6965,6 +7124,26 @@ def _render_expression_with_prelude(
                             "{" + ", ".join(import_option_entries) + "}",
                         ])
                     )
+            if (function_id == "input" and not expression.keywords
+                    and len(expression.args) <= 1
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
+                if not expression.args:
+                    return prelude, "read input line"
+                lowered_prompt = _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[0], prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_prompt is None:
+                    return None
+                prompt_prelude, prompt_text = lowered_prompt
+                prelude.extend(prompt_prelude)
+                if _has_nesting_hazard(prompt_text):
+                    prompt_temp = f"__ct_arg_{line}_{col}_0"
+                    prelude.append(f"{prefix}Set {prompt_temp} to {prompt_text}.")
+                    prompt_text = prompt_temp
+                return prelude, "read input line with prompt using " + prompt_text
             if _is_callback_call_name(function_id, local_function_signatures):
                 if expression.keywords:
                     return None
@@ -7831,6 +8010,17 @@ def _type_attribute_parts(expression: ast.Attribute) -> tuple[str, ast.expr] | N
             and not value.keywords and not isinstance(value.args[0], ast.Starred)):
         return helper, value.args[0]
     return None
+
+
+def _is_list_like_expression(node: ast.expr) -> bool:
+    if isinstance(node, (ast.List, ast.Tuple, ast.ListComp)):
+        return True
+    if isinstance(node, ast.IfExp):
+        return (_is_list_like_expression(node.body)
+                and _is_list_like_expression(node.orelse))
+    if isinstance(node, ast.BoolOp):
+        return all(_is_list_like_expression(value) for value in node.values)
+    return False
 
 
 def _is_textish_literal(node: ast.expr) -> bool:

@@ -2896,7 +2896,7 @@ def test_transpile_python_source_refuses_unmapped_path_methods() -> None:
         "\n"
         "def run(d):\n"
         "    p = Path(d)\n"
-        "    return p.stat()\n",
+        "    return p.is_mount()\n",
         verify=True,
     )
     assert result.unsupported != ()
@@ -3680,3 +3680,74 @@ def test_transpile_python_source_lowers_module_globals_and_dict_keywords() -> No
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]({"a": 1}) == 47
+
+
+def test_transpile_python_source_lowers_path_stat_mkdir_rmtree_and_re_sub_flags(tmp_path) -> None:
+    import re as py_re
+
+    from cleartext.compiler import compile_source
+
+    (tmp_path / "gone").mkdir()
+    (tmp_path / "gone" / "file.txt").write_text("x", encoding="utf-8")
+    result = transpile_python_source(
+        "import re\n"
+        "import shutil\n"
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def run(base):\n"
+        "    target = Path(base) / \"sub\" / \"deep\"\n"
+        "    target.mkdir(parents=True, exist_ok=True)\n"
+        "    single = Path(base) / \"one\"\n"
+        "    single.mkdir()\n"
+        "    size = single.stat().st_size\n"
+        "    single.chmod(0o755)\n"
+        "    text = re.sub(r\"a+\", \"b\", \"caaat\", flags=re.IGNORECASE)\n"
+        "    shutil.rmtree(str(Path(base) / \"gone\"), ignore_errors=True)\n"
+        "    return size + len(text) + (1 if target.is_dir() else 0)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Call make directory using target." in result.cleartext
+    assert "  Call make single directory using single." in result.cleartext
+    assert "  Set __ct_attr_11_11 to path stat result using single." in result.cleartext
+    assert "  Call change path mode using single, 493." in result.cleartext
+    assert (
+        "replace regular expression with flags using \"caaat\", \"a+\", \"b\", and 2"
+        in result.cleartext
+    )
+    assert "remove directory options using " in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    actual = namespace["run"](str(tmp_path))
+    expected_size = (tmp_path / "one").stat().st_size
+    assert actual == expected_size + len("cbt") + 1
+    assert not (tmp_path / "gone").exists()
+    assert py_re.sub("a+", "b", "caaat", flags=py_re.IGNORECASE) == "cbt"
+
+
+def test_transpile_python_source_lowers_input_and_list_ifexp_join() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "def run(parents, flag):\n"
+        "    return parents + ([1] if flag else [])\n",
+        verify=True,
+    )
+    assert result.unsupported == ()
+    assert "list join using " in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]([0], True) == [0, 1]
+    assert namespace["run"]([0], False) == [0]
+
+    input_result = transpile_python_source(
+        "def ask():\n"
+        "    return input(\"Name? \")\n",
+        verify=True,
+    )
+    assert input_result.unsupported == ()
+    assert "  return read input line with prompt using \"Name? \"." in input_result.cleartext

@@ -4070,3 +4070,71 @@ symbol_name = "stdlib.module_globals"
 parameter_types = []
 return_type = "unknown"
 python_expression = '_ct_module_globals()'
+
+# --- Python module story (2026-12-21): path stat/mkdir/chmod, rmtree options, re.sub flags, input ---
+
+[[functions]]
+source_name = "make single directory"
+category = "module story"
+concepts = ["pathlib mkdir without options"]
+keywords = ["mkdir", "directory", "single"]
+examples = ["Set made to make single directory using path."]
+symbol_name = "stdlib.make_single_directory"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).mkdir() or True)'
+
+[[functions]]
+source_name = "make directory options"
+category = "module story"
+concepts = ["pathlib mkdir with options"]
+keywords = ["mkdir", "directory", "options"]
+examples = ["Set made to make directory options using path, {\"parents\": true}."]
+symbol_name = "stdlib.make_directory_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).mkdir(**dict({arg1})) or True)'
+
+[[functions]]
+source_name = "remove directory options"
+category = "module story"
+concepts = ["rmtree with options"]
+keywords = ["rmtree", "remove", "directory", "options"]
+examples = ["Set removed to remove directory options using path, {\"ignore_errors\": true}."]
+symbol_name = "stdlib.remove_directory_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = '(shutil.rmtree({arg0}, **dict({arg1})) or True)'
+
+[[functions]]
+source_name = "replace regular expression with flags"
+category = "text"
+concepts = ["regex substitution with flags"]
+keywords = ["regex", "sub", "flags", "replace"]
+examples = ["Set cleaned to replace regular expression with flags using text, pattern, replacement, and 2."]
+symbol_name = "stdlib.replace_regular_expression_with_flags"
+parameter_types = ["string", "string", "string", "number"]
+return_type = "string"
+python_expression = 're.sub({arg1}, {arg2}, {arg0}, flags={arg3})'
+
+[[functions]]
+source_name = "read input line"
+category = "module story"
+concepts = ["input without prompt"]
+keywords = ["input", "read", "line"]
+examples = ["Set line to read input line."]
+symbol_name = "stdlib.read_input_line"
+parameter_types = []
+return_type = "string"
+python_expression = 'input()'
+
+[[functions]]
+source_name = "read input line with prompt"
+category = "module story"
+concepts = ["input with prompt"]
+keywords = ["input", "read", "prompt"]
+examples = ["Set line to read input line with prompt using \"Name? \"."]
+symbol_name = "stdlib.read_input_line_with_prompt"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'input({arg0})'
