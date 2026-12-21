@@ -3045,3 +3045,34 @@ def test_transpile_python_source_refuses_runtime_typing_constructs() -> None:
         verify=True,
     )
     assert result.unsupported != ()
+
+
+def test_transpile_python_source_lowers_tempfile_managers() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import tempfile\n"
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    with tempfile.TemporaryDirectory() as root:\n"
+        "        target = Path(root) / \"a.txt\"\n"
+        "        target.write_text(\"hi\")\n"
+        "        ok = target.exists()\n"
+        "    mk = tempfile.mkdtemp()\n"
+        "    base = tempfile.gettempdir()\n"
+        "    with tempfile.NamedTemporaryFile() as handle:\n"
+        "        label = \"file\"\n"
+        "    return ok and len(mk) > 0 and len(base) > 0 and label == \"file\"\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  With temporary directory manager as root:" in result.cleartext
+    assert "  Set mk to temporary directory path." in result.cleartext
+    assert "  Set base to temporary directory base." in result.cleartext
+    assert "  With temporary file manager as handle:" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() is True

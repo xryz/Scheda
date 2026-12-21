@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import asyncio", "import builtins", "import contextlib", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import asyncio", "import builtins", "import contextlib", "import csv", "import ctypes", "import datetime", "import importlib", "import logging", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -2299,3 +2299,61 @@ symbol_name = "stdlib.disk_usage"
 parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = 'shutil.disk_usage({arg0})'
+
+
+# --- Python module story (2026-12-21): tempfile ---
+
+[[functions]]
+source_name = "temporary directory manager"
+category = "filesystem"
+concepts = ["temporary directory context"]
+keywords = ["tempfile", "TemporaryDirectory"]
+examples = ["With temporary directory manager as root:"]
+symbol_name = "stdlib.temporary_directory_manager"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'tempfile.TemporaryDirectory()'
+
+[[functions]]
+source_name = "temporary directory path"
+category = "filesystem"
+concepts = ["temporary directory"]
+keywords = ["tempfile", "mkdtemp"]
+examples = ["Set root to temporary directory path."]
+symbol_name = "stdlib.temporary_directory_path"
+parameter_types = []
+return_type = "string"
+python_expression = 'tempfile.mkdtemp()'
+
+[[functions]]
+source_name = "temporary directory base"
+category = "filesystem"
+concepts = ["system temporary directory"]
+keywords = ["tempfile", "gettempdir"]
+examples = ["Set base to temporary directory base."]
+symbol_name = "stdlib.temporary_directory_base"
+parameter_types = []
+return_type = "string"
+python_expression = 'tempfile.gettempdir()'
+
+[[functions]]
+source_name = "temporary file manager"
+category = "filesystem"
+concepts = ["temporary file context"]
+keywords = ["tempfile", "NamedTemporaryFile"]
+examples = ["With temporary file manager as handle:"]
+symbol_name = "stdlib.temporary_file_manager"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'tempfile.NamedTemporaryFile()'
+
+[[functions]]
+source_name = "anonymous temporary file"
+category = "filesystem"
+concepts = ["temporary file"]
+keywords = ["tempfile", "TemporaryFile"]
+examples = ["With anonymous temporary file as handle:"]
+symbol_name = "stdlib.anonymous_temporary_file"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'tempfile.TemporaryFile()'

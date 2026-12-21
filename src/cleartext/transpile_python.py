@@ -62,7 +62,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 
 _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
-    "logging", "pathlib", "contextlib", "uuid", "shutil",
+    "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -93,6 +93,9 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("tempfile", "TemporaryDirectory"), ("tempfile", "mkdtemp"),
+    ("tempfile", "gettempdir"), ("tempfile", "NamedTemporaryFile"),
+    ("tempfile", "TemporaryFile"),
     ("uuid", "uuid4"), ("uuid", "uuid3"), ("uuid", "uuid5"), ("uuid", "UUID"),
     ("shutil", "which"), ("shutil", "rmtree"), ("shutil", "copy2"),
     ("shutil", "copy"), ("shutil", "copyfile"), ("shutil", "copytree"),
@@ -295,6 +298,16 @@ def _module_call_shape(
         if arguments[1] == "utc timezone":
             return "utc datetime from unix seconds", [arguments[0]]
         return "datetime from unix seconds in zone", arguments
+    if key == ("tempfile", "TemporaryDirectory") and count == 0:
+        return "temporary directory manager", []
+    if key == ("tempfile", "mkdtemp") and count == 0:
+        return "temporary directory path", []
+    if key == ("tempfile", "gettempdir") and count == 0:
+        return "temporary directory base", []
+    if key == ("tempfile", "NamedTemporaryFile") and count == 0:
+        return "temporary file manager", []
+    if key == ("tempfile", "TemporaryFile") and count == 0:
+        return "anonymous temporary file", []
     if key == ("uuid", "uuid4") and count == 0:
         return "new uuid", []
     if key == ("uuid", "UUID") and count == 1:
