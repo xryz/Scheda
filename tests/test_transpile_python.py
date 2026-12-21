@@ -2757,6 +2757,35 @@ def test_transpile_python_source_lowers_concurrent_futures_and_psutil() -> None:
     assert namespace["run"]() == [8, 1, 2]
 
 
+def test_transpile_python_source_lowers_httpx_surface() -> None:
+    source = (
+        "import concurrent.futures\n"
+        "import httpx\n"
+        "\n"
+        "\n"
+        "def fetch(url, timeout):\n"
+        "    with httpx.Client(timeout=timeout) as client:\n"
+        "        response = client.get(url)\n"
+        "        return response\n"
+        "\n"
+        "\n"
+        "def call_api(url):\n"
+        "    options = {\"timeout\": 5}\n"
+        "    return httpx.get(url, **options)\n"
+        "\n"
+        "\n"
+        "def error_types():\n"
+        "    return concurrent.futures.TimeoutError\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "new http client options using" in result.cleartext
+    assert "http get options using" in result.cleartext
+    assert "future timeout error type." in result.cleartext
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

@@ -75,6 +75,11 @@ def _ct_run_tasks_together(callbacks):
     return asyncio.run(runner())
 
 
+def _ct_httpx():
+    import httpx
+    return httpx
+
+
 def _ct_psutil():
     import psutil
     return psutil
@@ -6611,3 +6616,344 @@ symbol_name = "stdlib.process_class"
 parameter_types = []
 return_type = "unknown"
 python_expression = '_ct_psutil().Process'
+
+[[functions]]
+source_name = "future timeout error type"
+category = "module story"
+concepts = ["concurrent.futures.TimeoutError class"]
+keywords = ["concurrent.futures", "TimeoutError"]
+examples = ['Set kind to future timeout error type.']
+symbol_name = "stdlib.future_timeout_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'concurrent.futures.TimeoutError'
+
+[[functions]]
+source_name = "new http client"
+category = "module story"
+concepts = ["httpx Client"]
+keywords = ["httpx", "Client"]
+examples = ['Set client to new http client.']
+symbol_name = "stdlib.new_http_client"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().Client()'
+
+[[functions]]
+source_name = "new http client options"
+category = "module story"
+concepts = ["httpx Client"]
+keywords = ["httpx", "Client"]
+examples = ['Set client to new http client options using options.']
+symbol_name = "stdlib.new_http_client_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().Client(**dict({arg0}))'
+
+[[functions]]
+source_name = "new async http client"
+category = "module story"
+concepts = ["httpx AsyncClient"]
+keywords = ["httpx", "AsyncClient"]
+examples = ['Set client to new async http client.']
+symbol_name = "stdlib.new_async_http_client"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().AsyncClient()'
+
+[[functions]]
+source_name = "new async http client options"
+category = "module story"
+concepts = ["httpx AsyncClient"]
+keywords = ["httpx", "AsyncClient"]
+examples = ['Set client to new async http client options using options.']
+symbol_name = "stdlib.new_async_http_client_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().AsyncClient(**dict({arg0}))'
+
+[[functions]]
+source_name = "new http response"
+category = "module story"
+concepts = ["httpx Response"]
+keywords = ["httpx", "Response"]
+examples = ['Set response to new http response.']
+symbol_name = "stdlib.new_http_response"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().Response()'
+
+[[functions]]
+source_name = "new http response options"
+category = "module story"
+concepts = ["httpx Response"]
+keywords = ["httpx", "Response"]
+examples = ['Set response to new http response options using options.']
+symbol_name = "stdlib.new_http_response_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().Response(**dict({arg0}))'
+
+[[functions]]
+source_name = "new http timeout"
+category = "module story"
+concepts = ["httpx Timeout"]
+keywords = ["httpx", "Timeout"]
+examples = ['Set limit to new http timeout using 5.']
+symbol_name = "stdlib.new_http_timeout"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().Timeout({arg0})'
+
+[[functions]]
+source_name = "new http timeout options"
+category = "module story"
+concepts = ["httpx Timeout"]
+keywords = ["httpx", "Timeout"]
+examples = ['Set limit to new http timeout options using options.']
+symbol_name = "stdlib.new_http_timeout_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().Timeout(**dict({arg0}))'
+
+[[functions]]
+source_name = "http get"
+category = "module story"
+concepts = ["httpx.get"]
+keywords = ["httpx", "get"]
+examples = ['Set response to http get using url.']
+symbol_name = "stdlib.http_get"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().get({arg0})'
+
+[[functions]]
+source_name = "http get options"
+category = "module story"
+concepts = ["httpx.get"]
+keywords = ["httpx", "get"]
+examples = ['Set response to http get options using url and options.']
+symbol_name = "stdlib.http_get_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().get({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "http post"
+category = "module story"
+concepts = ["httpx.post"]
+keywords = ["httpx", "post"]
+examples = ['Set response to http post using url.']
+symbol_name = "stdlib.http_post"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().post({arg0})'
+
+[[functions]]
+source_name = "http post options"
+category = "module story"
+concepts = ["httpx.post"]
+keywords = ["httpx", "post"]
+examples = ['Set response to http post options using url and options.']
+symbol_name = "stdlib.http_post_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().post({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "http put"
+category = "module story"
+concepts = ["httpx.put"]
+keywords = ["httpx", "put"]
+examples = ['Set response to http put using url.']
+symbol_name = "stdlib.http_put"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().put({arg0})'
+
+[[functions]]
+source_name = "http put options"
+category = "module story"
+concepts = ["httpx.put"]
+keywords = ["httpx", "put"]
+examples = ['Set response to http put options using url and options.']
+symbol_name = "stdlib.http_put_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().put({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "http patch"
+category = "module story"
+concepts = ["httpx.patch"]
+keywords = ["httpx", "patch"]
+examples = ['Set response to http patch using url.']
+symbol_name = "stdlib.http_patch"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().patch({arg0})'
+
+[[functions]]
+source_name = "http patch options"
+category = "module story"
+concepts = ["httpx.patch"]
+keywords = ["httpx", "patch"]
+examples = ['Set response to http patch options using url and options.']
+symbol_name = "stdlib.http_patch_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().patch({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "http delete"
+category = "module story"
+concepts = ["httpx.delete"]
+keywords = ["httpx", "delete"]
+examples = ['Set response to http delete using url.']
+symbol_name = "stdlib.http_delete"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().delete({arg0})'
+
+[[functions]]
+source_name = "http delete options"
+category = "module story"
+concepts = ["httpx.delete"]
+keywords = ["httpx", "delete"]
+examples = ['Set response to http delete options using url and options.']
+symbol_name = "stdlib.http_delete_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().delete({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "http head"
+category = "module story"
+concepts = ["httpx.head"]
+keywords = ["httpx", "head"]
+examples = ['Set response to http head using url.']
+symbol_name = "stdlib.http_head"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().head({arg0})'
+
+[[functions]]
+source_name = "http head options"
+category = "module story"
+concepts = ["httpx.head"]
+keywords = ["httpx", "head"]
+examples = ['Set response to http head options using url and options.']
+symbol_name = "stdlib.http_head_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().head({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "http request method"
+category = "module story"
+concepts = ["httpx.request"]
+keywords = ["httpx", "request"]
+examples = ['Set response to http request method using method and url.']
+symbol_name = "stdlib.http_request_method"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().request({arg0}, {arg1})'
+
+[[functions]]
+source_name = "http request method options"
+category = "module story"
+concepts = ["httpx.request"]
+keywords = ["httpx", "request"]
+examples = ['Set response to http request method options using method, url, and options.']
+symbol_name = "stdlib.http_request_method_options"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_httpx().request({arg0}, {arg1}, **dict({arg2}))'
+
+[[functions]]
+source_name = "httpx error type"
+category = "module story"
+concepts = ["httpx.HTTPError class"]
+keywords = ["httpx", "HTTPError"]
+examples = ['Set kind to httpx error type.']
+symbol_name = "stdlib.httpx_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().HTTPError'
+
+[[functions]]
+source_name = "http status error type"
+category = "module story"
+concepts = ["httpx.HTTPStatusError class"]
+keywords = ["httpx", "HTTPStatusError"]
+examples = ['Set kind to http status error type.']
+symbol_name = "stdlib.http_status_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().HTTPStatusError'
+
+[[functions]]
+source_name = "http timeout exception type"
+category = "module story"
+concepts = ["httpx.TimeoutException class"]
+keywords = ["httpx", "TimeoutException"]
+examples = ['Set kind to http timeout exception type.']
+symbol_name = "stdlib.http_timeout_exception_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().TimeoutException'
+
+[[functions]]
+source_name = "http request error type"
+category = "module story"
+concepts = ["httpx.RequestError class"]
+keywords = ["httpx", "RequestError"]
+examples = ['Set kind to http request error type.']
+symbol_name = "stdlib.http_request_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().RequestError'
+
+[[functions]]
+source_name = "http connect error type"
+category = "module story"
+concepts = ["httpx.ConnectError class"]
+keywords = ["httpx", "ConnectError"]
+examples = ['Set kind to http connect error type.']
+symbol_name = "stdlib.http_connect_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().ConnectError'
+
+[[functions]]
+source_name = "http transport error type"
+category = "module story"
+concepts = ["httpx.TransportError class"]
+keywords = ["httpx", "TransportError"]
+examples = ['Set kind to http transport error type.']
+symbol_name = "stdlib.http_transport_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().TransportError'
+
+[[functions]]
+source_name = "http timeout type"
+category = "module story"
+concepts = ["httpx.Timeout class"]
+keywords = ["httpx", "Timeout"]
+examples = ['Set kind to http timeout type.']
+symbol_name = "stdlib.http_timeout_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().Timeout'
+
+[[functions]]
+source_name = "http invalid url error type"
+category = "module story"
+concepts = ["httpx.InvalidURL class"]
+keywords = ["httpx", "InvalidURL"]
+examples = ['Set kind to http invalid url error type.']
+symbol_name = "stdlib.http_invalid_url_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_httpx().InvalidURL'

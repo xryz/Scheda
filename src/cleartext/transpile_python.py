@@ -73,7 +73,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
-    "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil",
+    "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil", "httpx",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -199,6 +199,10 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("concurrent.futures", "wait"),
     ("psutil", "Process"), ("psutil", "pid_exists"), ("psutil", "process_iter"),
     ("psutil", "wait_procs"),
+    ("httpx", "Client"), ("httpx", "AsyncClient"), ("httpx", "Response"),
+    ("httpx", "Timeout"), ("httpx", "request"),
+    ("httpx", "get"), ("httpx", "post"), ("httpx", "put"), ("httpx", "patch"),
+    ("httpx", "delete"), ("httpx", "head"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -246,6 +250,15 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("argparse", "ArgumentDefaultsHelpFormatter"): "argument defaults help formatter",
     ("argparse", "SUPPRESS"): "suppress default",
     ("argparse", "REMAINDER"): "remainder option",
+    ("concurrent.futures", "TimeoutError"): "future timeout error type",
+    ("httpx", "HTTPError"): "httpx error type",
+    ("httpx", "HTTPStatusError"): "http status error type",
+    ("httpx", "TimeoutException"): "http timeout exception type",
+    ("httpx", "RequestError"): "http request error type",
+    ("httpx", "ConnectError"): "http connect error type",
+    ("httpx", "TransportError"): "http transport error type",
+    ("httpx", "Timeout"): "http timeout type",
+    ("httpx", "InvalidURL"): "http invalid url error type",
     ("concurrent.futures", "FIRST_COMPLETED"): "first completed wait",
     ("concurrent.futures", "FIRST_EXCEPTION"): "first exception wait",
     ("concurrent.futures", "ALL_COMPLETED"): "all completed wait",
@@ -566,6 +579,22 @@ def _module_call_shape(
         return "new bounded semaphore", arguments
     if key == ("threading", "Thread") and count == 5:
         return "new thread", arguments
+    if key == ("httpx", "Client") and count == 0:
+        return "new http client", []
+    if key == ("httpx", "AsyncClient") and count == 0:
+        return "new async http client", []
+    if key == ("httpx", "Response") and count == 0:
+        return "new http response", []
+    if key == ("httpx", "Timeout") and count == 1:
+        return "new http timeout", arguments
+    for http_method, http_helper in (
+        ("get", "http get"), ("post", "http post"), ("put", "http put"),
+        ("patch", "http patch"), ("delete", "http delete"), ("head", "http head"),
+    ):
+        if key == ("httpx", http_method) and count == 1:
+            return http_helper, arguments
+    if key == ("httpx", "request") and count == 2:
+        return "http request method", arguments
     if key == ("concurrent.futures", "ThreadPoolExecutor") and count == 0:
         return "new thread pool executor", []
     if key == ("concurrent.futures", "ThreadPoolExecutor") and count == 1:
@@ -1970,6 +1999,16 @@ def transpile_python_source(
         if (isinstance(call_node.func, ast.Attribute)
                 and isinstance(call_node.func.value, ast.Attribute)):
             allowed_intermediate_attributes.add(id(call_node.func.value))
+    for value_node in ast.walk(tree):
+        if not isinstance(value_node, ast.Attribute):
+            continue
+        value_path = _imported_module_path(value_node)
+        if value_path is None or "." not in value_path:
+            continue
+        value_module, value_attribute = value_path.rsplit(".", 1)
+        if ((value_module, value_attribute) in _MODULE_VALUE_TARGETS
+                and isinstance(value_node.value, ast.Attribute)):
+            allowed_intermediate_attributes.add(id(value_node.value))
     exception_type_nodes: set[int] = set()
     annotation_nodes: set[int] = set()
     decorator_nodes: set[int] = set()
@@ -5713,6 +5752,11 @@ def _render_expression(
                   ("concurrent.futures", "ProcessPoolExecutor"),
                   ("concurrent.futures", "as_completed"),
                   ("concurrent.futures", "wait"),
+                  ("httpx", "Client"), ("httpx", "AsyncClient"),
+                  ("httpx", "Response"), ("httpx", "Timeout"),
+                  ("httpx", "get"), ("httpx", "post"), ("httpx", "put"),
+                  ("httpx", "patch"), ("httpx", "delete"), ("httpx", "head"),
+                  ("httpx", "request"),
               }
               and bool(expression.keywords))
             or (module_parts is not None
@@ -5744,6 +5788,17 @@ def _render_expression(
                 ("concurrent.futures", "ProcessPoolExecutor"): "new process pool executor options",
                 ("concurrent.futures", "as_completed"): "completed futures options",
                 ("concurrent.futures", "wait"): "wait futures options",
+                ("httpx", "Client"): "new http client options",
+                ("httpx", "AsyncClient"): "new async http client options",
+                ("httpx", "Response"): "new http response options",
+                ("httpx", "Timeout"): "new http timeout options",
+                ("httpx", "get"): "http get options",
+                ("httpx", "post"): "http post options",
+                ("httpx", "put"): "http put options",
+                ("httpx", "patch"): "http patch options",
+                ("httpx", "delete"): "http delete options",
+                ("httpx", "head"): "http head options",
+                ("httpx", "request"): "http request method options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,
@@ -5754,6 +5809,9 @@ def _render_expression(
                 ("logging.handlers", "RotatingFileHandler"): 1,
                 ("concurrent.futures", "as_completed"): 1,
                 ("concurrent.futures", "wait"): 1,
+                ("httpx", "get"): 1, ("httpx", "post"): 1, ("httpx", "put"): 1,
+                ("httpx", "patch"): 1, ("httpx", "delete"): 1, ("httpx", "head"): 1,
+                ("httpx", "request"): 2,
             }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -8109,6 +8167,11 @@ def _render_expression_with_prelude(
                   ("concurrent.futures", "ProcessPoolExecutor"),
                   ("concurrent.futures", "as_completed"),
                   ("concurrent.futures", "wait"),
+                  ("httpx", "Client"), ("httpx", "AsyncClient"),
+                  ("httpx", "Response"), ("httpx", "Timeout"),
+                  ("httpx", "get"), ("httpx", "post"), ("httpx", "put"),
+                  ("httpx", "patch"), ("httpx", "delete"), ("httpx", "head"),
+                  ("httpx", "request"),
               }
               and bool(expression.keywords))
             or (module_parts is not None
@@ -8140,6 +8203,17 @@ def _render_expression_with_prelude(
                 ("concurrent.futures", "ProcessPoolExecutor"): "new process pool executor options",
                 ("concurrent.futures", "as_completed"): "completed futures options",
                 ("concurrent.futures", "wait"): "wait futures options",
+                ("httpx", "Client"): "new http client options",
+                ("httpx", "AsyncClient"): "new async http client options",
+                ("httpx", "Response"): "new http response options",
+                ("httpx", "Timeout"): "new http timeout options",
+                ("httpx", "get"): "http get options",
+                ("httpx", "post"): "http post options",
+                ("httpx", "put"): "http put options",
+                ("httpx", "patch"): "http patch options",
+                ("httpx", "delete"): "http delete options",
+                ("httpx", "head"): "http head options",
+                ("httpx", "request"): "http request method options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,
@@ -8150,6 +8224,9 @@ def _render_expression_with_prelude(
                 ("logging.handlers", "RotatingFileHandler"): 1,
                 ("concurrent.futures", "as_completed"): 1,
                 ("concurrent.futures", "wait"): 1,
+                ("httpx", "get"): 1, ("httpx", "post"): 1, ("httpx", "put"): 1,
+                ("httpx", "patch"): 1, ("httpx", "delete"): 1, ("httpx", "head"): 1,
+                ("httpx", "request"): 2,
             }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
