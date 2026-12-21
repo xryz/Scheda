@@ -894,8 +894,10 @@ def _path_like_expression(node: ast.expr) -> bool:
                 return True
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
         return _path_like_expression(node.left) or _path_like_expression(node.right)
-    if isinstance(node, ast.Attribute) and node.attr == "parent":
+    if isinstance(node, ast.Attribute) and node.attr in {"parent", "parents"}:
         return _path_like_expression(node.value)
+    if isinstance(node, ast.Subscript) and _path_like_expression(node.value):
+        return True
     return False
 
 
@@ -1338,6 +1340,10 @@ _RENDERING_EXCEPTION_CLASS = False
 _HANDLER_ERROR_NAME: str | None = None
 _IMPORTED_MODULE_NAMES: set[str] = set()
 _MODULE_KINDS_CACHE: dict[tuple[str, float], dict[str, str]] = {}
+_PROJECT_SIGNATURE_CACHE: dict[tuple[str, int], dict[str, LocalFunctionSignature]] = {}
+_PROJECT_REEXPORT_CACHE: dict[
+    tuple[str, int, str], dict[str, tuple[str, str]]
+] = {}
 _MODULE_TRANSPILE_CACHE: dict[
     tuple[str, float, str],
     tuple[
@@ -1556,6 +1562,11 @@ def transpile_python_source(
     )
     if _PROJECT_MODULE_USES or _PROJECT_IMPORT_RENAMES:
         tree = _rewrite_project_imports(tree, unsupported)
+    for _project_dotted, _project_path in _PROJECT_MODULES.items():
+        for _imported_sig_name, _imported_sig in _project_module_signatures(
+            _project_path
+        ).items():
+            local_function_signatures.setdefault(_imported_sig_name, _imported_sig)
     _PROJECT_IMPORTED_CLASS_NAMES.clear()
     for project_dotted, project_names in _PROJECT_IMPORTED_NAMES.items():
         project_module_path = _PROJECT_MODULES.get(project_dotted)
@@ -9237,6 +9248,93 @@ def _module_attribute_names(tree: ast.Module, binding: str) -> list[str]:
     return names
 
 
+def _project_reexport_origins(
+    module_path: Path,
+    module_dotted: str,
+    effective_root: Path,
+) -> dict[str, tuple[str, str]]:
+    """Map names a project module re-exports to their defining module/name.
+
+    Handles plain `from x import y` re-exports and lazy facade `_EXPORTS`
+    dictionaries whose values are tuples of exported names.
+    """
+    try:
+        cache_key = (
+            str(module_path.resolve()), module_path.stat().st_mtime_ns, module_dotted
+        )
+    except OSError:
+        return {}
+    cached = _PROJECT_REEXPORT_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        module_tree = ast.parse(module_path.read_text(errors="replace"))
+    except (OSError, SyntaxError):
+        return {}
+    origins: dict[str, tuple[str, str]] = {}
+    if module_path.name == "__init__.py":
+        package = module_dotted
+    else:
+        package = module_dotted.rsplit(".", 1)[0] if "." in module_dotted else ""
+    for statement in module_tree.body:
+        if isinstance(statement, ast.ImportFrom):
+            if statement.level == 0:
+                base = statement.module or ""
+            else:
+                parts = package.split(".") if package else []
+                if statement.level > 1:
+                    drop = statement.level - 1
+                    if drop > len(parts):
+                        continue
+                    parts = parts[: len(parts) - drop]
+                if statement.module:
+                    parts = parts + statement.module.split(".")
+                base = ".".join(parts)
+            if not base:
+                continue
+            for alias in statement.names:
+                if alias.name == "*":
+                    continue
+                local_name = alias.asname or alias.name
+                origins.setdefault(local_name, (base, alias.name))
+        elif isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Dict):
+            names_lazy = any(
+                isinstance(target, ast.Name) and target.id == "_EXPORTS"
+                for target in statement.targets
+            )
+            if not names_lazy:
+                continue
+            for key_node, value_node in zip(
+                statement.value.keys, statement.value.values
+            ):
+                if not (isinstance(key_node, ast.Constant) and isinstance(key_node.value, str)):
+                    continue
+                if not isinstance(value_node, (ast.Tuple, ast.List)):
+                    continue
+                for element in value_node.elts:
+                    if isinstance(element, ast.Constant) and isinstance(element.value, str):
+                        origins.setdefault(element.value, (key_node.value, element.value))
+    _PROJECT_REEXPORT_CACHE[cache_key] = origins
+    return origins
+
+
+def _project_module_signatures(path: Path) -> dict[str, LocalFunctionSignature]:
+    try:
+        cache_key = (str(path.resolve()), path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+    cached = _PROJECT_SIGNATURE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        module_tree = ast.parse(path.read_text(errors="replace"))
+    except (OSError, SyntaxError):
+        return {}
+    signatures = _collect_local_function_signatures(module_tree)
+    _PROJECT_SIGNATURE_CACHE[cache_key] = signatures
+    return signatures
+
+
 def _rewrite_project_imports(
     tree: ast.Module,
     unsupported: list[UnsupportedPattern],
@@ -9337,12 +9435,37 @@ def _collect_imported_libraries(
                                     f"Unsupported import module: {alias.name}.",
                                 )
                             continue
-                        _register_project_module(unsupported, alias.name, project_path)
+                        reexport_origins = _project_reexport_origins(
+                            project_path, alias.name, effective_root
+                        )
+                        attributes = _module_attribute_names(tree, bound_name)
+                        parent_needed = not attributes
+                        parent_bucket = _PROJECT_IMPORTED_NAMES.setdefault(alias.name, [])
+                        for attribute_name in attributes:
+                            origin = reexport_origins.get(attribute_name)
+                            if origin is not None:
+                                origin_dotted, origin_name = origin
+                                origin_path = _resolve_project_module(
+                                    effective_root, origin_dotted
+                                )
+                                if origin_path is not None:
+                                    _register_project_module(
+                                        unsupported, origin_dotted, origin_path
+                                    )
+                                    origin_bucket = _PROJECT_IMPORTED_NAMES.setdefault(
+                                        origin_dotted, []
+                                    )
+                                    if origin_name not in origin_bucket:
+                                        origin_bucket.append(origin_name)
+                                    if origin_name != attribute_name:
+                                        _PROJECT_IMPORT_RENAMES[attribute_name] = origin_name
+                                    continue
+                            parent_needed = True
+                            if attribute_name not in parent_bucket:
+                                parent_bucket.append(attribute_name)
+                        if parent_needed:
+                            _register_project_module(unsupported, alias.name, project_path)
                         _PROJECT_MODULE_BINDINGS[bound_name] = alias.name
-                        bucket = _PROJECT_IMPORTED_NAMES.setdefault(alias.name, [])
-                        for attribute_name in _module_attribute_names(tree, bound_name):
-                            if attribute_name not in bucket:
-                                bucket.append(attribute_name)
                         continue
                 if root in _TRANSLATED_MODULES:
                     imported.add("stdlib")
@@ -9467,6 +9590,9 @@ def _collect_imported_libraries(
                         )
                         continue
                     parent_kinds = _module_kinds(project_path)
+                    reexport_origins = _project_reexport_origins(
+                        project_path, project_dotted, effective_root
+                    )
                     plain_names = [
                         alias for alias in statement.names
                         if not (
@@ -9476,16 +9602,38 @@ def _collect_imported_libraries(
                             and alias.name not in parent_kinds
                         )
                     ]
-                    if plain_names:
+                    parent_needed = False
+                    for alias in plain_names:
+                        origin = reexport_origins.get(alias.name)
+                        if origin is not None:
+                            origin_dotted, origin_name = origin
+                            origin_path = _resolve_project_module(
+                                effective_root, origin_dotted
+                            )
+                            if origin_path is not None:
+                                _register_project_module(
+                                    unsupported, origin_dotted, origin_path
+                                )
+                                origin_bucket = _PROJECT_IMPORTED_NAMES.setdefault(
+                                    origin_dotted, []
+                                )
+                                if origin_name not in origin_bucket:
+                                    origin_bucket.append(origin_name)
+                                if alias.asname and alias.asname != origin_name:
+                                    _PROJECT_IMPORT_RENAMES[alias.asname] = origin_name
+                                continue
+                        parent_needed = True
+                        bucket = _PROJECT_IMPORTED_NAMES.setdefault(
+                            project_dotted, []
+                        )
+                        if alias.name not in bucket:
+                            bucket.append(alias.name)
+                        if alias.asname and alias.asname != alias.name:
+                            _PROJECT_IMPORT_RENAMES[alias.asname] = alias.name
+                    if parent_needed:
                         _register_project_module(
                             unsupported, project_dotted, project_path
                         )
-                        bucket = _PROJECT_IMPORTED_NAMES.setdefault(project_dotted, [])
-                        for alias in plain_names:
-                            if alias.name not in bucket:
-                                bucket.append(alias.name)
-                            if alias.asname and alias.asname != alias.name:
-                                _PROJECT_IMPORT_RENAMES[alias.asname] = alias.name
                     for alias in statement.names:
                         if alias in plain_names:
                             continue
@@ -9992,6 +10140,8 @@ def _render_string_method_call(
         return f"lowercase text using {receiver}"
     if method_name == "upper" and not rendered_args:
         return f"uppercase text using {receiver}"
+    if method_name == "casefold" and not rendered_args:
+        return f"lowercase text using {receiver}"
     if method_name == "startswith" and len(rendered_args) == 1:
         return f"text starts with using {receiver} and {rendered_args[0]}"
     if method_name == "endswith" and len(rendered_args) == 1:

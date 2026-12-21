@@ -2149,6 +2149,76 @@ def test_transpile_python_source_resolves_project_modules(tmp_path: Path) -> Non
     assert namespace["run"]() == 23
 
 
+def test_transpile_python_source_resolves_project_reexports_and_defaults(
+    tmp_path: Path,
+) -> None:
+    from cleartext.compiler import compile_file
+
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        '_EXPORTS = {"pkg.impl": ("greet",)}\n'
+        "from pkg.helper import increment\n",
+        encoding="utf-8",
+    )
+    (package / "impl.py").write_text(
+        'def greet(name, punctuation: str = "!"):\n'
+        "    return name + punctuation\n",
+        encoding="utf-8",
+    )
+    (package / "helper.py").write_text(
+        "def increment(value):\n"
+        "    return value + 1\n",
+        encoding="utf-8",
+    )
+    main_path = package / "main.py"
+    main_path.write_text(
+        "import pkg\n"
+        "from pathlib import Path\n"
+        "from pkg import increment\n"
+        "\n"
+        "\n"
+        "def normalise(value):\n"
+        "    return value.casefold()\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    base = Path(__file__).resolve().parents[1]\n"
+        "    joined = base / \"x.txt\"\n"
+        "    return [pkg.greet(\"hi\"), str(increment(2)), str(joined.name), normalise(\"ABC\")]\n",
+        encoding="utf-8",
+    )
+
+    result = transpile_python_source(
+        main_path.read_text(encoding="utf-8"),
+        source_path=main_path,
+        project_root=tmp_path,
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert sorted(module.name for module in result.modules) == [
+        "pkg.helper", "pkg.impl",
+    ]
+    assert any("greet using \"hi\", \"!\"." in line for line in result.cleartext.splitlines())
+    assert "lowercase text using value" in result.cleartext
+    assert "path parents" in result.cleartext
+    assert "path join using base and \"x.txt\"" in result.cleartext
+
+    project = tmp_path / "built"
+    for module in result.modules:
+        target = project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    entry_path = project / "pkg" / "main.ct"
+    entry_path.parent.mkdir(parents=True, exist_ok=True)
+    entry_path.write_text(result.cleartext, encoding="utf-8")
+    python = compile_file(entry_path, module_root=project)
+    namespace: dict[str, object] = {"__file__": str(entry_path)}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == ["hi!", "3", "x.txt", "abc"]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
