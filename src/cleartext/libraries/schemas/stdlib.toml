@@ -1433,3 +1433,93 @@ symbol_name = "stdlib.pattern_split"
 parameter_types = ["unknown", "string"]
 return_type = "unknown"
 python_expression = '({arg0}).split({arg1})'
+
+# --- Python module story (2026-12-21): os / sys surface ---
+
+[[functions]]
+source_name = "current directory"
+category = "system"
+concepts = ["working directory"]
+keywords = ["cwd", "directory", "current"]
+examples = ["Set here to current directory."]
+symbol_name = "stdlib.current_directory"
+parameter_types = []
+return_type = "string"
+python_expression = 'os.getcwd()'
+
+[[functions]]
+source_name = "platform name"
+category = "system"
+concepts = ["platform identifier"]
+keywords = ["platform", "os", "system"]
+examples = ["Set name to platform name."]
+symbol_name = "stdlib.platform_name"
+parameter_types = []
+return_type = "string"
+python_expression = 'sys.platform'
+
+[[functions]]
+source_name = "remove environment variable"
+category = "system"
+concepts = ["environment variable removal"]
+keywords = ["environment", "remove", "variable"]
+examples = ["Set removed to remove environment variable using \"HOME\"."]
+symbol_name = "stdlib.remove_environment_variable"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = '(os.environ.pop({arg0}, None) or True)'
+
+[[functions]]
+source_name = "clear environment variables"
+category = "system"
+concepts = ["environment clearing"]
+keywords = ["environment", "clear"]
+examples = ["Set cleared to clear environment variables."]
+symbol_name = "stdlib.clear_environment_variables"
+parameter_types = []
+return_type = "unknown"
+python_expression = '(os.environ.clear() or True)'
+
+[[functions]]
+source_name = "standard input is terminal"
+category = "system"
+concepts = ["terminal detection"]
+keywords = ["stdin", "terminal", "tty"]
+examples = ["Set interactive to standard input is terminal."]
+symbol_name = "stdlib.standard_input_is_terminal"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sys.stdin.isatty()'
+
+[[functions]]
+source_name = "standard output is terminal"
+category = "system"
+concepts = ["terminal detection"]
+keywords = ["stdout", "terminal", "tty"]
+examples = ["Set interactive to standard output is terminal."]
+symbol_name = "stdlib.standard_output_is_terminal"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sys.stdout.isatty()'
+
+[[functions]]
+source_name = "flush output text"
+category = "system"
+concepts = ["standard output flush"]
+keywords = ["stdout", "flush"]
+examples = ["Set done to flush output text."]
+symbol_name = "stdlib.flush_output_text"
+parameter_types = []
+return_type = "unknown"
+python_expression = '(sys.stdout.flush() or True)'
+
+[[functions]]
+source_name = "flush error text"
+category = "system"
+concepts = ["standard error flush"]
+keywords = ["stderr", "flush"]
+examples = ["Set done to flush error text."]
+symbol_name = "stdlib.flush_error_text"
+parameter_types = []
+return_type = "unknown"
+python_expression = '(sys.stderr.flush() or True)'

@@ -880,6 +880,14 @@ class Parser:
             )
         if _IDENTIFIER_RE.fullmatch(text):
             return nodes.Identifier(name=text, span=span)
+        if _FUNCTION_NAME_RE.fullmatch(text):
+            return nodes.FunctionCall(
+                name=text,
+                python_name=_python_name(text),
+                arguments=[],
+                argument_names=[],
+                span=span,
+            )
         raise syntax_error("This expression does not match ClearText grammar.", span)
 
     def _parse_collection_literal(self, text: str, span: SourceSpan) -> nodes.Expression:

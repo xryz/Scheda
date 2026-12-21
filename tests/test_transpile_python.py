@@ -2475,3 +2475,75 @@ def test_transpile_python_source_inherits_imported_project_class(tmp_path: Path)
     namespace: dict[str, object] = {}
     exec(compile(python, "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == 2
+
+
+def test_transpile_python_source_lowers_os_and_sys_surface() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import os\n"
+        "import sys\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    sys.path.insert(0, \"/tmp/x\")\n"
+        "    sys.path.append(\"/tmp/y\")\n"
+        "    if sys.platform.startswith(\"linux\"):\n"
+        "        os.environ.pop(\"HERMES_CT_MISSING\", None)\n"
+        "        os.environ.clear()\n"
+        "        sys.stdout.flush()\n"
+        "    interactive = sys.stdout.isatty()\n"
+        "    return os.getcwd() + sys.platform + str(interactive)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert 'Set __ct_cond_' in result.cleartext
+    assert 'text starts with using platform name, "linux".' in result.cleartext
+    assert 'Call remove environment variable using "HERMES_CT_MISSING".' in result.cleartext
+    assert "Call clear environment variables." in result.cleartext
+    assert "Call flush output text." in result.cleartext
+    assert "Set interactive to standard output is terminal." in result.cleartext
+    assert "Set here to current directory." not in result.cleartext
+    assert "current directory" in result.cleartext
+    assert "platform name" in result.cleartext
+    assert "sys.path" not in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    import os
+    import sys
+
+    produced = namespace["run"]()
+    assert produced.startswith(os.getcwd() + sys.platform)
+
+
+def test_transpile_python_source_lowers_os_file_helpers() -> None:
+    result = transpile_python_source(
+        "import os\n"
+        "\n"
+        "\n"
+        "def run(source, target, stale):\n"
+        "    os.replace(source, target)\n"
+        "    os.unlink(stale)\n"
+        "    return 0\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Call rename path using source, target." in result.cleartext
+    assert "Call delete file using stale." in result.cleartext
+
+
+def test_transpile_python_source_refuses_sys_stdin_value_use() -> None:
+    result = transpile_python_source(
+        "import sys\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return sys.stdin\n"
+    )
+    assert any(
+        "Unsupported module attribute: sys.stdin." in pattern.message
+        for pattern in result.unsupported
+    )

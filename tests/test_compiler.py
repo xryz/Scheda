@@ -5374,3 +5374,17 @@ def test_module_export_rejects_unknown_class_and_value(tmp_path: Path) -> None:
     with pytest.raises(ClearTextError) as value_error:
         compile_file(main_path)
     assert "exports unknown value `missing`" in str(value_error.value)
+
+
+def test_empty_list_return_merges_with_typed_list_return() -> None:
+    python = compile_source(
+        "using core.\n\n"
+        "To pick:\n"
+        "  If 1 is equal to 2:\n"
+        "    return [\"a\", \"b\"].\n"
+        "  Otherwise:\n"
+        "    return [].\n\n"
+        "To start:\n"
+        "  return pick.\n",
+    )
+    assert "def pick():" in python

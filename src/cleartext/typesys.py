@@ -917,6 +917,13 @@ class TypeChecker:
         resolved = return_types[0]
         for current in return_types[1:]:
             if _types_compatible(resolved, current):
+                left_item = _iterable_item_type(resolved)
+                right_item = _iterable_item_type(current)
+                if (left_item is not None and right_item is not None
+                        and left_item != right_item
+                        and "object" in {left_item, right_item}):
+                    resolved = "iterable[object]"
+                    continue
                 if resolved == "number" or current == "number":
                     resolved = "number"
                 elif "float" in {resolved, current}:
@@ -1049,6 +1056,10 @@ def _types_compatible(left: str, right: str) -> bool:
         return True
     if _is_number(left) and _is_number(right):
         return True
+    left_item = _iterable_item_type(left)
+    right_item = _iterable_item_type(right)
+    if left_item is not None and right_item is not None:
+        return _types_compatible(left_item, right_item)
     return False
 
 

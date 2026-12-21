@@ -712,3 +712,11 @@ def test_parses_method_call_expression_with_arguments() -> None:
     assert statement.expression.method_name == "get"
     assert len(statement.expression.arguments) == 1
     assert isinstance(statement.expression.arguments[0], nodes.StringLiteral)
+
+def test_parser_accepts_zero_argument_multiword_call() -> None:
+    program = parse_source("using core.\nusing stdlib.\n\nSet here to current directory.\n")
+    set_statement = program.statements[0]
+    assert isinstance(set_statement.expression, nodes.FunctionCall)
+    assert set_statement.expression.name == "current directory"
+    assert set_statement.expression.arguments == []
+

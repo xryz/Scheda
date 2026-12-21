@@ -74,19 +74,26 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("re", "findall"), ("re", "sub"), ("re", "escape"), ("re", "compile"),
     ("re", "split"), ("re", "finditer"),
     ("os", "getenv"), ("os", "getpid"),
+    ("os", "getcwd"), ("os", "unlink"), ("os", "remove"),
+    ("os", "replace"), ("os", "rename"),
     ("os.path", "join"), ("os.path", "exists"), ("os.path", "isfile"),
     ("os.path", "isdir"), ("os.path", "basename"), ("os.path", "dirname"),
     ("os.path", "abspath"),
     ("sys", "exit"),
+    ("sys.path", "insert"), ("sys.path", "append"),
     ("shlex", "quote"), ("shlex", "join"), ("shlex", "split"),
-    ("os.environ", "get"),
+    ("os.environ", "get"), ("os.environ", "pop"), ("os.environ", "clear"),
     ("sys.stderr", "write"), ("sys.stdout", "write"),
+    ("sys.stdin", "isatty"), ("sys.stdout", "isatty"),
+    ("sys.stdout", "flush"), ("sys.stderr", "flush"),
+    ("sys.platform", "startswith"), ("sys.platform", "endswith"),
     ("hashlib", "sha256"), ("datetime", "fromisoformat"),
     ("datetime.datetime", "fromisoformat"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("sys", "argv"): "argv",
+    ("sys", "platform"): "platform name",
 }
 
 _COMPILED_PATTERN_NAMES: set[str] = set()
@@ -207,6 +214,30 @@ def _module_call_shape(
         return "finish with status", ["0"]
     if key == ("sys", "exit") and count == 1:
         return "finish with status", arguments
+    if key == ("os", "getcwd") and count == 0:
+        return "current directory", []
+    if key in {("os", "unlink"), ("os", "remove")} and count == 1:
+        return "delete file", arguments
+    if key in {("os", "replace"), ("os", "rename")} and count == 2:
+        return "rename path", arguments
+    if key == ("os.environ", "pop") and count == 1:
+        return "remove environment variable", arguments
+    if key == ("os.environ", "pop") and count == 2 and arguments[1] == "nil":
+        return "remove environment variable", [arguments[0]]
+    if key == ("os.environ", "clear") and count == 0:
+        return "clear environment variables", []
+    if key == ("sys.stdin", "isatty") and count == 0:
+        return "standard input is terminal", []
+    if key == ("sys.stdout", "isatty") and count == 0:
+        return "standard output is terminal", []
+    if key == ("sys.stdout", "flush") and count == 0:
+        return "flush output text", []
+    if key == ("sys.stderr", "flush") and count == 0:
+        return "flush error text", []
+    if key == ("sys.platform", "startswith") and count == 1:
+        return "text starts with", ["platform name", arguments[0]]
+    if key == ("sys.platform", "endswith") and count == 1:
+        return "text ends with", ["platform name", arguments[0]]
     return None
 
 
@@ -643,6 +674,23 @@ def transpile_python_source(
     translated_attributes: set[tuple[str, str]] = {
         ("os", "path"), ("os", "environ"),
     }
+    allowed_intermediate_attributes: set[int] = set()
+    for call_node in ast.walk(tree):
+        if not isinstance(call_node, ast.Call):
+            continue
+        if _is_print_call(call_node):
+            for print_keyword in call_node.keywords:
+                if print_keyword.arg == "file" and isinstance(
+                    print_keyword.value, ast.Attribute
+                ):
+                    allowed_intermediate_attributes.add(id(print_keyword.value))
+            continue
+        call_parts = _module_call_parts(call_node)
+        if call_parts is None or call_parts not in _MODULE_KNOWN_CALLS:
+            continue
+        if (isinstance(call_node.func, ast.Attribute)
+                and isinstance(call_node.func.value, ast.Attribute)):
+            allowed_intermediate_attributes.add(id(call_node.func.value))
     for attribute_node in ast.walk(tree):
         if not isinstance(attribute_node, ast.Attribute):
             continue
@@ -656,11 +704,7 @@ def transpile_python_source(
             continue
         if (module_part, attribute_part) in translated_attributes:
             continue
-        if any(
-            call_module == attribute_path
-            or call_module.startswith(attribute_path + ".")
-            for call_module, _ in _MODULE_KNOWN_CALLS
-        ):
+        if id(attribute_node) in allowed_intermediate_attributes:
             continue
         if module_part in {"re"} and attribute_part in _RE_FLAG_VALUES:
             continue
@@ -1969,6 +2013,11 @@ def _render_statement(
 
     if isinstance(statement, ast.Expr):
         if isinstance(statement.value, ast.Constant) and isinstance(statement.value.value, str):
+            return []
+        if (isinstance(statement.value, ast.Call)
+                and isinstance(statement.value.func, ast.Attribute)
+                and statement.value.func.attr in {"insert", "append"}
+                and _imported_module_path(statement.value.func.value) == "sys.path"):
             return []
         if (isinstance(statement.value, ast.Call)
                 and _is_super_method_call(statement.value)):
