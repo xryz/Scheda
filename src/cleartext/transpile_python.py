@@ -11,9 +11,25 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "list": "list from",
     "dict": "map from",
     "set": "set from",
+    "frozenset": "set from",
     "sum": "sum numbers",
     "any": "check any",
     "all": "check all",
+    "int": "to integer",
+    "float": "to number",
+    "bool": "to boolean",
+    "max": "largest of",
+    "min": "smallest of",
+    "abs": "absolute of",
+    "sorted": "sorted items",
+}
+
+_ISINSTANCE_HELPERS: dict[str, str] = {
+    "str": "is text",
+    "dict": "is map",
+    "list": "is list",
+    "int": "is integer",
+    "bool": "is boolean",
 }
 
 _MODULE_LIBRARY_MAP: dict[str, str] = {
@@ -84,6 +100,24 @@ def transpile_python_source(source: str) -> TranspileResult:
         lines.extend(_LAMBDA_HELPERS)
     cleartext = "\n".join(lines).rstrip() + "\n"
     return TranspileResult(cleartext=cleartext, unsupported=tuple(unsupported))
+
+
+def generated_cleartext_error(cleartext: str) -> str | None:
+    from cleartext.compiler import compile_source
+    from cleartext.errors import ClearTextError
+
+    try:
+        compile_source(cleartext)
+    except ClearTextError as exc:
+        lines = [part.strip() for part in str(exc).splitlines() if part.strip()]
+        span = getattr(exc, "span", None)
+        line = getattr(span, "line", None)
+        detail = " | ".join(lines[:3]) if lines else str(exc)
+        where = f" (line {line})" if line else ""
+        return f"Generated ClearText does not compile{where}: {detail}"
+    except Exception as exc:  # noqa: BLE001
+        return f"Generated ClearText does not compile: {type(exc).__name__}: {exc}"
+    return None
 
 
 def _render_statement(
@@ -1042,13 +1076,13 @@ def _render_expression(
 
     if isinstance(expression, ast.Attribute):
         rendered_collection = _render_expression(expression.value, local_function_signatures)
-        if rendered_collection is None:
+        if rendered_collection is None or _has_nesting_hazard(rendered_collection):
             return None
         return f"property {expression.attr} on {rendered_collection}"
 
     if isinstance(expression, ast.Subscript):
         rendered_collection = _render_expression(expression.value, local_function_signatures)
-        if rendered_collection is None:
+        if rendered_collection is None or _has_nesting_hazard(rendered_collection):
             return None
         if isinstance(expression.slice, ast.Constant) and isinstance(
             expression.slice.value, str
@@ -1062,7 +1096,7 @@ def _render_expression(
                 local_function_signatures=local_function_signatures,
             )
         rendered_index = _render_expression(expression.slice, local_function_signatures)
-        if rendered_index is None:
+        if rendered_index is None or _has_nesting_hazard(rendered_index):
             return None
         return f"item at using {rendered_collection} and {rendered_index}"
 
@@ -1103,7 +1137,7 @@ def _render_expression(
         right = _render_expression(expression.right, local_function_signatures)
         if left is None or right is None:
             return None
-        if " using " in left or " using " in right:
+        if _has_nesting_hazard(left) or _has_nesting_hazard(right):
             return None
         operator = _binop_word(expression.op)
         if operator is None:
@@ -1118,7 +1152,7 @@ def _render_expression(
                 continue
             if isinstance(part, ast.FormattedValue):
                 inner = _render_expression(part.value, local_function_signatures)
-                if inner is None or " using " in inner:
+                if inner is None or _has_nesting_hazard(inner):
                     return None
                 format_spec = None
                 if part.format_spec is not None:
@@ -1158,13 +1192,13 @@ def _render_expression(
         rendered_values: list[str] = []
         for value in expression.values:
             rendered = _render_expression(value, local_function_signatures)
-            if rendered is None or " using " in rendered:
+            if rendered is None or _has_nesting_hazard(rendered):
                 return None
             rendered_values.append(rendered)
         if isinstance(expression.op, ast.And):
-            return f"conjunction using {rendered_values[0]} and {rendered_values[1]}"
+            return f"both value using {rendered_values[0]} and {rendered_values[1]}"
         if isinstance(expression.op, ast.Or):
-            return f"disjunction using {rendered_values[0]} and {rendered_values[1]}"
+            return f"either value using {rendered_values[0]} and {rendered_values[1]}"
         return None
 
     if isinstance(expression, ast.UnaryOp):
@@ -1172,7 +1206,7 @@ def _render_expression(
             if isinstance(expression.operand, (ast.Compare, ast.BoolOp)):
                 return None
             rendered_operand = _render_expression(expression.operand, local_function_signatures)
-            if rendered_operand is None or " using " in rendered_operand:
+            if rendered_operand is None or _has_nesting_hazard(rendered_operand):
                 return None
             return f"negate using {rendered_operand}"
         rendered_operand = _render_expression(expression.operand, local_function_signatures)
@@ -1181,7 +1215,7 @@ def _render_expression(
         if isinstance(expression.op, ast.UAdd):
             return rendered_operand
         if isinstance(expression.op, ast.USub):
-            if _has_binary_word_operator(rendered_operand):
+            if _has_nesting_hazard(rendered_operand):
                 return None
             return f"0 minus {rendered_operand}"
         return None
@@ -1192,17 +1226,35 @@ def _render_expression(
             return composition
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
-            if function_id in {"list", "dict", "set"} and not expression.args and not expression.keywords:
+            if function_id in {"list", "dict", "set", "frozenset"} and not expression.args and not expression.keywords:
                 if function_id == "list":
                     return "[]"
                 if function_id == "dict":
                     return "{}"
                 return "set from using []"
+            if (function_id == "isinstance" and not expression.keywords
+                    and len(expression.args) == 2):
+                helpers = _isinstance_helper_names(expression.args[1])
+                rendered_value = _render_expression(expression.args[0], local_function_signatures)
+                if (helpers is None or rendered_value is None
+                        or _has_nesting_hazard(rendered_value)):
+                    return None
+                return _join_isinstance_helpers(helpers, rendered_value)
+            if function_id == "dict" and not expression.args and expression.keywords:
+                dict_entries: list[str] = []
+                for keyword in expression.keywords:
+                    if keyword.arg is None:
+                        return None
+                    rendered = _render_expression(keyword.value, local_function_signatures)
+                    if rendered is None:
+                        return None
+                    dict_entries.append(f"{json.dumps(keyword.arg)}: {rendered}")
+                return "{" + ", ".join(dict_entries) + "}"
             function_name = _render_function_name(function_id)
             rendered_args: list[str] = []
             for arg in expression.args:
                 rendered = _render_expression(arg, local_function_signatures)
-                if rendered is None or " using " in rendered:
+                if rendered is None or _has_nesting_hazard(rendered):
                     return None
                 rendered_args.append(rendered)
             if expression.keywords:
@@ -1212,7 +1264,7 @@ def _render_expression(
                     if keyword.arg is None:
                         return None
                     rendered = _render_expression(keyword.value, local_function_signatures)
-                    if rendered is None or " using " in rendered:
+                    if rendered is None or _has_nesting_hazard(rendered):
                         return None
                     rendered_args.append(f"{keyword.arg} as {rendered}")
             if function_id == "range":
@@ -1236,19 +1288,19 @@ def _render_expression(
             rendered_collection = _render_expression(
                 expression.func.value, local_function_signatures
             )
-            if rendered_collection is None:
+            if rendered_collection is None or _has_nesting_hazard(rendered_collection):
                 return None
             rendered_args: list[str] = []
             for arg in expression.args:
                 rendered = _render_expression(arg, local_function_signatures)
-                if rendered is None or " using " in rendered:
+                if rendered is None or _has_nesting_hazard(rendered):
                     return None
                 rendered_args.append(rendered)
             for keyword in expression.keywords:
                 if keyword.arg is None:
                     return None
                 rendered = _render_expression(keyword.value, local_function_signatures)
-                if rendered is None or " using " in rendered:
+                if rendered is None or _has_nesting_hazard(rendered):
                     return None
                 rendered_args.append(f"{keyword.arg} as {rendered}")
             if not rendered_args:
@@ -1330,7 +1382,10 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 or any(keyword.arg in {"sep", "end"} for keyword in node.keywords)
             ):
                 return True
-            if node.func.id in {"str", "len", "list", "dict", "set", "sum", "any", "all"}:
+            if node.func.id in {
+                "str", "len", "list", "dict", "set", "frozenset", "sum", "any", "all",
+                "int", "float", "bool", "max", "min", "abs", "sorted", "isinstance",
+            }:
                 return True
         if isinstance(node, ast.Subscript) and not isinstance(node.ctx, (ast.Store, ast.Del)):
             if not (isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str)):
@@ -1551,7 +1606,7 @@ def _render_atomic_expression_with_prelude(
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> tuple[list[str], str] | None:
     rendered = _render_expression(expression, local_function_signatures)
-    if rendered is not None and " using " not in rendered:
+    if rendered is not None and not _has_nesting_hazard(rendered):
         return [], rendered
     lowered = _render_expression_with_prelude(
         statement=statement, expression=expression, prefix=prefix, indent=indent,
@@ -1560,9 +1615,7 @@ def _render_atomic_expression_with_prelude(
     if lowered is None:
         return None
     prelude, text = lowered
-    if " using " not in text and text != f"__ct_val_{getattr(expression, 'lineno', 1)}_{getattr(expression, 'col_offset', 0)}":
-        return prelude, text
-    if " using " not in text:
+    if not _has_nesting_hazard(text):
         return prelude, text
     temp = f"__ct_atom_{getattr(expression, 'lineno', 1)}_{getattr(expression, 'col_offset', 0)}"
     prelude.append(f"{prefix}Set {temp} to {text}.")
@@ -1633,6 +1686,7 @@ def _render_expression_with_prelude(
             else_prelude, else_value = lowered_else
         return [
             *cond_prelude,
+            f"{prefix}Set {temp} to nil.",
             f"{prefix}If {condition}:",
             *then_prelude,
             f"{branch_pad}Set {temp} to {then_value}.",
@@ -1809,7 +1863,35 @@ def _render_expression_with_prelude(
         prelude.append(f"{prefix}Set {operand_temp} to {operand_text}.")
         prelude.append(f"{prefix}Set {temp} to bitwise not using {operand_temp}.")
         return prelude, temp
-    if isinstance(expression, (ast.BoolOp, ast.UnaryOp, ast.Compare)):
+    if isinstance(expression, ast.BoolOp):
+        prelude: list[str] = []
+        helper = "both value" if isinstance(expression.op, ast.And) else "either value"
+        accumulator = f"__ct_val_{line}_{col}"
+        lowered_first = _render_expression_with_prelude(
+            statement=statement, expression=expression.values[0], prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered_first is None:
+            return None
+        first_prelude, first_text = lowered_first
+        prelude.extend(first_prelude)
+        prelude.append(f"{prefix}Set {accumulator} to {first_text}.")
+        for index, value in enumerate(expression.values[1:], start=1):
+            lowered_value = _render_expression_with_prelude(
+                statement=statement, expression=value, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered_value is None:
+                return None
+            value_prelude, value_text = lowered_value
+            prelude.extend(value_prelude)
+            value_temp = f"__ct_val_{line}_{col}_{index}"
+            prelude.append(f"{prefix}Set {value_temp} to {value_text}.")
+            prelude.append(
+                f"{prefix}Set {accumulator} to {helper} using {accumulator} and {value_temp}."
+            )
+        return prelude, accumulator
+    if isinstance(expression, (ast.UnaryOp, ast.Compare)):
         condition_result = _render_condition_with_prelude(
             statement=statement,
             expression=expression,
@@ -1934,6 +2016,43 @@ def _render_expression_with_prelude(
                     return [], "{}"
                 return [], "set from using []"
             function_name = _render_function_name(function_id)
+            if (function_id == "isinstance" and not expression.keywords
+                    and len(expression.args) == 2):
+                helpers = _isinstance_helper_names(expression.args[1])
+                if helpers is None:
+                    return None
+                lowered_value = _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[0], prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_value is None:
+                    return None
+                value_prelude, value_text = lowered_value
+                value_temp = f"__ct_arg_{line}_{col}_0"
+                prelude.extend(value_prelude)
+                prelude.append(f"{prefix}Set {value_temp} to {value_text}.")
+                return prelude, _join_isinstance_helpers(helpers, value_temp)
+            if function_id == "dict" and not expression.args and expression.keywords:
+                dict_prelude: list[str] = []
+                dict_entries: list[str] = []
+                for dict_index, keyword in enumerate(expression.keywords):
+                    if keyword.arg is None:
+                        return None
+                    lowered_kw = _render_expression_with_prelude(
+                        statement=statement, expression=keyword.value, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_kw is None:
+                        return None
+                    kw_prelude, kw_text = lowered_kw
+                    dict_prelude.extend(kw_prelude)
+                    kw_temp = f"__ct_arg_{line}_{col}_{dict_index}"
+                    dict_prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
+                    dict_entries.append(f"{json.dumps(keyword.arg)}: {kw_temp}")
+                prelude.extend(dict_prelude)
+                return prelude, "{" + ", ".join(dict_entries) + "}"
             if expression.keywords and function_id == "range":
                 return None
             expanded = _expand_call_spreads(expression)
@@ -2289,7 +2408,7 @@ def _render_condition_with_prelude(
         if lowered is None:
             return None
         call_prelude, call_text = lowered
-        return call_prelude, call_text
+        return call_prelude, f"check any using [{call_text}]"
     if isinstance(expression, (ast.UnaryOp, ast.BoolOp, ast.Compare, ast.Call)):
         return None
     lowered = _render_expression_with_prelude(
@@ -2302,8 +2421,8 @@ def _render_condition_with_prelude(
     if " using " in expr_text:
         temp_name = f"__ct_cond_{statement.lineno}"
         expr_prelude = [*expr_prelude, f"{prefix}Set {temp_name} to {expr_text}."]
-        return expr_prelude, temp_name
-    return expr_prelude, expr_text
+        return expr_prelude, f"check any using [{temp_name}]"
+    return expr_prelude, f"check any using [{expr_text}]"
 
 
 def _bool_is_parts(expression: ast.expr) -> tuple[str, ast.expr, str] | None:
@@ -2370,7 +2489,7 @@ def _render_condition(
         if isinstance(expression.operand, (ast.Compare, ast.BoolOp)):
             return None
         operand = _render_expression(expression.operand, local_function_signatures)
-        if operand is None:
+        if operand is None or _has_nesting_hazard(operand):
             return None
         return f"negate using {operand}"
     if isinstance(expression, ast.Compare):
@@ -2380,7 +2499,7 @@ def _render_condition(
         if none_compare is not None:
             kind, other = none_compare
             rendered_other = _render_expression(other, local_function_signatures)
-            if rendered_other is None:
+            if rendered_other is None or _has_nesting_hazard(rendered_other):
                 return None
             helper = "same cell" if kind == "is" else "different cell"
             return f"{helper} using {rendered_other} and nil"
@@ -2388,7 +2507,7 @@ def _render_condition(
         if bool_compare is not None:
             kind, other, keyword = bool_compare
             rendered_other = _render_expression(other, local_function_signatures)
-            if rendered_other is None:
+            if rendered_other is None or _has_nesting_only(rendered_other):
                 return None
             if kind == "is":
                 return f"{rendered_other} is equal to {keyword}"
@@ -2401,11 +2520,15 @@ def _render_condition(
             rendered_item = _render_expression(expression.left, local_function_signatures)
             if rendered_collection is None or rendered_item is None:
                 return None
+            if _has_nesting_hazard(rendered_collection) or _has_nesting_hazard(rendered_item):
+                return None
             helper = "excludes item" if isinstance(comparator, ast.NotIn) else "includes item"
             return f"{helper} using {rendered_collection} and {rendered_item}"
         left = _render_expression(expression.left, local_function_signatures)
         right = _render_expression(expression.comparators[0], local_function_signatures)
         if left is None or right is None:
+            return None
+        if _has_nesting_only(left) or _has_nesting_only(right):
             return None
         comparator = expression.ops[0]
         if isinstance(comparator, ast.Eq):
@@ -2415,20 +2538,30 @@ def _render_condition(
         if isinstance(comparator, ast.Lt):
             return f"{left} is less than {right}"
         if isinstance(comparator, ast.NotEq):
+            if _has_nesting_hazard(left) or _has_nesting_hazard(right):
+                return None
             return f"differs using {left} and {right}"
         if isinstance(comparator, ast.LtE):
+            if _has_nesting_hazard(left) or _has_nesting_hazard(right):
+                return None
             return f"at most using {left} and {right}"
         if isinstance(comparator, ast.GtE):
+            if _has_nesting_hazard(left) or _has_nesting_hazard(right):
+                return None
             return f"at least using {left} and {right}"
         if isinstance(comparator, ast.Is):
+            if _has_nesting_hazard(left) or _has_nesting_hazard(right):
+                return None
             return f"same cell using {left} and {right}"
         if isinstance(comparator, ast.IsNot):
+            if _has_nesting_hazard(left) or _has_nesting_hazard(right):
+                return None
             return f"different cell using {left} and {right}"
         return None
     rendered = _render_expression(expression, local_function_signatures)
     if rendered is None:
         return None
-    return rendered
+    return f"check any using [{rendered}]"
 
 
 def _is_print_call(call: ast.Call) -> bool:
@@ -2468,7 +2601,7 @@ def _render_print_statement(
         parts: list[str] = []
         for arg in call.args:
             rendered = _render_expression(arg, local_function_signatures)
-            if rendered is None or " using " in rendered:
+            if rendered is None or _has_nesting_hazard(rendered):
                 return None
             parts.append(f"text of using {rendered}")
         separator_literal = json.dumps(separator, ensure_ascii=False)
@@ -2803,6 +2936,16 @@ def _has_binary_word_operator(rendered_expression: str) -> bool:
     return any(phrase in rendered_expression for phrase in phrases)
 
 
+def _has_nesting_only(rendered_expression: str) -> bool:
+    return any(phrase in rendered_expression for phrase in (" using ", " with ", " on "))
+
+
+def _has_nesting_hazard(rendered_expression: str) -> bool:
+    if _has_binary_word_operator(rendered_expression):
+        return True
+    return _has_nesting_only(rendered_expression)
+
+
 def _slice_step_is_one(step: ast.expr | None) -> bool:
     if step is None:
         return True
@@ -2835,6 +2978,30 @@ def _render_slice_expression(
             return None
         bounds.append(rendered_bound)
     return f"slice of using {rendered_collection} and {bounds[0]} and {bounds[1]}"
+
+
+def _isinstance_helper_names(type_node: ast.expr) -> list[str] | None:
+    if isinstance(type_node, ast.Name):
+        helper = _ISINSTANCE_HELPERS.get(type_node.id)
+        return [helper] if helper is not None else None
+    if isinstance(type_node, (ast.Tuple, ast.List)):
+        helpers: list[str] = []
+        for element in type_node.elts:
+            if not isinstance(element, ast.Name):
+                return None
+            helper = _ISINSTANCE_HELPERS.get(element.id)
+            if helper is None:
+                return None
+            helpers.append(helper)
+        return helpers or None
+    return None
+
+
+def _join_isinstance_helpers(helpers: list[str], rendered_value: str) -> str:
+    parts = [f"{helper} using {rendered_value}" for helper in helpers]
+    if len(parts) == 1:
+        return parts[0]
+    return "check any using [" + ", ".join(parts) + "]"
 
 
 def _statement_contains_return(statement: ast.stmt) -> bool:

@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from cleartext.cli import main
+from cleartext.compiler import compile_source
 from cleartext.transpile_python import transpile_python_source
 
 
@@ -334,7 +335,8 @@ def test_transpile_python_source_supports_method_property_and_map_access() -> No
     assert result.unsupported == ()
     assert 'Set status to method get on obj with "status".' in result.cleartext
     assert 'Set label to payload["name"].' in result.cleartext
-    assert "Set size to length of using property items on obj." in result.cleartext
+    assert "Set __ct_arg_4_11_0 to property items on obj." in result.cleartext
+    assert "Set size to length of using __ct_arg_4_11_0." in result.cleartext
     assert "Call method close on obj." in result.cleartext
 
 
@@ -412,7 +414,7 @@ def test_transpile_python_source_supports_none_subscript_and_simple_boolop() -> 
     assert "Set source to nil." in result.cleartext
     assert "item at using items and index" in result.cleartext
     assert "using reverse." in result.cleartext
-    assert "conjunction using ready and visible" in result.cleartext
+    assert "both value using ready and visible" in result.cleartext
 
 
 def test_transpile_python_source_supports_conditional_expressions() -> None:
@@ -527,7 +529,8 @@ def test_transpile_python_source_supports_simple_comprehensions_and_builtins() -
     assert result.unsupported == ()
     assert "using reverse." in result.cleartext
     assert "Repeat for each x in items:" in result.cleartext
-    assert "Set __ct_comp_2 to list with using __ct_comp_2 and x times 2." in result.cleartext
+    assert "Set __ct_atom_2_15 to x times 2." in result.cleartext
+    assert "Set __ct_comp_2 to list with using __ct_comp_2 and __ct_atom_2_15." in result.cleartext
     assert "Set __ct_comp_3 to map with using __ct_comp_3 and x and x." in result.cleartext
     assert "If x is greater than 0:" in result.cleartext
     assert "Set copy to list from using items." in result.cleartext
@@ -640,7 +643,8 @@ def test_transpile_python_source_lowers_boolean_conditions_in_values() -> None:
 
     assert result.unsupported == ()
     assert "using reverse." in result.cleartext
-    assert "Set __ct_cond_2 to ready." in result.cleartext
+    assert "Set __ct_val_2_13 to ready." in result.cleartext
+    assert "both value using __ct_val_2_13 and __ct_val_2_13_1" in result.cleartext
     assert "different cell using value and nil" in result.cleartext
     assert "excludes item using mapping and value" in result.cleartext
 
@@ -729,7 +733,8 @@ def test_transpile_python_source_uses_atomic_temps_in_comprehensions() -> None:
     )
 
     assert result.unsupported == ()
-    assert "Set __ct_atom_2_12 to length of using method strip on x." in result.cleartext
+    assert "Set __ct_arg_2_12_0 to method strip on x." in result.cleartext
+    assert "Set __ct_atom_2_12 to length of using __ct_arg_2_12_0." in result.cleartext
     assert "list with using __ct_comp_2 and __ct_atom_2_12" in result.cleartext
 
 
@@ -785,7 +790,9 @@ def test_transpile_python_source_supports_multi_argument_print() -> None:
     assert result.unsupported == ()
     assert "using reverse." in result.cleartext
     assert 'Print "".' in result.cleartext
-    assert 'Print join text using [text of using x, "|", text of using x plus 1] and "".' in result.cleartext
+    assert "Set __ct_print_3_0 to x." in result.cleartext
+    assert "Set __ct_print_3_1 to x plus 1." in result.cleartext
+    assert 'Print join text using [text of using __ct_print_3_0, "|", text of using __ct_print_3_1] and "".' in result.cleartext
 
 
 def test_transpile_python_source_lowers_complex_print_arguments_in_prelude() -> None:
@@ -987,3 +994,53 @@ def test_transpile_python_source_keeps_leading_underscore_function_names() -> No
     assert "To _helper_:" in result.cleartext
     assert "To public:" in result.cleartext
     assert "return _get_row using value." in result.cleartext
+
+
+def test_transpile_python_source_hoists_operator_arguments_and_preserves_precedence() -> None:
+    result = transpile_python_source(
+        "def add(a, b):\n"
+        "    return a + b\n"
+        "def calc(a, b, c):\n"
+        "    return (a + b) * c\n"
+        "def run():\n"
+        "    return add(1, 2 * 3)\n"
+    )
+    assert result.unsupported == ()
+    namespace: dict = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == 7
+    assert namespace["calc"](1, 2, 3) == 9
+
+
+def test_transpile_python_source_roundtrips_values_truthiness_and_globals() -> None:
+    result = transpile_python_source(
+        "LIMIT = 3\n"
+        "def name_or(user):\n"
+        "    return user or \"anonymous\"\n"
+        "def run(items, value):\n"
+        "    if value:\n"
+        "        return len(items) + LIMIT\n"
+        "    return isinstance(value, str) or max(1, LIMIT)\n"
+    )
+    assert result.unsupported == ()
+    namespace: dict = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["name_or"]("") == "anonymous"
+    assert namespace["name_or"]("kris") == "kris"
+    assert namespace["run"]([1, 2], True) == 5
+    assert namespace["run"]([], "") is True
+
+
+def test_transpile_python_source_roundtrips_method_keyword_arguments() -> None:
+    result = transpile_python_source(
+        "def f(obj, value):\n"
+        "    return obj.get('k', default=value)\n"
+    )
+    assert result.unsupported == ()
+    class Box:
+        def get(self, key, default=None):
+            return default
+
+    namespace: dict = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["f"](Box(), 9) == 9

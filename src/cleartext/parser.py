@@ -1303,6 +1303,8 @@ def _is_valid_composition_shorthand(text: str, parts: list[str]) -> bool:
     # Do not reinterpret comma-separated function-call arguments as composition.
     if _split_last_outside_string(text, " using ") is not None:
         return False
+    if _split_last_outside_string(text, " with ") is not None:
+        return False
     for part in parts[1:]:
         normalized_part = _strip_leading_composition_joiner(part)
         if not _FUNCTION_NAME_RE.fullmatch(normalized_part):

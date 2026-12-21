@@ -5242,3 +5242,31 @@ def test_unknown_parameter_type_is_declarable_and_runs() -> None:
     assert namespace["echo"]("text") == "text"
     assert namespace["echo"](7) == 7
     assert namespace["bump"](4) == 5
+
+
+def test_function_reads_module_level_variable() -> None:
+    python = compile_source(
+        "using core.\n"
+        "Set LIMIT to 5.\n"
+        "To bump:\n"
+        "  expect value as unknown.\n"
+        "  return value plus LIMIT.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["bump"](1) == 6
+
+
+def test_repeat_over_unknown_typed_source_is_allowed() -> None:
+    python = compile_source(
+        "using core.\n"
+        "To count:\n"
+        "  expect items as unknown.\n"
+        "  Set n to 0.\n"
+        "  Repeat for each item in items:\n"
+        "    Set n to n plus 1.\n"
+        "  return n.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["count"]([1, 2, 3]) == 3

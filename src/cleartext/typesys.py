@@ -226,7 +226,8 @@ class TypeChecker:
         if isinstance(statement, nodes.FunctionDef):
             for expect in statement.expects:
                 self._validate_declared_type(expect.type_name, expect.span)
-            local_env = {expect.name: expect.type_name for expect in statement.expects}
+            local_env = dict(env)
+            local_env.update({expect.name: expect.type_name for expect in statement.expects})
             return_types: list[str] = []
             for body_statement in statement.body:
                 current_return = self._check_statement(
@@ -285,7 +286,7 @@ class TypeChecker:
             )
         if isinstance(statement, nodes.RepeatStatement):
             collection_type = self._check_expression(statement.collection, env, functions)
-            if not _is_iterable(collection_type):
+            if collection_type != "unknown" and not _is_iterable(collection_type):
                 raise type_error(
                     "`Repeat` requires a loop source with an explicit iterable contract.",
                     statement.collection.span,

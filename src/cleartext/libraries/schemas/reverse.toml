@@ -140,6 +140,28 @@ return_type = "boolean"
 python_expression = 'bool({arg0}) or bool({arg1})'
 
 [[functions]]
+source_name = "either value"
+category = "boolean"
+concepts = ["operand-preserving disjunction"]
+keywords = ["or", "default", "fallback", "value"]
+examples = ["Set name to either value using user and \"anonymous\"."]
+symbol_name = "reverse.either_value"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '({arg0}) or ({arg1})'
+
+[[functions]]
+source_name = "both value"
+category = "boolean"
+concepts = ["operand-preserving conjunction"]
+keywords = ["and", "guard", "value"]
+examples = ["Set label to both value using name and \"untitled\"."]
+symbol_name = "reverse.both_value"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '({arg0}) and ({arg1})'
+
+[[functions]]
 source_name = "negate"
 category = "boolean"
 concepts = ["logical negation"]
@@ -719,3 +741,146 @@ symbol_name = "reverse.set_union"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = 'set({arg0}) | set({arg1})'
+
+[[functions]]
+source_name = "to integer"
+category = "number"
+concepts = ["integer conversion"]
+keywords = ["convert", "truncate", "integer"]
+examples = ["Set n to to integer using value."]
+symbol_name = "reverse.to_integer"
+parameter_types = ["unknown"]
+return_type = "integer"
+python_expression = "int({arg0})"
+
+[[functions]]
+source_name = "to number"
+category = "number"
+concepts = ["float conversion"]
+keywords = ["convert", "float", "number"]
+examples = ["Set n to to number using value."]
+symbol_name = "reverse.to_number"
+parameter_types = ["unknown"]
+return_type = "float"
+python_expression = "float({arg0})"
+
+[[functions]]
+source_name = "to boolean"
+category = "boolean"
+concepts = ["truthiness conversion"]
+keywords = ["truthy", "bool", "convert"]
+examples = ["Set flag to to boolean using value."]
+symbol_name = "reverse.to_boolean"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "bool({arg0})"
+
+[[functions]]
+source_name = "is text"
+category = "type checks"
+concepts = ["text type check"]
+keywords = ["string", "check type", "text"]
+examples = ["Set ok to is text using value."]
+symbol_name = "reverse.is_text"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, str)"
+
+[[functions]]
+source_name = "is map"
+category = "type checks"
+concepts = ["map type check"]
+keywords = ["dict", "check type", "mapping"]
+examples = ["Set ok to is map using value."]
+symbol_name = "reverse.is_map"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, dict)"
+
+[[functions]]
+source_name = "is list"
+category = "type checks"
+concepts = ["list type check"]
+keywords = ["list", "check type", "sequence"]
+examples = ["Set ok to is list using value."]
+symbol_name = "reverse.is_list"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, list)"
+
+[[functions]]
+source_name = "is integer"
+category = "type checks"
+concepts = ["integer type check"]
+keywords = ["int", "check type", "whole"]
+examples = ["Set ok to is integer using value."]
+symbol_name = "reverse.is_integer"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, int)"
+
+[[functions]]
+source_name = "is number"
+category = "type checks"
+concepts = ["numeric type check"]
+keywords = ["number", "check type", "numeric"]
+examples = ["Set ok to is number using value."]
+symbol_name = "reverse.is_number"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, (int, float))"
+
+[[functions]]
+source_name = "is boolean"
+category = "type checks"
+concepts = ["boolean type check"]
+keywords = ["bool", "check type", "truth value"]
+examples = ["Set ok to is boolean using value."]
+symbol_name = "reverse.is_boolean"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, bool)"
+
+[[functions]]
+source_name = "largest of"
+category = "comparison"
+concepts = ["two value maximum"]
+keywords = ["max", "largest", "greater"]
+examples = ["Set big to largest of using left and right."]
+symbol_name = "reverse.largest_of"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "max({arg0}, {arg1})"
+
+[[functions]]
+source_name = "smallest of"
+category = "comparison"
+concepts = ["two value minimum"]
+keywords = ["min", "smallest", "lesser"]
+examples = ["Set small to smallest of using left and right."]
+symbol_name = "reverse.smallest_of"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "min({arg0}, {arg1})"
+
+[[functions]]
+source_name = "absolute of"
+category = "number"
+concepts = ["absolute value"]
+keywords = ["abs", "magnitude", "absolute"]
+examples = ["Set size to absolute of using value."]
+symbol_name = "reverse.absolute_of"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "abs({arg0})"
+
+[[functions]]
+source_name = "sorted items"
+category = "collections"
+concepts = ["sorted copy of a collection"]
+keywords = ["sort", "ordered", "sorted"]
+examples = ["Set ordered to sorted items using items."]
+symbol_name = "reverse.sorted_items"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "sorted({arg0})"
