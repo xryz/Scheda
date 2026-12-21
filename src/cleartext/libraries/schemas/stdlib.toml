@@ -235,10 +235,20 @@ def _ct_errno(name):
 
 def _ct_module_attribute(module_name, attribute):
     import importlib
-    target = importlib.import_module(module_name)
-    for part in str(attribute).split("."):
-        target = getattr(target, part)
-    return target
+    parts = [
+        part for part in str(module_name).split(".") + str(attribute).split(".")
+        if part
+    ]
+    for split_index in range(len(parts), 0, -1):
+        candidate = ".".join(parts[:split_index])
+        try:
+            target = importlib.import_module(candidate)
+        except Exception:
+            continue
+        for part in parts[split_index:]:
+            target = getattr(target, part)
+        return target
+    raise ImportError("Cannot resolve module attribute " + str(module_name) + "." + str(attribute))
 
 
 def _ct_module_call(module_name, attribute, arguments):

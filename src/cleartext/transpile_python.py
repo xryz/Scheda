@@ -93,7 +93,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
-    "errno", "random", "atexit", "mimetypes", "binascii", "difflib",
+    "csv", "errno", "random", "atexit", "mimetypes", "binascii", "difflib",
     "traceback", "struct", "tomllib", "weakref", "ast", "decimal",
     "fractions", "statistics", "textwrap", "string", "pprint", "calendar",
     "functools", "ctypes", "zipfile", "ipaddress", "html", "webbrowser",
@@ -2153,8 +2153,9 @@ def transpile_python_source(
             continue
         if module_part == "errno":
             continue
-        if module_part.split(".", 1)[0] in _DYNAMIC_MODULES:
-            continue
+        if module_part.split(".", 1)[0] in _TRANSLATED_MODULES:
+            if not (module_part == "sys" and attribute_part == "stdin"):
+                continue
         _add_unsupported(
             unsupported,
             attribute_node,
@@ -5711,13 +5712,14 @@ def _render_expression(
                 return value_target
             if _FROM_IMPORTS[expression.id] in _PATH_CLASS_KEYS:
                 return _path_callback_reference()
-            if from_module.split(".", 1)[0] in _DYNAMIC_MODULES:
-                return (
-                    "module attribute using "
-                    + json.dumps(from_module)
-                    + " and "
-                    + json.dumps(from_attribute)
-                )
+            if from_module.split(".", 1)[0] in _TRANSLATED_MODULES:
+                if not (from_module == "sys" and from_attribute == "stdin"):
+                    return (
+                        "module attribute using "
+                        + json.dumps(from_module)
+                        + " and "
+                        + json.dumps(from_attribute)
+                    )
         if (expression.id in _BUILTIN_VALUE_HELPERS
                 and expression.id not in _ASSIGNED_NAMES):
             return _builtin_callback_reference(expression.id)
@@ -5759,13 +5761,14 @@ def _render_expression(
                     return value_target
                 if (module_path_parts[0], module_path_parts[1]) in _PATH_CLASS_KEYS:
                     return _path_callback_reference()
-                if module_path_parts[0].split(".", 1)[0] in _DYNAMIC_MODULES:
-                    return (
-                        "module attribute using "
-                        + json.dumps(module_path_parts[0])
-                        + " and "
-                        + json.dumps(module_path_parts[1])
-                    )
+                if module_path_parts[0].split(".", 1)[0] in _TRANSLATED_MODULES:
+                    if not (module_path_parts[0] == "sys" and module_path_parts[1] == "stdin"):
+                        return (
+                            "module attribute using "
+                            + json.dumps(module_path_parts[0])
+                            + " and "
+                            + json.dumps(module_path_parts[1])
+                        )
         if _path_like_expression(expression.value):
             path_attribute_helper = _PATH_ATTRIBUTE_HELPERS.get(expression.attr)
             if path_attribute_helper is None:
@@ -6590,7 +6593,7 @@ def _render_expression(
             )
             if module_shape is not None:
                 return _render_module_call(module_shape)
-            if (module_parts[0].split(".", 1)[0] in _DYNAMIC_MODULES
+            if (module_parts[0].split(".", 1)[0] in _TRANSLATED_MODULES
                     and not expression.keywords):
                 return _render_dynamic_module_call(module_parts, module_arguments)
             return None
@@ -9122,7 +9125,7 @@ def _render_expression_with_prelude(
             if any(isinstance(argument, ast.Starred) for argument in expression.args):
                 return None
             tz_keyword_index: int | None = None
-            dynamic_module_call = module_parts[0].split(".", 1)[0] in _DYNAMIC_MODULES
+            dynamic_module_call = module_parts[0].split(".", 1)[0] in _TRANSLATED_MODULES
             if expression.keywords:
                 if (module_parts in {
                         ("datetime", "now"), ("datetime", "fromtimestamp"),
@@ -11459,7 +11462,7 @@ def _collect_imported_libraries(
                     _FROM_IMPORTS[local_name] = (module_path, alias.name)
                 elif module_path == "errno":
                     _FROM_IMPORTS[local_name] = (module_path, alias.name)
-                elif module_path.split(".", 1)[0] in _DYNAMIC_MODULES:
+                elif module_path.split(".", 1)[0] in _TRANSLATED_MODULES:
                     _FROM_IMPORTS[local_name] = (module_path, alias.name)
                 elif local_name in used_names:
                     _add_unsupported(

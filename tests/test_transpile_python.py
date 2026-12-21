@@ -1212,15 +1212,15 @@ def test_transpile_python_source_fills_keyword_only_defaults_at_call_sites() -> 
 
 def test_transpile_python_source_reports_used_mapped_and_nested_imports() -> None:
     mapped = transpile_python_source(
-        "import csv\n"
+        "import numpy\n"
         "def run(value):\n"
-        "    return csv.reader(value)\n"
+        "    return numpy.array(value)\n"
     )
     assert any("not translated" in pattern.message for pattern in mapped.unsupported)
     nested = transpile_python_source(
         "def run(data):\n"
-        "    from csv import reader\n"
-        "    return reader(data)\n"
+        "    from numpy import array\n"
+        "    return array(data)\n"
     )
     assert any("not translated" in pattern.message for pattern in nested.unsupported)
     unmapped_nested = transpile_python_source(
@@ -3197,6 +3197,37 @@ def test_transpile_python_source_lowers_callable_expression_calls() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"](Logger(), True) == ["Px", "Wy", 13]
+
+
+def test_transpile_python_source_lowers_unmapped_translated_module_attributes() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import os\n"
+        "import sys\n"
+        "import time\n"
+        "from datetime import timedelta\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    os.environ.setdefault(\"Y\", \"2\")\n"
+        "    return [\n"
+        "        os.path.relpath(\"/a/b/c\", \"/a\"),\n"
+        "        os.pathsep.join([\"a\", \"b\"]),\n"
+        "        time.perf_counter() >= 0,\n"
+        "        sys.modules.get(\"os\") is not None,\n"
+        "        str(timedelta(seconds=65)),\n"
+        "    ]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'module function using "os.path" and "relpath"' in result.cleartext
+    assert 'module function options using "datetime" and "timedelta"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["b/c", "a:b", True, True, "0:01:05"]
 
 
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
