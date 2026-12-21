@@ -2718,6 +2718,45 @@ def test_transpile_python_source_lowers_remaining_options_map_spreads() -> None:
     assert namespace["run"]() == ["demo", [1], "a=1", "HEAD"]
 
 
+def test_transpile_python_source_lowers_concurrent_futures_and_psutil() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import concurrent.futures\n"
+        "import psutil\n"
+        "\n"
+        "\n"
+        "def cube(x):\n"
+        "    return x * x * x\n"
+        "\n"
+        "\n"
+        "def inspect_process():\n"
+        "    return [psutil.pid_exists(1), psutil.STATUS_ZOMBIE == \"zombie\", psutil.Process(1).name()]\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:\n"
+        "        future = pool.submit(cube, 2)\n"
+        "        result = future.result()\n"
+        "        values = list(concurrent.futures.as_completed([future]))\n"
+        "        groups = concurrent.futures.wait([future], timeout=1)\n"
+        "    return [result, len(values), len(groups)]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "new thread pool executor options using" in result.cleartext
+    assert "completed futures using" in result.cleartext
+    assert "wait futures options using" in result.cleartext
+    assert "process id exists using" in result.cleartext
+    assert "process status zombie" in result.cleartext
+    assert "new process handle by pid using 1." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [8, 1, 2]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

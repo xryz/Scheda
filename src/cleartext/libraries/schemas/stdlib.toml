@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import importlib", "import importlib.metadata", "import importlib.util", "import inspect", "import logging", "import logging.handlers", "import math", "import platform", "import socket", "import sqlite3", "import stat", "import secrets", "import types", "import io", "import queue", "import itertools", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request", "import collections", "import copy", "import dataclasses", "import urllib.parse", "import urllib.error"]
+python_imports = ["import argparse", "import asyncio", "import base64", "import builtins", "import contextlib", "import contextvars", "import csv", "import ctypes", "import datetime", "import hmac", "import concurrent.futures", "import importlib", "import importlib.metadata", "import importlib.util", "import inspect", "import logging", "import logging.handlers", "import math", "import platform", "import socket", "import sqlite3", "import stat", "import secrets", "import types", "import io", "import queue", "import itertools", "import tempfile", "import uuid", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request", "import collections", "import copy", "import dataclasses", "import urllib.parse", "import urllib.error"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -73,6 +73,11 @@ def _ct_run_tasks_together(callbacks):
         return list(await asyncio.gather(*(_ct_async_invoke(cb) for cb in items)))
 
     return asyncio.run(runner())
+
+
+def _ct_psutil():
+    import psutil
+    return psutil
 
 
 def _ct_call_base_method(instance, class_name, method_name, args, kwargs):
@@ -6254,3 +6259,355 @@ symbol_name = "stdlib.make_directory_at_path"
 parameter_types = ["unknown"]
 return_type = "boolean"
 python_expression = '(os.mkdir({arg0}) or True)'
+
+[[functions]]
+source_name = "new thread pool executor"
+category = "module story"
+concepts = ["thread pool executor"]
+keywords = ["concurrent.futures", "ThreadPoolExecutor"]
+examples = ['Set pool to new thread pool executor.']
+symbol_name = "stdlib.new_thread_pool_executor"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'concurrent.futures.ThreadPoolExecutor()'
+
+[[functions]]
+source_name = "new thread pool executor workers"
+category = "module story"
+concepts = ["thread pool executor"]
+keywords = ["concurrent.futures", "ThreadPoolExecutor"]
+examples = ['Set pool to new thread pool executor workers using 4.']
+symbol_name = "stdlib.new_thread_pool_executor_workers"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'concurrent.futures.ThreadPoolExecutor({arg0})'
+
+[[functions]]
+source_name = "new thread pool executor options"
+category = "module story"
+concepts = ["thread pool executor"]
+keywords = ["concurrent.futures", "ThreadPoolExecutor"]
+examples = ['Set pool to new thread pool executor options using options.']
+symbol_name = "stdlib.new_thread_pool_executor_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'concurrent.futures.ThreadPoolExecutor(**dict({arg0}))'
+
+[[functions]]
+source_name = "new process pool executor"
+category = "module story"
+concepts = ["process pool executor"]
+keywords = ["concurrent.futures", "ProcessPoolExecutor"]
+examples = ['Set pool to new process pool executor.']
+symbol_name = "stdlib.new_process_pool_executor"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'concurrent.futures.ProcessPoolExecutor()'
+
+[[functions]]
+source_name = "new process pool executor workers"
+category = "module story"
+concepts = ["process pool executor"]
+keywords = ["concurrent.futures", "ProcessPoolExecutor"]
+examples = ['Set pool to new process pool executor workers using 4.']
+symbol_name = "stdlib.new_process_pool_executor_workers"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'concurrent.futures.ProcessPoolExecutor({arg0})'
+
+[[functions]]
+source_name = "new process pool executor options"
+category = "module story"
+concepts = ["process pool executor"]
+keywords = ["concurrent.futures", "ProcessPoolExecutor"]
+examples = ['Set pool to new process pool executor options using options.']
+symbol_name = "stdlib.new_process_pool_executor_options"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'concurrent.futures.ProcessPoolExecutor(**dict({arg0}))'
+
+[[functions]]
+source_name = "new future"
+category = "module story"
+concepts = ["future result placeholder"]
+keywords = ["concurrent.futures", "Future"]
+examples = ['Set future to new future.']
+symbol_name = "stdlib.new_future"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'concurrent.futures.Future()'
+
+[[functions]]
+source_name = "completed futures"
+category = "module story"
+concepts = ["as_completed iterator"]
+keywords = ["concurrent.futures", "as_completed"]
+examples = ['Set done to completed futures using futures.']
+symbol_name = "stdlib.completed_futures"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(concurrent.futures.as_completed({arg0}))'
+
+[[functions]]
+source_name = "completed futures options"
+category = "module story"
+concepts = ["as_completed iterator"]
+keywords = ["concurrent.futures", "as_completed"]
+examples = ['Set done to completed futures options using futures and options.']
+symbol_name = "stdlib.completed_futures_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(concurrent.futures.as_completed({arg0}, **dict({arg1})))'
+
+[[functions]]
+source_name = "wait futures"
+category = "module story"
+concepts = ["wait for futures"]
+keywords = ["concurrent.futures", "wait"]
+examples = ['Set groups to wait futures using futures.']
+symbol_name = "stdlib.wait_futures"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(concurrent.futures.wait({arg0}))'
+
+[[functions]]
+source_name = "wait futures options"
+category = "module story"
+concepts = ["wait for futures"]
+keywords = ["concurrent.futures", "wait"]
+examples = ['Set groups to wait futures options using futures and options.']
+symbol_name = "stdlib.wait_futures_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(concurrent.futures.wait({arg0}, **dict({arg1})))'
+
+[[functions]]
+source_name = "first completed wait"
+category = "module story"
+concepts = ["concurrent.futures.FIRST_COMPLETED constant"]
+keywords = ["concurrent.futures", "FIRST_COMPLETED"]
+examples = ['Set mode to first completed wait.']
+symbol_name = "stdlib.first_completed_wait"
+parameter_types = []
+return_type = "string"
+python_expression = 'concurrent.futures.FIRST_COMPLETED'
+
+[[functions]]
+source_name = "first exception wait"
+category = "module story"
+concepts = ["concurrent.futures.FIRST_EXCEPTION constant"]
+keywords = ["concurrent.futures", "FIRST_EXCEPTION"]
+examples = ['Set mode to first exception wait.']
+symbol_name = "stdlib.first_exception_wait"
+parameter_types = []
+return_type = "string"
+python_expression = 'concurrent.futures.FIRST_EXCEPTION'
+
+[[functions]]
+source_name = "all completed wait"
+category = "module story"
+concepts = ["concurrent.futures.ALL_COMPLETED constant"]
+keywords = ["concurrent.futures", "ALL_COMPLETED"]
+examples = ['Set mode to all completed wait.']
+symbol_name = "stdlib.all_completed_wait"
+parameter_types = []
+return_type = "string"
+python_expression = 'concurrent.futures.ALL_COMPLETED'
+
+[[functions]]
+source_name = "new process handle"
+category = "module story"
+concepts = ["psutil current process"]
+keywords = ["psutil", "Process"]
+examples = ['Set current to new process handle.']
+symbol_name = "stdlib.new_process_handle"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_psutil().Process()'
+
+[[functions]]
+source_name = "new process handle by pid"
+category = "module story"
+concepts = ["psutil process by id"]
+keywords = ["psutil", "Process"]
+examples = ['Set target to new process handle by pid using 1.']
+symbol_name = "stdlib.new_process_handle_by_pid"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_psutil().Process({arg0})'
+
+[[functions]]
+source_name = "process id exists"
+category = "module story"
+concepts = ["psutil pid check"]
+keywords = ["psutil", "pid_exists"]
+examples = ['Set present to process id exists using 1.']
+symbol_name = "stdlib.process_id_exists"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = '_ct_psutil().pid_exists({arg0})'
+
+[[functions]]
+source_name = "iter processes"
+category = "module story"
+concepts = ["psutil process iteration"]
+keywords = ["psutil", "process_iter"]
+examples = ['Set processes to iter processes.']
+symbol_name = "stdlib.iter_processes"
+parameter_types = []
+return_type = "iterable[unknown]"
+python_expression = 'list(_ct_psutil().process_iter())'
+
+[[functions]]
+source_name = "wait processes"
+category = "module story"
+concepts = ["psutil wait_procs"]
+keywords = ["psutil", "wait_procs"]
+examples = ['Set results to wait processes using processes.']
+symbol_name = "stdlib.wait_processes"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(_ct_psutil().wait_procs({arg0}))'
+
+[[functions]]
+source_name = "wait processes timeout"
+category = "module story"
+concepts = ["psutil wait_procs timeout"]
+keywords = ["psutil", "wait_procs"]
+examples = ['Set results to wait processes timeout using processes and 5.']
+symbol_name = "stdlib.wait_processes_timeout"
+parameter_types = ["unknown", "unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'list(_ct_psutil().wait_procs({arg0}, timeout={arg1}))'
+
+[[functions]]
+source_name = "process status running"
+category = "module story"
+concepts = ["psutil.STATUS_RUNNING constant"]
+keywords = ["psutil", "STATUS_RUNNING"]
+examples = ['Set status to process status running.']
+symbol_name = "stdlib.process_status_running"
+parameter_types = []
+return_type = "string"
+python_expression = '_ct_psutil().STATUS_RUNNING'
+
+[[functions]]
+source_name = "process status sleeping"
+category = "module story"
+concepts = ["psutil.STATUS_SLEEPING constant"]
+keywords = ["psutil", "STATUS_SLEEPING"]
+examples = ['Set status to process status sleeping.']
+symbol_name = "stdlib.process_status_sleeping"
+parameter_types = []
+return_type = "string"
+python_expression = '_ct_psutil().STATUS_SLEEPING'
+
+[[functions]]
+source_name = "process status zombie"
+category = "module story"
+concepts = ["psutil.STATUS_ZOMBIE constant"]
+keywords = ["psutil", "STATUS_ZOMBIE"]
+examples = ['Set status to process status zombie.']
+symbol_name = "stdlib.process_status_zombie"
+parameter_types = []
+return_type = "string"
+python_expression = '_ct_psutil().STATUS_ZOMBIE'
+
+[[functions]]
+source_name = "process status stopped"
+category = "module story"
+concepts = ["psutil.STATUS_STOPPED constant"]
+keywords = ["psutil", "STATUS_STOPPED"]
+examples = ['Set status to process status stopped.']
+symbol_name = "stdlib.process_status_stopped"
+parameter_types = []
+return_type = "string"
+python_expression = '_ct_psutil().STATUS_STOPPED'
+
+[[functions]]
+source_name = "process status idle"
+category = "module story"
+concepts = ["psutil.STATUS_IDLE constant"]
+keywords = ["psutil", "STATUS_IDLE"]
+examples = ['Set status to process status idle.']
+symbol_name = "stdlib.process_status_idle"
+parameter_types = []
+return_type = "string"
+python_expression = '_ct_psutil().STATUS_IDLE'
+
+[[functions]]
+source_name = "process status disk sleep"
+category = "module story"
+concepts = ["psutil.STATUS_DISK_SLEEP constant"]
+keywords = ["psutil", "STATUS_DISK_SLEEP"]
+examples = ['Set status to process status disk sleep.']
+symbol_name = "stdlib.process_status_disk_sleep"
+parameter_types = []
+return_type = "string"
+python_expression = '_ct_psutil().STATUS_DISK_SLEEP'
+
+[[functions]]
+source_name = "process status waking"
+category = "module story"
+concepts = ["psutil.STATUS_WAKING constant"]
+keywords = ["psutil", "STATUS_WAKING"]
+examples = ['Set status to process status waking.']
+symbol_name = "stdlib.process_status_waking"
+parameter_types = []
+return_type = "string"
+python_expression = '_ct_psutil().STATUS_WAKING'
+
+[[functions]]
+source_name = "process error type"
+category = "module story"
+concepts = ["psutil.Error class"]
+keywords = ["psutil", "Error"]
+examples = ['Set kind to process error type.']
+symbol_name = "stdlib.process_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_psutil().Error'
+
+[[functions]]
+source_name = "process missing error type"
+category = "module story"
+concepts = ["psutil.NoSuchProcess class"]
+keywords = ["psutil", "NoSuchProcess"]
+examples = ['Set kind to process missing error type.']
+symbol_name = "stdlib.process_missing_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_psutil().NoSuchProcess'
+
+[[functions]]
+source_name = "process access error type"
+category = "module story"
+concepts = ["psutil.AccessDenied class"]
+keywords = ["psutil", "AccessDenied"]
+examples = ['Set kind to process access error type.']
+symbol_name = "stdlib.process_access_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_psutil().AccessDenied'
+
+[[functions]]
+source_name = "process timeout error type"
+category = "module story"
+concepts = ["psutil.TimeoutExpired class"]
+keywords = ["psutil", "TimeoutExpired"]
+examples = ['Set kind to process timeout error type.']
+symbol_name = "stdlib.process_timeout_error_type"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_psutil().TimeoutExpired'
+
+[[functions]]
+source_name = "process class"
+category = "module story"
+concepts = ["psutil.Process class"]
+keywords = ["psutil", "Process", "class"]
+examples = ['Set kind to process class.']
+symbol_name = "stdlib.process_class"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_psutil().Process'

@@ -73,7 +73,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "threading", "subprocess", "base64", "platform", "math", "contextvars",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
-    "signal", "fcntl", "importlib", "inspect",
+    "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -194,6 +194,11 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("os", "link"), ("os", "waitpid"), ("os", "mkdir"),
     ("logging.handlers", "RotatingFileHandler"),
     ("logging.handlers", "QueueHandler"), ("logging.handlers", "QueueListener"),
+    ("concurrent.futures", "ThreadPoolExecutor"), ("concurrent.futures", "ProcessPoolExecutor"),
+    ("concurrent.futures", "Future"), ("concurrent.futures", "as_completed"),
+    ("concurrent.futures", "wait"),
+    ("psutil", "Process"), ("psutil", "pid_exists"), ("psutil", "process_iter"),
+    ("psutil", "wait_procs"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -241,6 +246,21 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("argparse", "ArgumentDefaultsHelpFormatter"): "argument defaults help formatter",
     ("argparse", "SUPPRESS"): "suppress default",
     ("argparse", "REMAINDER"): "remainder option",
+    ("concurrent.futures", "FIRST_COMPLETED"): "first completed wait",
+    ("concurrent.futures", "FIRST_EXCEPTION"): "first exception wait",
+    ("concurrent.futures", "ALL_COMPLETED"): "all completed wait",
+    ("psutil", "Process"): "process class",
+    ("psutil", "Error"): "process error type",
+    ("psutil", "NoSuchProcess"): "process missing error type",
+    ("psutil", "AccessDenied"): "process access error type",
+    ("psutil", "TimeoutExpired"): "process timeout error type",
+    ("psutil", "STATUS_RUNNING"): "process status running",
+    ("psutil", "STATUS_SLEEPING"): "process status sleeping",
+    ("psutil", "STATUS_ZOMBIE"): "process status zombie",
+    ("psutil", "STATUS_STOPPED"): "process status stopped",
+    ("psutil", "STATUS_IDLE"): "process status idle",
+    ("psutil", "STATUS_DISK_SLEEP"): "process status disk sleep",
+    ("psutil", "STATUS_WAKING"): "process status waking",
     ("inspect", "Parameter"): "parameter class",
     ("inspect.Parameter", "empty"): "parameter empty",
     ("inspect.Parameter", "POSITIONAL_ONLY"): "positional only parameter kind",
@@ -546,6 +566,32 @@ def _module_call_shape(
         return "new bounded semaphore", arguments
     if key == ("threading", "Thread") and count == 5:
         return "new thread", arguments
+    if key == ("concurrent.futures", "ThreadPoolExecutor") and count == 0:
+        return "new thread pool executor", []
+    if key == ("concurrent.futures", "ThreadPoolExecutor") and count == 1:
+        return "new thread pool executor workers", arguments
+    if key == ("concurrent.futures", "ProcessPoolExecutor") and count == 0:
+        return "new process pool executor", []
+    if key == ("concurrent.futures", "ProcessPoolExecutor") and count == 1:
+        return "new process pool executor workers", arguments
+    if key == ("concurrent.futures", "Future") and count == 0:
+        return "new future", []
+    if key == ("concurrent.futures", "as_completed") and count == 1:
+        return "completed futures", arguments
+    if key == ("concurrent.futures", "wait") and count == 1:
+        return "wait futures", arguments
+    if key == ("psutil", "Process") and count == 0:
+        return "new process handle", []
+    if key == ("psutil", "Process") and count == 1:
+        return "new process handle by pid", arguments
+    if key == ("psutil", "pid_exists") and count == 1:
+        return "process id exists", arguments
+    if key == ("psutil", "process_iter") and count == 0:
+        return "iter processes", []
+    if key == ("psutil", "wait_procs") and count == 1:
+        return "wait processes", arguments
+    if key == ("psutil", "wait_procs") and count == 2:
+        return "wait processes timeout", arguments
     if key == ("os", "mkdir") and count == 1:
         return "make directory at path", arguments
     if key == ("os", "link") and count == 2:
@@ -5663,6 +5709,10 @@ def _render_expression(
                   ("importlib.metadata", "entry_points"),
                   ("inspect", "signature"),
                   ("logging.handlers", "RotatingFileHandler"),
+                  ("concurrent.futures", "ThreadPoolExecutor"),
+                  ("concurrent.futures", "ProcessPoolExecutor"),
+                  ("concurrent.futures", "as_completed"),
+                  ("concurrent.futures", "wait"),
               }
               and bool(expression.keywords))
             or (module_parts is not None
@@ -5690,6 +5740,10 @@ def _render_expression(
                 ("importlib.metadata", "entry_points"): "import entry points options",
                 ("inspect", "signature"): "callable signature options",
                 ("logging.handlers", "RotatingFileHandler"): "new rotating file handler options",
+                ("concurrent.futures", "ThreadPoolExecutor"): "new thread pool executor options",
+                ("concurrent.futures", "ProcessPoolExecutor"): "new process pool executor options",
+                ("concurrent.futures", "as_completed"): "completed futures options",
+                ("concurrent.futures", "wait"): "wait futures options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,
@@ -5698,6 +5752,8 @@ def _render_expression(
                 ("importlib.util", "spec_from_file_location"): 2,
                 ("inspect", "signature"): 1,
                 ("logging.handlers", "RotatingFileHandler"): 1,
+                ("concurrent.futures", "as_completed"): 1,
+                ("concurrent.futures", "wait"): 1,
             }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -8049,6 +8105,10 @@ def _render_expression_with_prelude(
                   ("importlib.metadata", "entry_points"),
                   ("inspect", "signature"),
                   ("logging.handlers", "RotatingFileHandler"),
+                  ("concurrent.futures", "ThreadPoolExecutor"),
+                  ("concurrent.futures", "ProcessPoolExecutor"),
+                  ("concurrent.futures", "as_completed"),
+                  ("concurrent.futures", "wait"),
               }
               and bool(expression.keywords))
             or (module_parts is not None
@@ -8076,6 +8136,10 @@ def _render_expression_with_prelude(
                 ("importlib.metadata", "entry_points"): "import entry points options",
                 ("inspect", "signature"): "callable signature options",
                 ("logging.handlers", "RotatingFileHandler"): "new rotating file handler options",
+                ("concurrent.futures", "ThreadPoolExecutor"): "new thread pool executor options",
+                ("concurrent.futures", "ProcessPoolExecutor"): "new process pool executor options",
+                ("concurrent.futures", "as_completed"): "completed futures options",
+                ("concurrent.futures", "wait"): "wait futures options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,
@@ -8084,6 +8148,8 @@ def _render_expression_with_prelude(
                 ("importlib.util", "spec_from_file_location"): 2,
                 ("inspect", "signature"): 1,
                 ("logging.handlers", "RotatingFileHandler"): 1,
+                ("concurrent.futures", "as_completed"): 1,
+                ("concurrent.futures", "wait"): 1,
             }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
