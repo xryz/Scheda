@@ -404,6 +404,8 @@ _BUILTIN_HELPER_LINES: list[str] = []
 _BUILTIN_HELPER_REFS: dict[str, str] = {}
 _ASSIGNED_NAMES: set[str] = set()
 _PARAMETER_NAMES: set[str] = set()
+_CLASS_METHOD_NAMES: set[str] = set()
+_METHOD_SIGNATURES: dict[str, LocalFunctionSignature] = {}
 _MODULE_LEVEL_NAMES: set[str] = set()
 _MODULE_STRING_CONSTANTS: dict[str, str] = {}
 
@@ -485,6 +487,12 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
     _LAMBDA_COUNTER = 0
     _ASSIGNED_NAMES.clear()
     _ASSIGNED_NAMES.update(_collect_assigned_names(tree))
+    _CLASS_METHOD_NAMES.clear()
+    for class_node in ast.walk(tree):
+        if isinstance(class_node, ast.ClassDef):
+            for class_child in class_node.body:
+                if isinstance(class_child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    _CLASS_METHOD_NAMES.add(class_child.name)
     _MODULE_LEVEL_NAMES.clear()
     for top_statement in tree.body:
         if isinstance(top_statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -517,6 +525,11 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
                 )
     unsupported: list[UnsupportedPattern] = []
     local_function_signatures = _collect_local_function_signatures(tree)
+    class_constructors, class_methods = _collect_class_signatures(tree)
+    for class_name, constructor_signature in class_constructors.items():
+        local_function_signatures.setdefault(class_name, constructor_signature)
+    _METHOD_SIGNATURES.clear()
+    _METHOD_SIGNATURES.update(class_methods)
     _PARAMETER_NAMES.clear()
     for function_statement in ast.walk(tree):
         if not isinstance(function_statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -637,6 +650,189 @@ def generated_cleartext_error(cleartext: str) -> str | None:
     return None
 
 
+def _render_class_statement(
+    *,
+    statement: ast.ClassDef,
+    unsupported: list[UnsupportedPattern],
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    if statement.decorator_list:
+        _add_unsupported(
+            unsupported,
+            statement,
+            "Class decorators are not supported in transpile subset.",
+        )
+        return None
+    if statement.keywords:
+        _add_unsupported(
+            unsupported,
+            statement,
+            "Class keyword arguments are not supported in transpile subset.",
+        )
+        return None
+    for base in statement.bases:
+        if not (isinstance(base, ast.Name) and base.id == "object"):
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Class inheritance is not supported in transpile subset.",
+            )
+            return None
+
+    defaults: dict[str, ast.expr] = {}
+    field_order: list[str] = []
+    members: list[ast.FunctionDef] = []
+    for child in statement.body:
+        if isinstance(child, ast.Pass):
+            continue
+        if (isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant)
+                and isinstance(child.value.value, str)):
+            continue
+        if isinstance(child, ast.Assign):
+            if len(child.targets) != 1 or not isinstance(child.targets[0], ast.Name):
+                _add_unsupported(
+                    unsupported,
+                    child,
+                    "Class attribute assignment is not in the supported Python subset.",
+                )
+                return None
+            target_name = child.targets[0].id
+            if target_name.startswith("__") and target_name.endswith("__"):
+                _add_unsupported(
+                    unsupported,
+                    child,
+                    "Class special attributes are not supported in transpile subset.",
+                )
+                return None
+            if target_name not in field_order:
+                field_order.append(target_name)
+            defaults[target_name] = child.value
+            continue
+        if isinstance(child, ast.AnnAssign):
+            if not isinstance(child.target, ast.Name) or child.simple == 0:
+                _add_unsupported(
+                    unsupported,
+                    child,
+                    "Class attribute annotation is not in the supported Python subset.",
+                )
+                return None
+            target_name = child.target.id
+            if target_name not in field_order:
+                field_order.append(target_name)
+            if child.value is not None:
+                defaults[target_name] = child.value
+            continue
+        if isinstance(child, ast.FunctionDef):
+            if child.decorator_list:
+                _add_unsupported(
+                    unsupported,
+                    child,
+                    "Function decorators are not supported in transpile subset.",
+                )
+                return None
+            members.append(child)
+            continue
+        _add_unsupported(
+            unsupported,
+            child,
+            "Class body statement is not in the supported Python subset.",
+        )
+        return None
+
+    for member in members:
+        arguments = member.args
+        if (arguments.posonlyargs or arguments.kwonlyargs
+                or arguments.vararg is not None or arguments.kwarg is not None
+                or any(default is not None for default in arguments.kw_defaults)):
+            _add_unsupported(
+                unsupported,
+                member,
+                "Method parameters with keyword-only or varargs are not supported in transpile subset.",
+            )
+            return None
+        if not arguments.args or arguments.args[0].arg != "self":
+            _add_unsupported(
+                unsupported,
+                member,
+                "Methods must take `self` as the first parameter in transpile subset.",
+            )
+            return None
+
+    for member in members:
+        for node in ast.walk(member):
+            if (isinstance(node, ast.Attribute)
+                    and isinstance(node.ctx, ast.Store)
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id == "self"
+                    and node.attr not in field_order):
+                field_order.append(node.attr)
+
+    if not field_order and not members:
+        _add_unsupported(
+            unsupported,
+            statement,
+            "Classes need at least one field or method in transpile subset.",
+        )
+        return None
+
+    lines = [f"{prefix}Class {statement.name}:"]
+    member_prefix = prefix + "  "
+    for field_name in field_order:
+        default_node = defaults.get(field_name)
+        if default_node is None:
+            lines.append(f"{member_prefix}Field {field_name} as unknown.")
+            continue
+        rendered_default = _render_expression(default_node, local_function_signatures)
+        if rendered_default is None or _has_nesting_hazard(rendered_default):
+            _add_unsupported(
+                unsupported,
+                statement,
+                f"Default value of field `{field_name}` is not in the supported Python subset.",
+            )
+            return None
+        lines.append(
+            f"{member_prefix}Field {field_name} as unknown, "
+            f"default {rendered_default}."
+        )
+
+    constructor = next((member for member in members if member.name == "__init__"), None)
+    ordered_members = ([constructor] if constructor is not None else []) + [
+        member for member in members if member is not constructor
+    ]
+    for member in ordered_members:
+        if member is constructor:
+            lines.append(f"{member_prefix}When created:")
+        else:
+            lines.append(f"{member_prefix}To {member.name}:")
+        for argument in member.args.args[1:]:
+            lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
+        body_lines: list[str] = []
+        for body_statement in member.body:
+            if isinstance(body_statement, ast.Pass):
+                continue
+            if (isinstance(body_statement, ast.Expr)
+                    and isinstance(body_statement.value, ast.Constant)
+                    and isinstance(body_statement.value.value, str)):
+                continue
+            rendered_body = _render_statement(
+                statement=body_statement,
+                unsupported=unsupported,
+                indent=indent + 2,
+                in_function=True,
+                local_function_signatures=local_function_signatures,
+            )
+            if rendered_body is None:
+                continue
+            body_lines.extend(rendered_body)
+        if not body_lines:
+            body_lines.append(f"{member_prefix}  Set __ct_noop_{member.lineno} to 0.")
+        lines.extend(body_lines)
+    return lines
+
+
 def _render_statement(
     *,
     statement: ast.stmt,
@@ -707,11 +903,9 @@ def _render_statement(
                     )
                     return None
                 prelude, expression = lowered
-            attribute = json.dumps(target.attr, ensure_ascii=False)
             return [
                 *prelude,
-                f"{prefix}Set {object_name} to set property using {object_name} "
-                f"and {attribute} and {expression}.",
+                f"{prefix}Set property {target.attr} on {object_name} to {expression}.",
             ]
         if len(statement.targets) == 1 and isinstance(
             statement.targets[0], ast.Subscript
@@ -942,6 +1136,78 @@ def _render_statement(
         return [f"{prefix}Set {statement.target.id} to {expression}."]
 
     if isinstance(statement, ast.AugAssign):
+        if isinstance(statement.target, ast.Attribute):
+            attribute_target = statement.target
+            lines: list[str] = []
+            base_text = _render_expression(
+                attribute_target.value, local_function_signatures
+            )
+            if base_text is None:
+                lowered_base = _render_expression_with_prelude(
+                    statement=statement, expression=attribute_target.value,
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_base is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Augmented assignment target is not in the supported Python subset.",
+                    )
+                    return None
+                base_prelude, base_text = lowered_base
+                lines.extend(base_prelude)
+            if _has_nesting_hazard(base_text):
+                base_temp = f"__ct_aug_base_{statement.lineno}_{statement.col_offset}"
+                lines.append(f"{prefix}Set {base_temp} to {base_text}.")
+                base_text = base_temp
+            current_temp = f"__ct_aug_{statement.lineno}_{statement.col_offset}"
+            lines.append(
+                f"{prefix}Set {current_temp} to property {attribute_target.attr} "
+                f"on {base_text}."
+            )
+            right_text = _render_expression(statement.value, local_function_signatures)
+            if right_text is None or _has_nesting_hazard(right_text):
+                lowered_right = _render_expression_with_prelude(
+                    statement=statement, expression=statement.value,
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_right is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Augmented assignment value is not in the supported Python subset.",
+                    )
+                    return None
+                right_prelude, right_text = lowered_right
+                lines.extend(right_prelude)
+                if _has_nesting_hazard(right_text):
+                    right_temp = f"__ct_aug_right_{statement.lineno}_{statement.col_offset}"
+                    lines.append(f"{prefix}Set {right_temp} to {right_text}.")
+                    right_text = right_temp
+            operator = _binop_word(statement.op)
+            if operator is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Unsupported augmented assignment operator.",
+                )
+                return None
+            if isinstance(statement.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+                lines.append(
+                    f"{prefix}Set {current_temp} to {current_temp} {operator} {right_text}."
+                )
+            else:
+                lines.append(
+                    f"{prefix}Set {current_temp} to {operator} using "
+                    f"{current_temp} and {right_text}."
+                )
+            lines.append(
+                f"{prefix}Set property {attribute_target.attr} on {base_text} "
+                f"to {current_temp}."
+            )
+            return lines
         if not isinstance(statement.target, ast.Name):
             _add_unsupported(
                 unsupported,
@@ -1145,6 +1411,8 @@ def _render_statement(
             )
             if conditional is not None:
                 return conditional
+        if statement.value is None:
+            return [f"{prefix}return nil."]
         rendered = _render_expression(statement.value, local_function_signatures)
         if rendered is None:
             lowered = _render_expression_with_prelude(
@@ -1632,6 +1900,16 @@ def _render_statement(
 
     if isinstance(statement, ast.Continue):
         return [f"{prefix}continue."]
+
+    if isinstance(statement, ast.ClassDef):
+        return _render_class_statement(
+            statement=statement,
+            unsupported=unsupported,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
 
     _add_unsupported(
         unsupported,
@@ -2157,6 +2435,17 @@ def _render_expression(
                     return None
                 rendered_args.append(f"{keyword.arg} as {rendered}")
             if not expression.keywords:
+                method_signature = _METHOD_SIGNATURES.get(expression.func.attr)
+                if method_signature is not None:
+                    expanded_method_args = _apply_local_function_defaults(
+                        signature=method_signature,
+                        rendered_args=rendered_args,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if expanded_method_args is None:
+                        return None
+                    rendered_args = expanded_method_args
+            if not expression.keywords and expression.func.attr not in _CLASS_METHOD_NAMES:
                 if (isinstance(expression.func.value, ast.Name)
                         and expression.func.value.id in _COMPILED_PATTERN_NAMES):
                     pattern_helper = _pattern_method_helper(
@@ -2185,9 +2474,9 @@ def _render_expression(
                 )
                 if lowered_method is not None:
                     return lowered_method
-                if expression.func.attr in {
+                if (expression.func.attr in {
                     "search", "match", "fullmatch", "findall", "finditer", "sub",
-                }:
+                } and expression.func.attr not in _CLASS_METHOD_NAMES):
                     pattern_helper = _pattern_method_helper(
                         expression.func.attr, len(rendered_args)
                     )
@@ -2437,9 +2726,8 @@ def _render_nested_target_assignment(
         lines.append(f"{prefix}Set {value_temp} to {value_text}.")
         value_text = value_temp
     if isinstance(target, ast.Attribute):
-        attribute = json.dumps(target.attr, ensure_ascii=False)
         lines.append(
-            f"{prefix}Set {base} to set property using {base} and {attribute} and {value_text}."
+            f"{prefix}Set property {target.attr} on {base} to {value_text}."
         )
         return lines
     if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
@@ -3465,7 +3753,7 @@ def _render_expression_with_prelude(
                 prelude.extend(kw_prelude)
                 prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
                 rendered_args.append(f"{keyword.arg} as {kw_temp}")
-            if not expanded_keywords:
+            if not expanded_keywords and expression.func.attr not in _CLASS_METHOD_NAMES:
                 if (isinstance(expression.func.value, ast.Name)
                         and expression.func.value.id in _COMPILED_PATTERN_NAMES):
                     pattern_helper = _pattern_method_helper(
@@ -4567,6 +4855,40 @@ def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunct
             required_positional_count=positional_count - len(default_values),
         )
     return signatures
+
+
+def _collect_class_signatures(
+    tree: ast.Module,
+) -> tuple[dict[str, LocalFunctionSignature], dict[str, LocalFunctionSignature]]:
+    constructors: dict[str, LocalFunctionSignature] = {}
+    methods: dict[str, LocalFunctionSignature] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for child in node.body:
+            if not isinstance(child, ast.FunctionDef):
+                continue
+            arguments = child.args
+            if (arguments.posonlyargs or arguments.kwonlyargs
+                    or arguments.vararg is not None or arguments.kwarg is not None):
+                continue
+            parameters = arguments.args[1:]
+            parameter_names = tuple(argument.arg for argument in parameters)
+            default_values = tuple(arguments.defaults)
+            if len(default_values) > len(parameter_names):
+                continue
+            signature = LocalFunctionSignature(
+                parameter_names=parameter_names,
+                required_parameter_count=len(parameter_names) - len(default_values),
+                default_values=default_values,
+                positional_parameter_count=len(parameter_names),
+                required_positional_count=len(parameter_names) - len(default_values),
+            )
+            if child.name == "__init__":
+                constructors.setdefault(node.name, signature)
+            elif child.name not in methods:
+                methods[child.name] = signature
+    return constructors, methods
 
 
 def _apply_local_function_defaults(

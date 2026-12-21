@@ -533,11 +533,12 @@ class TypeChecker:
             if current_return is not None:
                 return_types.append(current_return)
         if is_constructor:
-            if return_types:
-                raise type_error(
-                    "`When created:` must not return a value.",
-                    member.span,
-                )
+            for return_type in return_types:
+                if return_type != "object":
+                    raise type_error(
+                        "`When created:` must not return a value.",
+                        member.span,
+                    )
             return
         signature = self._class_methods[class_def.name][member.name]
         self._class_methods[class_def.name][member.name] = FunctionSignature(
@@ -673,6 +674,10 @@ class TypeChecker:
                     expression.method_name
                 )
                 if method_signature is None:
+                    if expression.method_name in self._class_fields[collection_type]:
+                        for argument in expression.arguments:
+                            self._check_expression(argument, env, functions)
+                        return self._remember_expression_type(expression, "unknown")
                     raise type_error(
                         f"`{collection_type}` has no method `{expression.method_name}`.",
                         expression.span,

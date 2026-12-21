@@ -564,7 +564,7 @@ def test_transpile_python_source_supports_attribute_assignment() -> None:
 
     assert result.unsupported == ()
     assert "using reverse." in result.cleartext
-    assert 'Set payload to set property using payload and "status" and "ready".' in result.cleartext
+    assert 'Set property status on payload to "ready".' in result.cleartext
 
 
 def test_transpile_python_source_supports_set_literals_and_set_comprehensions() -> None:
@@ -1811,3 +1811,74 @@ def test_transpile_python_source_joins_lists_with_literals_and_comprehensions() 
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["grow"]([0], [2, 3]) == [0, 2, 3, 1]
+
+
+def test_transpile_python_source_lowers_classes_and_runs() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "class Point:\n"
+        "    ORIGIN = 0\n"
+        "\n"
+        "    def __init__(self, x, y=0):\n"
+        "        self.x = x\n"
+        "        self.y = y\n"
+        "\n"
+        "    def shift(self, dx):\n"
+        "        self.x += dx\n"
+        "        return self\n"
+        "\n"
+        "    def total(self):\n"
+        "        return self.x + self.y\n"
+        "\n"
+        "def run():\n"
+        "    p = Point(1)\n"
+        "    p.shift(2)\n"
+        "    return p.total()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Class Point:" in result.cleartext
+    assert "  Field ORIGIN as unknown, default 0." in result.cleartext
+    assert "  Field x as unknown." in result.cleartext
+    assert "  Field y as unknown." in result.cleartext
+    assert "  When created:" in result.cleartext
+    assert "    expect x as unknown." in result.cleartext
+    assert "    expect y as unknown." in result.cleartext
+    assert "    Set property x on self to x." in result.cleartext
+    assert "  To shift:" in result.cleartext
+    assert "    Set property x on self to __ct_aug_9_8." in result.cleartext
+    assert "    return self." in result.cleartext
+    assert "  To total:" in result.cleartext
+    assert "  Set p to Point using 1, 0." in result.cleartext
+    assert "  Call method shift on p with 2." in result.cleartext
+    assert "  return method total on p." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 3
+
+
+def test_transpile_python_source_refuses_decorated_and_inherited_classes() -> None:
+    decorated = transpile_python_source(
+        "@dataclass\n"
+        "class Point:\n"
+        "    x: int\n"
+    )
+    assert any(
+        "Class decorators" in pattern.message for pattern in decorated.unsupported
+    )
+
+    inherited = transpile_python_source(
+        "class Base:\n"
+        "    def run(self):\n"
+        "        return 1\n"
+        "\n"
+        "class Child(Base):\n"
+        "    def run(self):\n"
+        "        return 2\n"
+    )
+    assert any(
+        "Class inheritance" in pattern.message for pattern in inherited.unsupported
+    )
