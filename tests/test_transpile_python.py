@@ -2621,6 +2621,35 @@ def test_transpile_python_source_lowers_parameter_empty_link_waitpid_and_logging
     assert namespace["run"]() == [True, True, True, True, True]
 
 
+def test_transpile_python_source_lowers_dynamic_method_kwargs() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import argparse\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    values = {\"a\": 1}\n"
+        "    target = {\"base\": 0}\n"
+        "    target.update(**values)\n"
+        "    target.update(**values, d=4)\n"
+        "    parser = argparse.ArgumentParser()\n"
+        "    kwargs = {\"help\": \"value\"}\n"
+        "    parser.add_argument(\"--x\", **kwargs)\n"
+        "    options = parser.parse_args([\"--x\", \"5\"])\n"
+        "    return [target, options.x]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "call method with options using" in result.cleartext
+    assert "map merge all using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [{"base": 0, "a": 1, "d": 4}, "5"]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

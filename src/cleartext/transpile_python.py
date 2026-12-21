@@ -6857,6 +6857,97 @@ def _render_atomic_expression_with_prelude(
     return prelude, temp
 
 
+def _render_dynamic_method_call_prelude(
+    *,
+    statement: ast.stmt,
+    expression: ast.Call,
+    recv_temp: str,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    prelude: list[str],
+    line: int,
+    col: int,
+) -> str | None:
+    expanded_arguments: list[ast.expr] = []
+    for argument in expression.args:
+        if isinstance(argument, ast.Starred):
+            if isinstance(argument.value, (ast.List, ast.Tuple)):
+                expanded_arguments.extend(argument.value.elts)
+            else:
+                return None
+        else:
+            expanded_arguments.append(argument)
+    temp_index = 0
+
+    def hoist(node: ast.expr) -> str | None:
+        nonlocal temp_index
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=node, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        lowered_prelude, lowered_text = lowered
+        prelude.extend(lowered_prelude)
+        temp_name = f"__ct_arg_{line}_{col}_{temp_index}"
+        temp_index += 1
+        prelude.append(f"{prefix}Set {temp_name} to {lowered_text}.")
+        return temp_name
+
+    positional_temps: list[str] = []
+    for argument in expanded_arguments:
+        hoisted = hoist(argument)
+        if hoisted is None:
+            return None
+        positional_temps.append(hoisted)
+    chunks: list[str] = []
+    pending: list[str] = []
+    for keyword in expression.keywords:
+        hoisted = hoist(keyword.value)
+        if hoisted is None:
+            return None
+        if keyword.arg is None:
+            if pending:
+                literal_temp = f"__ct_arg_{line}_{col}_{temp_index}_kwl"
+                temp_index += 1
+                prelude.append(
+                    f"{prefix}Set {literal_temp} to "
+                    + "{" + ", ".join(pending) + "}."
+                )
+                chunks.append(literal_temp)
+                pending = []
+            chunks.append(hoisted)
+        else:
+            pending.append(f"{json.dumps(keyword.arg)}: {hoisted}")
+    if pending:
+        literal_temp = f"__ct_arg_{line}_{col}_{temp_index}_kwl"
+        temp_index += 1
+        prelude.append(
+            f"{prefix}Set {literal_temp} to "
+            + "{" + ", ".join(pending) + "}."
+        )
+        chunks.append(literal_temp)
+    if not chunks:
+        options_text = "{}"
+    elif len(chunks) == 1:
+        options_text = chunks[0]
+    else:
+        merged_temp = f"__ct_arg_{line}_{col}_{temp_index}_kwo"
+        prelude.append(
+            f"{prefix}Set {merged_temp} to map merge all using ["
+            + ", ".join(chunks) + "]."
+        )
+        options_text = merged_temp
+    return "call method with options using " + _join_call_arguments([
+        recv_temp,
+        json.dumps(expression.func.attr),
+        "[" + ", ".join(positional_temps) + "]",
+        options_text,
+    ])
+
+
 def _render_expression_with_prelude(
     *,
     statement: ast.stmt,
@@ -8853,6 +8944,28 @@ def _render_expression_with_prelude(
                     f"method {expression.func.attr} on {recv_temp} with "
                     + _join_call_arguments(variadic_method_texts)
                 )
+            if any(
+                keyword.arg is None
+                and not (
+                    isinstance(keyword.value, ast.Dict)
+                    and all(
+                        isinstance(key, ast.Constant)
+                        and isinstance(key.value, str)
+                        for key in keyword.value.keys
+                    )
+                )
+                for keyword in expression.keywords
+            ):
+                dynamic_method_call = _render_dynamic_method_call_prelude(
+                    statement=statement, expression=expression,
+                    recv_temp=recv_temp, prefix=prefix, indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    prelude=prelude, line=line, col=col,
+                )
+                if dynamic_method_call is None:
+                    return None
+                return prelude, dynamic_method_call
             expanded = _expand_call_spreads(expression)
             if expanded is None:
                 return None
