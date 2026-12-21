@@ -191,7 +191,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("inspect", "isawaitable"), ("inspect", "iscoroutinefunction"),
     ("inspect", "iscoroutine"), ("inspect", "isfunction"), ("inspect", "isclass"),
     ("inspect", "ismodule"), ("inspect", "getattr_static"),
-    ("os", "link"), ("os", "waitpid"),
+    ("os", "link"), ("os", "waitpid"), ("os", "mkdir"),
     ("logging.handlers", "RotatingFileHandler"),
     ("logging.handlers", "QueueHandler"), ("logging.handlers", "QueueListener"),
 })
@@ -546,6 +546,8 @@ def _module_call_shape(
         return "new bounded semaphore", arguments
     if key == ("threading", "Thread") and count == 5:
         return "new thread", arguments
+    if key == ("os", "mkdir") and count == 1:
+        return "make directory at path", arguments
     if key == ("os", "link") and count == 2:
         return "link path", arguments
     if key == ("os", "waitpid") and count == 2:
@@ -8094,10 +8096,9 @@ def _render_expression_with_prelude(
                 option_index += 1
                 option_prelude.append(f"{prefix}Set {option_temp} to {argument_text}.")
                 option_texts.append(option_temp)
-            option_entries: list[str] = []
+            option_chunks: list[str] = []
+            option_pending: list[str] = []
             for option_keyword in expression.keywords:
-                if option_keyword.arg is None:
-                    return None
                 lowered_option_value = _render_expression_with_prelude(
                     statement=statement, expression=option_keyword.value, prefix=prefix,
                     indent=indent, in_function=in_function,
@@ -8110,12 +8111,41 @@ def _render_expression_with_prelude(
                 option_temp = f"__ct_arg_{line}_{col}_{option_index}"
                 option_index += 1
                 option_prelude.append(f"{prefix}Set {option_temp} to {option_value_text}.")
-                option_entries.append(
-                    f"{json.dumps(option_keyword.arg)}: {option_temp}"
+                if option_keyword.arg is None:
+                    if option_pending:
+                        option_literal_temp = f"__ct_arg_{line}_{col}_{option_index}_kwl"
+                        option_prelude.append(
+                            f"{prefix}Set {option_literal_temp} to "
+                            + "{" + ", ".join(option_pending) + "}."
+                        )
+                        option_chunks.append(option_literal_temp)
+                        option_pending = []
+                    option_chunks.append(option_temp)
+                else:
+                    option_pending.append(
+                        f"{json.dumps(option_keyword.arg)}: {option_temp}"
+                    )
+            if option_pending:
+                option_literal_temp = f"__ct_arg_{line}_{col}_kwl"
+                option_prelude.append(
+                    f"{prefix}Set {option_literal_temp} to "
+                    + "{" + ", ".join(option_pending) + "}."
                 )
+                option_chunks.append(option_literal_temp)
+            if not option_chunks:
+                option_map_text = "{}"
+            elif len(option_chunks) == 1:
+                option_map_text = option_chunks[0]
+            else:
+                option_merge_temp = f"__ct_arg_{line}_{col}_kwo"
+                option_prelude.append(
+                    f"{prefix}Set {option_merge_temp} to map merge all using ["
+                    + ", ".join(option_chunks) + "]."
+                )
+                option_map_text = option_merge_temp
             prelude.extend(option_prelude)
             return prelude, helper_name + " using " + _join_call_arguments(
-                [*option_texts, _render_option_map(option_entries)]
+                [*option_texts, option_map_text]
             )
         if module_parts == ("sqlite3", "connect"):
             if (len(expression.args) != 1
@@ -8269,12 +8299,11 @@ def _render_expression_with_prelude(
                 rendered_subprocess_command = command_temp
             else:
                 rendered_subprocess_command = "nil"
-            subprocess_option_entries: list[str] = []
+            subprocess_chunks: list[str] = []
+            subprocess_pending: list[str] = []
             for subprocess_index, subprocess_keyword in enumerate(
                 expression.keywords, start=1
             ):
-                if subprocess_keyword.arg is None:
-                    return None
                 lowered_subprocess_option = _render_expression_with_prelude(
                     statement=statement, expression=subprocess_keyword.value, prefix=prefix,
                     indent=indent, in_function=in_function,
@@ -8288,10 +8317,38 @@ def _render_expression_with_prelude(
                 subprocess_prelude.append(
                     f"{prefix}Set {option_temp} to {option_text}."
                 )
-                subprocess_option_entries.append(
-                    f"{json.dumps(subprocess_keyword.arg)}: {option_temp}"
+                if subprocess_keyword.arg is None:
+                    if subprocess_pending:
+                        literal_temp = f"__ct_arg_{line}_{col}_{subprocess_index}_kwl"
+                        subprocess_prelude.append(
+                            f"{prefix}Set {literal_temp} to "
+                            + "{" + ", ".join(subprocess_pending) + "}."
+                        )
+                        subprocess_chunks.append(literal_temp)
+                        subprocess_pending = []
+                    subprocess_chunks.append(option_temp)
+                else:
+                    subprocess_pending.append(
+                        f"{json.dumps(subprocess_keyword.arg)}: {option_temp}"
+                    )
+            if subprocess_pending:
+                literal_temp = f"__ct_arg_{line}_{col}_kwl"
+                subprocess_prelude.append(
+                    f"{prefix}Set {literal_temp} to "
+                    + "{" + ", ".join(subprocess_pending) + "}."
                 )
-            subprocess_options = "{" + ", ".join(subprocess_option_entries) + "}"
+                subprocess_chunks.append(literal_temp)
+            if not subprocess_chunks:
+                subprocess_options = "{}"
+            elif len(subprocess_chunks) == 1:
+                subprocess_options = subprocess_chunks[0]
+            else:
+                merge_temp = f"__ct_arg_{line}_{col}_kwo"
+                subprocess_prelude.append(
+                    f"{prefix}Set {merge_temp} to map merge all using ["
+                    + ", ".join(subprocess_chunks) + "]."
+                )
+                subprocess_options = merge_temp
             prelude.extend(subprocess_prelude)
             return prelude, subprocess_helper + " using " + _join_call_arguments(
                 [rendered_subprocess_command, subprocess_options]

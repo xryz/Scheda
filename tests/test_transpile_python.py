@@ -2650,6 +2650,40 @@ def test_transpile_python_source_lowers_dynamic_method_kwargs() -> None:
     assert namespace["run"]() == [{"base": 0, "a": 1, "d": 4}, "5"]
 
 
+def test_transpile_python_source_lowers_options_map_spreads() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import os\n"
+        "import subprocess\n"
+        "import sys\n"
+        "import tempfile\n"
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    extra = {\"capture_output\": True, \"text\": True}\n"
+        "    done = subprocess.run([sys.executable, \"-c\", \"print('hi')\"], **extra)\n"
+        "    with tempfile.TemporaryDirectory() as d:\n"
+        "        path = Path(d) / \"a\"\n"
+        "        os.mkdir(path)\n"
+        "        options = {\"exist_ok\": True}\n"
+        "        os.makedirs(path, **options)\n"
+        "        present = os.path.isdir(path)\n"
+        "    return [done.stdout.strip(), present]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "run process using" in result.cleartext
+    assert "make directories using" in result.cleartext
+    assert "make directory at path using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["hi", True]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

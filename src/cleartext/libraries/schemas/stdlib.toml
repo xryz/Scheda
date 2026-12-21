@@ -6243,3 +6243,14 @@ symbol_name = "stdlib.no_hang_flag"
 parameter_types = []
 return_type = "integer"
 python_expression = 'os.WNOHANG'
+
+[[functions]]
+source_name = "make directory at path"
+category = "module story"
+concepts = ["create single directory"]
+keywords = ["os", "mkdir"]
+examples = ["Call make directory at path using path."]
+symbol_name = "stdlib.make_directory_at_path"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = '(os.mkdir({arg0}) or True)'
