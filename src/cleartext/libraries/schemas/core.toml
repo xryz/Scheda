@@ -12,3 +12,10 @@ source_name = "range numbers"
 symbol_name = "range_numbers"
 parameter_types = ["number", "number"]
 return_type = "iterable[number]"
+
+[[functions]]
+source_name = "range numbers step"
+symbol_name = "range_numbers_step"
+parameter_types = ["number", "number", "number"]
+return_type = "iterable[number]"
+python_expression = "range({arg0}, {arg1}, {arg2})"

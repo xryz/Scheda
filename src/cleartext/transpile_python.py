@@ -29,6 +29,10 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "zip": "zipped items",
     "iter": "iterator from",
     "next": "next value",
+    "ord": "character code",
+    "chr": "from character code",
+    "__import__": "import module",
+    "globals": "module globals",
     "setattr": "set property",
     "object": "blank",
     "tuple": "tuple from",
@@ -84,7 +88,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("os", "open"), ("os", "close"), ("os", "write"), ("os", "fsync"),
     ("os", "getuid"), ("os", "kill"), ("os", "killpg"), ("os", "access"),
     ("os", "chmod"), ("os", "stat"), ("os", "makedirs"), ("os", "listdir"),
-    ("os", "scandir"),
+    ("os", "scandir"), ("os", "walk"), ("os", "lstat"), ("os", "fspath"),
     ("os.path", "join"), ("os.path", "exists"), ("os.path", "isfile"),
     ("os.path", "isdir"), ("os.path", "basename"), ("os.path", "dirname"),
     ("os.path", "abspath"), ("os.path", "splitext"), ("os.path", "isabs"),
@@ -154,6 +158,7 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
     ("sys", "modules"): "module table",
+    ("sys", "path"): "search path entries",
     ("os", "O_CREAT"): "create flag",
     ("os", "O_WRONLY"): "write only flag",
     ("os", "O_RDONLY"): "read only flag",
@@ -363,6 +368,10 @@ def _module_call_shape(
         return "list directory names", arguments
     if key == ("os", "scandir") and count == 1:
         return "scan directory", arguments
+    if key == ("os", "lstat") and count == 1:
+        return "path link stat result", arguments
+    if key == ("os", "fspath") and count == 1:
+        return "file system path", arguments
     if key == ("os.path", "splitext") and count == 1:
         return "path split extension", arguments
     if key == ("os.path", "isabs") and count == 1:
@@ -795,6 +804,8 @@ def _path_iterable_expression(node: ast.expr) -> bool:
 
 
 def _path_like_expression(node: ast.expr) -> bool:
+    if isinstance(node, ast.IfExp):
+        return _path_like_expression(node.body) and _path_like_expression(node.orelse)
     if isinstance(node, ast.Name):
         return node.id in _PATH_NAMES
     if isinstance(node, ast.Call):
@@ -911,6 +922,10 @@ def _path_method_call_text(
         return f"path is directory using {receiver_text}"
     if attribute == "resolve" and not positional_texts and not keywords:
         return f"real path using {receiver_text}"
+    if (attribute == "resolve" and not positional_texts and len(keywords) == 1
+            and keywords[0].arg == "strict" and len(rendered_keywords) == 1):
+        strict_value = rendered_keywords[0].partition(" as ")[2]
+        return "resolved path strict using " + _join_call_arguments([receiver_text, strict_value])
     if attribute == "expanduser" and not positional_texts and not keywords:
         return f"expand user path using {receiver_text}"
     if attribute == "absolute" and not positional_texts and not keywords:
@@ -1062,6 +1077,55 @@ def _render_json_dumps_options(
             rendered_values.get("indent", "nil"),
             rendered_values.get("default", "nil"),
         ])
+    )
+    return call_text, prelude
+
+
+def _render_json_dumps_generic(
+    expression: ast.Call,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    hoist: tuple[ast.stmt, str, int, bool] | None,
+) -> tuple[str, list[str]] | None:
+    if len(expression.args) != 1:
+        return None
+    if any(isinstance(argument, ast.Starred) for argument in expression.args):
+        return None
+    if any(keyword.arg is None for keyword in expression.keywords):
+        return None
+    prelude: list[str] = []
+
+    def render(node: ast.expr) -> str | None:
+        if hoist is None:
+            rendered = _render_expression(node, local_function_signatures)
+            if rendered is None or _has_nesting_hazard(rendered):
+                return None
+            return rendered
+        statement, prefix, indent, in_function = hoist
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=node, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        node_prelude, node_text = lowered
+        prelude.extend(node_prelude)
+        if _has_nesting_hazard(node_text):
+            temp = f"__ct_arg_{expression.lineno}_{expression.col_offset}_g{len(prelude)}"
+            prelude.append(f"{prefix}Set {temp} to {node_text}.")
+            node_text = temp
+        return node_text
+
+    rendered_value = render(expression.args[0])
+    if rendered_value is None:
+        return None
+    option_entries: list[str] = []
+    for keyword in expression.keywords:
+        rendered_keyword = render(keyword.value)
+        if rendered_keyword is None:
+            return None
+        option_entries.append(f"{json.dumps(keyword.arg)}: {rendered_keyword}")
+    call_text = "json text with options using " + _join_call_arguments(
+        [rendered_value, "{" + ", ".join(option_entries) + "}"]
     )
     return call_text, prelude
 
@@ -1527,9 +1591,18 @@ def transpile_python_source(
             and _imported_module_path(name_node.value) == "os.environ")
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
-            and (name_node.func.id in {"open", "SystemExit"}
+            and (name_node.func.id in {"open", "SystemExit", "__import__", "globals"}
                  or (name_node.func.id in _BUILTIN_EXCEPTION_BASES
                      and id(name_node) not in raised_exception_calls)))
+        or (isinstance(name_node, ast.Assign)
+            and any(
+                isinstance(target, ast.Subscript)
+                and isinstance(target.slice, ast.Slice)
+                and target.slice.lower is None
+                and target.slice.upper is None
+                and target.slice.step is None
+                for target in name_node.targets
+            ))
         for name_node in ast.walk(tree)
     )
     if _needs_bytes_literals(tree) or uses_stdlib_value:
@@ -2518,6 +2591,32 @@ def _render_statement(
             statement.targets[0], ast.Attribute
         ) and isinstance(statement.targets[0].value, ast.Name):
             target = statement.targets[0]
+            module_target_path = _imported_module_path(target)
+            if module_target_path == "sys.argv":
+                expression = _render_expression(statement.value, local_function_signatures)
+                prelude: list[str] = []
+                if expression is None:
+                    lowered = _render_expression_with_prelude(
+                        statement=statement, expression=statement.value, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "Assignment value is not in the supported Python subset.",
+                        )
+                        return None
+                    prelude, expression = lowered
+                if _has_nesting_hazard(expression):
+                    value_temp = f"__ct_sub_value_{statement.lineno}_{statement.col_offset}"
+                    prelude = [*prelude, f"{prefix}Set {value_temp} to {expression}."]
+                    expression = value_temp
+                return [
+                    *prelude,
+                    f"{prefix}Call replace program arguments using {expression}.",
+                ]
             object_name = target.value.id
             expression = _render_expression(statement.value, local_function_signatures)
             prelude: list[str] = []
@@ -2594,6 +2693,12 @@ def _render_statement(
                     f"and {key} and {expression}.",
                 ]
             if isinstance(target.slice, ast.Slice):
+                if (target.slice.lower is None and target.slice.upper is None
+                        and target.slice.step is None):
+                    return [
+                        *prelude,
+                        f"{prefix}Call replace all entries using {collection_name}, {expression}.",
+                    ]
                 _add_unsupported(
                     unsupported,
                     statement,
@@ -2608,6 +2713,13 @@ def _render_statement(
                     "Assignment index is not in the supported Python subset.",
                 )
                 return None
+            if " " in rendered_index:
+                index_temp = f"__ct_sub_index_{statement.lineno}_{statement.col_offset}"
+                prelude = [
+                    *prelude,
+                    f"{prefix}Set {index_temp} to {rendered_index}.",
+                ]
+                rendered_index = index_temp
             put_helper = _subscript_put_helper(statement.targets[0].slice)
             return [
                 *prelude,
@@ -4386,7 +4498,15 @@ def _render_expression(
                 expression, local_function_signatures, hoist=None
             )
             if json_options is None:
-                return None
+                generic_options = _render_json_dumps_generic(
+                    expression, local_function_signatures, hoist=None
+                )
+                if generic_options is None:
+                    return None
+                options_arguments, options_prelude = generic_options
+                if options_prelude:
+                    return None
+                return options_arguments
             options_arguments, options_prelude = json_options
             if options_prelude:
                 return None
@@ -4480,12 +4600,13 @@ def _render_expression(
             return socket_helper + " using " + _join_call_arguments(
                 [*rendered_socket_args, _render_option_map(socket_option_entries)]
             )
-        if module_parts in {("os", "makedirs"), ("json", "dump")}:
-            helper_name = (
-                "make directories" if module_parts == ("os", "makedirs")
-                else "write json value to file"
-            )
-            required_count = 1 if module_parts == ("os", "makedirs") else 2
+        if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk")}:
+            helper_name = {
+                ("os", "makedirs"): "make directories",
+                ("json", "dump"): "write json value to file",
+                ("os", "walk"): "walk directory",
+            }[module_parts]
+            required_count = 2 if module_parts == ("json", "dump") else 1
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
                 return None
@@ -4723,6 +4844,9 @@ def _render_expression(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
+            if (function_id in {"compile", "exec", "eval", "locals", "vars", "input"}
+                    and function_id not in local_function_signatures):
+                return None
             if function_id == "open":
                 if (len(expression.args) not in (1, 2)
                         or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -4844,6 +4968,72 @@ def _render_expression(
                         json.dumps(function_id),
                         "[" + ", ".join(rendered_error_arguments) + "]",
                     ])
+            if (function_id == "dict" and len(expression.args) <= 1
+                    and expression.keywords
+                    and all(keyword.arg is not None for keyword in expression.keywords)
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
+                dict_option_entries: list[str] = []
+                for keyword in expression.keywords:
+                    rendered_dict_value = _render_expression(
+                        keyword.value, local_function_signatures
+                    )
+                    if (rendered_dict_value is None
+                            or _has_nesting_hazard(rendered_dict_value)):
+                        dict_option_entries = []
+                        break
+                    dict_option_entries.append(
+                        f"{json.dumps(keyword.arg)}: {rendered_dict_value}"
+                    )
+                if dict_option_entries:
+                    if not expression.args:
+                        return (
+                            "map from named entries using {"
+                            + ", ".join(dict_option_entries)
+                            + "}"
+                        )
+                    rendered_dict_base = _render_expression(
+                        expression.args[0], local_function_signatures
+                    )
+                    if (rendered_dict_base is not None
+                            and not _has_nesting_hazard(rendered_dict_base)):
+                        return (
+                            "map from base and named entries using "
+                            + _join_call_arguments([
+                                rendered_dict_base,
+                                "{" + ", ".join(dict_option_entries) + "}",
+                            ])
+                        )
+            if function_id == "__import__" and expression.keywords:
+                if (len(expression.args) != 1
+                        or any(isinstance(argument, ast.Starred) for argument in expression.args)
+                        or any(keyword.arg is None for keyword in expression.keywords)):
+                    return None
+                rendered_import_name = _render_expression(
+                    expression.args[0], local_function_signatures
+                )
+                import_option_entries: list[str] = []
+                for keyword in expression.keywords:
+                    rendered_import_option = _render_expression(
+                        keyword.value, local_function_signatures
+                    )
+                    if (rendered_import_option is None
+                            or _has_nesting_hazard(rendered_import_option)):
+                        import_option_entries = []
+                        break
+                    import_option_entries.append(
+                        f"{json.dumps(keyword.arg)}: {rendered_import_option}"
+                    )
+                if (rendered_import_name is not None
+                        and not _has_nesting_hazard(rendered_import_name)
+                        and import_option_entries):
+                    return (
+                        "import module with options using "
+                        + _join_call_arguments([
+                            rendered_import_name,
+                            "{" + ", ".join(import_option_entries) + "}",
+                        ])
+                    )
             if _is_callback_call_name(function_id, local_function_signatures):
                 if expression.keywords:
                     return None
@@ -4933,6 +5123,8 @@ def _render_expression(
             if function_id == "range":
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
+                elif len(rendered_args) == 3:
+                    function_name = "range numbers step"
                 elif len(rendered_args) != 2:
                     return None
             signature = _lookup_call_signature(local_function_signatures, function_id)
@@ -5268,7 +5460,28 @@ def _render_nested_target_assignment(
     def resolve_base(expr: ast.expr, lines: list[str]) -> str | None:
         if isinstance(expr, ast.Name):
             return expr.id
+        if isinstance(expr, ast.Call):
+            lowered_call = _render_expression_with_prelude(
+                statement=statement, expression=expr, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered_call is None:
+                return None
+            call_prelude, call_text = lowered_call
+            lines.extend(call_prelude)
+            temp = f"__ct_target_{line}_{counter[0]}"
+            counter[0] += 1
+            lines.append(f"{prefix}Set {temp} to {call_text}.")
+            return temp
         if isinstance(expr, ast.Attribute):
+            module_value_path = _imported_module_path(expr)
+            if module_value_path is not None:
+                rendered_module_value = _render_expression(expr, local_function_signatures)
+                if rendered_module_value is not None:
+                    temp = f"__ct_target_{line}_{counter[0]}"
+                    counter[0] += 1
+                    lines.append(f"{prefix}Set {temp} to {rendered_module_value}.")
+                    return temp
             base = resolve_base(expr.value, lines)
             if base is None:
                 return None
@@ -5306,6 +5519,21 @@ def _render_nested_target_assignment(
     base = resolve_base(target.value, lines)
     if base is None:
         return None
+    if (isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Slice)
+            and target.slice.lower is None and target.slice.upper is None
+            and target.slice.step is None):
+        lowered_slice_value = _render_expression_with_prelude(
+            statement=statement, expression=statement.value, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered_slice_value is None:
+            return None
+        slice_value_prelude, slice_value_text = lowered_slice_value
+        lines.extend(slice_value_prelude)
+        lines.append(
+            f"{prefix}Call replace all entries using {base}, {slice_value_text}."
+        )
+        return lines
     lowered_value = _render_expression_with_prelude(
         statement=statement, expression=statement.value, prefix=prefix, indent=indent,
         in_function=in_function, local_function_signatures=local_function_signatures,
@@ -5326,7 +5554,7 @@ def _render_nested_target_assignment(
     if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
         key = json.dumps(target.slice.value, ensure_ascii=False)
         lines.append(
-            f"{prefix}Set {base} to map put using {base} and {key} and {value_text}."
+            f"{prefix}Call put entry using {base}, {key}, and {value_text}."
         )
         return lines
     if isinstance(target.slice, ast.Slice):
@@ -5339,9 +5567,13 @@ def _render_nested_target_assignment(
         return None
     index_prelude, index_text = lowered_index
     lines.extend(index_prelude)
-    put_helper = _subscript_put_helper(target.slice)
+    if " " in index_text:
+        index_temp = f"__ct_target_index_{statement.lineno}_{counter[0]}"
+        counter[0] += 1
+        lines.append(f"{prefix}Set {index_temp} to {index_text}.")
+        index_text = index_temp
     lines.append(
-        f"{prefix}Set {base} to {put_helper} using {base} and {index_text} and {value_text}."
+        f"{prefix}Call put entry using {base}, {index_text}, and {value_text}."
     )
     return lines
 
@@ -6093,6 +6325,11 @@ def _render_expression_with_prelude(
                 expression, local_function_signatures, hoist=(statement, prefix, indent, in_function)
             )
             if json_options is None:
+                json_options = _render_json_dumps_generic(
+                    expression, local_function_signatures,
+                    hoist=(statement, prefix, indent, in_function),
+                )
+            if json_options is None:
                 return None
             options_arguments, options_prelude = json_options
             prelude.extend(options_prelude)
@@ -6229,12 +6466,13 @@ def _render_expression_with_prelude(
             return prelude, socket_helper + " using " + _join_call_arguments(
                 [*socket_arg_texts, _render_option_map(socket_option_entries)]
             )
-        if module_parts in {("os", "makedirs"), ("json", "dump")}:
-            helper_name = (
-                "make directories" if module_parts == ("os", "makedirs")
-                else "write json value to file"
-            )
-            required_count = 1 if module_parts == ("os", "makedirs") else 2
+        if module_parts in {("os", "makedirs"), ("json", "dump"), ("os", "walk")}:
+            helper_name = {
+                ("os", "makedirs"): "make directories",
+                ("json", "dump"): "write json value to file",
+                ("os", "walk"): "walk directory",
+            }[module_parts]
+            required_count = 2 if module_parts == ("json", "dump") else 1
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
                 return None
@@ -6540,6 +6778,9 @@ def _render_expression_with_prelude(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
+            if (function_id in {"compile", "exec", "eval", "locals", "vars", "input"}
+                    and function_id not in local_function_signatures):
+                return None
             if function_id == "open":
                 if (len(expression.args) not in (1, 2)
                         or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -6627,6 +6868,103 @@ def _render_expression_with_prelude(
                     json.dumps(function_id),
                     "[" + ", ".join(error_argument_temps) + "]",
                 ])
+            if (function_id == "dict" and len(expression.args) <= 1
+                    and expression.keywords
+                    and all(keyword.arg is not None for keyword in expression.keywords)
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
+                dict_kw_prelude: list[str] = []
+                dict_kw_entries: list[str] = []
+                dict_kw_ok = True
+                for keyword_index, keyword in enumerate(expression.keywords):
+                    lowered_dict_kw = _render_expression_with_prelude(
+                        statement=statement, expression=keyword.value, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_dict_kw is None:
+                        dict_kw_ok = False
+                        break
+                    kw_prelude, kw_text = lowered_dict_kw
+                    dict_kw_prelude.extend(kw_prelude)
+                    if _has_nesting_hazard(kw_text):
+                        kw_temp = f"__ct_arg_{line}_{col}_dk{keyword_index}"
+                        dict_kw_prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
+                        kw_text = kw_temp
+                    dict_kw_entries.append(f"{json.dumps(keyword.arg)}: {kw_text}")
+                if dict_kw_ok and dict_kw_entries:
+                    if expression.args:
+                        lowered_dict_base = _render_expression_with_prelude(
+                            statement=statement, expression=expression.args[0],
+                            prefix=prefix, indent=indent, in_function=in_function,
+                            local_function_signatures=local_function_signatures,
+                        )
+                        if lowered_dict_base is None:
+                            return None
+                        dict_base_prelude, dict_base_text = lowered_dict_base
+                        dict_kw_prelude.extend(dict_base_prelude)
+                        if _has_nesting_hazard(dict_base_text):
+                            dict_base_temp = f"__ct_arg_{line}_{col}_db"
+                            dict_kw_prelude.append(
+                                f"{prefix}Set {dict_base_temp} to {dict_base_text}."
+                            )
+                            dict_base_text = dict_base_temp
+                        prelude.extend(dict_kw_prelude)
+                        return prelude, (
+                            "map from base and named entries using "
+                            + _join_call_arguments([
+                                dict_base_text,
+                                "{" + ", ".join(dict_kw_entries) + "}",
+                            ])
+                        )
+                    prelude.extend(dict_kw_prelude)
+                    return prelude, (
+                        "map from named entries using {"
+                        + ", ".join(dict_kw_entries)
+                        + "}"
+                    )
+            if function_id == "__import__" and expression.keywords:
+                if (len(expression.args) != 1
+                        or any(isinstance(argument, ast.Starred) for argument in expression.args)
+                        or any(keyword.arg is None for keyword in expression.keywords)):
+                    return None
+                lowered_import_name = _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[0], prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_import_name is None:
+                    return None
+                import_name_prelude, import_name_text = lowered_import_name
+                prelude.extend(import_name_prelude)
+                import_option_entries: list[str] = []
+                import_options_ok = True
+                for keyword_index, keyword in enumerate(expression.keywords):
+                    lowered_import_option = _render_expression_with_prelude(
+                        statement=statement, expression=keyword.value, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_import_option is None:
+                        import_options_ok = False
+                        break
+                    option_prelude, option_text = lowered_import_option
+                    prelude.extend(option_prelude)
+                    if _has_nesting_hazard(option_text):
+                        option_temp = f"__ct_arg_{line}_{col}_im{keyword_index}"
+                        prelude.append(f"{prefix}Set {option_temp} to {option_text}.")
+                        option_text = option_temp
+                    import_option_entries.append(
+                        f"{json.dumps(keyword.arg)}: {option_text}"
+                    )
+                if import_options_ok and import_option_entries:
+                    return prelude, (
+                        "import module with options using "
+                        + _join_call_arguments([
+                            import_name_text,
+                            "{" + ", ".join(import_option_entries) + "}",
+                        ])
+                    )
             if _is_callback_call_name(function_id, local_function_signatures):
                 if expression.keywords:
                     return None
@@ -6782,6 +7120,8 @@ def _render_expression_with_prelude(
             if function_id == "range":
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
+                elif len(rendered_args) == 3:
+                    function_name = "range numbers step"
                 elif len(rendered_args) != 2:
                     return None
             signature = _lookup_call_signature(local_function_signatures, function_id)

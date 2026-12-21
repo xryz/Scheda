@@ -91,6 +91,26 @@ def _ct_builtin_error(name, arguments):
     import builtins
     factory = getattr(builtins, name, Exception)
     return factory(*list(arguments))
+
+
+def _ct_resolved_path(value, strict):
+    return str(pathlib.Path(value).resolve(strict=strict))
+
+
+def _ct_replace_all(container, values):
+    container[:] = values
+
+
+def _ct_module_globals():
+    import sys
+    frame = sys._getframe(1)
+    fallback = frame.f_globals
+    while frame is not None:
+        module_name = frame.f_globals.get("__name__", "")
+        if not str(module_name).startswith("cleartext"):
+            return frame.f_globals
+        frame = frame.f_back
+    return fallback
 """
 
 [[functions]]
@@ -3903,3 +3923,150 @@ symbol_name = "stdlib.new_named_error"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = '_ct_builtin_error({arg0}, {arg1})'
+
+# --- Python module story (2026-12-21): os.walk/lstat/fspath, json options map, sys.path, resolve strict, replace all ---
+
+[[functions]]
+source_name = "walk directory"
+category = "module story"
+concepts = ["os.walk directory tree"]
+keywords = ["os", "walk"]
+examples = ["Set entries to walk directory using path, {}."]
+symbol_name = "stdlib.walk_directory"
+parameter_types = ["unknown", "unknown"]
+return_type = "iterable[unknown]"
+python_expression = 'os.walk({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "path link stat result"
+category = "module story"
+concepts = ["os.lstat"]
+keywords = ["os", "lstat"]
+examples = ["Set info to path link stat result using path."]
+symbol_name = "stdlib.path_link_stat_result"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'os.lstat({arg0})'
+
+[[functions]]
+source_name = "file system path"
+category = "module story"
+concepts = ["os.fspath"]
+keywords = ["os", "fspath"]
+examples = ["Set text to file system path using path."]
+symbol_name = "stdlib.file_system_path"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'os.fspath({arg0})'
+
+[[functions]]
+source_name = "json text with options"
+category = "module story"
+concepts = ["json encode with options map"]
+keywords = ["json", "dumps"]
+examples = ["Set text to json text with options using value and {}."]
+symbol_name = "stdlib.json_text_with_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = 'json.dumps({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "search path entries"
+category = "module story"
+concepts = ["sys.path"]
+keywords = ["sys", "path"]
+examples = ["Set entries to search path entries."]
+symbol_name = "stdlib.search_path_entries"
+parameter_types = []
+return_type = "iterable[string]"
+python_expression = 'sys.path'
+
+[[functions]]
+source_name = "resolved path strict"
+category = "module story"
+concepts = ["pathlib resolve strict"]
+keywords = ["path", "resolve", "strict"]
+examples = ["Set p to resolved path strict using path and true."]
+symbol_name = "stdlib.resolved_path_strict"
+parameter_types = ["unknown", "boolean"]
+return_type = "string"
+python_expression = '_ct_resolved_path({arg0}, {arg1})'
+
+[[functions]]
+source_name = "replace all entries"
+category = "module story"
+concepts = ["sequence full slice assignment"]
+keywords = ["list", "replace", "slice"]
+examples = ["Call replace all entries using values, [1, 2]."]
+symbol_name = "stdlib.replace_all_entries"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_replace_all({arg0}, {arg1})'
+
+# --- Python module story (2026-12-21): dict kwargs, sys.argv set, __import__ ---
+
+[[functions]]
+source_name = "map from named entries"
+category = "module story"
+concepts = ["python dict keyword construction"]
+keywords = ["dict", "map", "keywords"]
+examples = ["Set m to map from named entries using \"a\": 1."]
+symbol_name = "stdlib.map_from_named_entries"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'dict({arg0})'
+
+[[functions]]
+source_name = "replace program arguments"
+category = "module story"
+concepts = ["sys.argv assignment"]
+keywords = ["sys", "argv", "arguments"]
+examples = ["Call replace program arguments using values."]
+symbol_name = "stdlib.replace_program_arguments"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '(lambda v: (setattr(__import__("sys"), "argv", list(v)), None)[1])({arg0})'
+
+[[functions]]
+source_name = "import module"
+category = "module story"
+concepts = ["python dynamic import"]
+keywords = ["import", "module", "dynamic"]
+examples = ["Set mod to import module using name."]
+symbol_name = "stdlib.import_module"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '__import__({arg0})'
+
+[[functions]]
+source_name = "import module with options"
+category = "module story"
+concepts = ["python dynamic import with options"]
+keywords = ["import", "module", "fromlist"]
+examples = ["Set mod to import module with options using name and {}."]
+symbol_name = "stdlib.import_module_with_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '__import__({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "map from base and named entries"
+category = "module story"
+concepts = ["python dict base with keyword construction"]
+keywords = ["dict", "map", "keywords", "base"]
+examples = ["Set m to map from base and named entries using base, {\"a\": 1}."]
+symbol_name = "stdlib.map_from_base_and_named_entries"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'dict({arg0}, **dict({arg1}))'
+
+[[functions]]
+source_name = "module globals"
+category = "module story"
+concepts = ["python module globals mapping"]
+keywords = ["globals", "module", "namespace"]
+examples = ["Set ns to module globals."]
+symbol_name = "stdlib.module_globals"
+parameter_types = []
+return_type = "unknown"
+python_expression = '_ct_module_globals()'

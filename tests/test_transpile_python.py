@@ -189,13 +189,13 @@ def test_transpile_python_source_normalizes_range_calls_to_core_vocab() -> None:
     assert "Set fallback to range numbers using 0, 3." in result.cleartext
 
 
-def test_transpile_python_source_rejects_unsupported_range_step_form() -> None:
+def test_transpile_python_source_supports_range_step_form() -> None:
     result = transpile_python_source(
         "numbers = range(1, 10, 2)\n"
     )
 
-    assert result.unsupported
-    assert result.unsupported[0].line == 1
+    assert result.unsupported == ()
+    assert "range numbers step using 1, 10, and 2" in result.cleartext
 
 
 def test_transpile_python_source_supports_tuple_and_dict_literals() -> None:
@@ -822,7 +822,7 @@ def test_transpile_python_source_supports_nested_assignment_targets() -> None:
 
     assert result.unsupported == ()
     assert "Set __ct_target_2_0 to property _sessions on server." in result.cleartext
-    assert "map put using __ct_target_2_0 and \"sid\" and session" in result.cleartext
+    assert "Call put entry using __ct_target_2_0, \"sid\", and session." in result.cleartext
     assert "property load_transcript on __ct_target_3_0" in result.cleartext
 
 
@@ -3613,3 +3613,70 @@ def test_transpile_python_source_lowers_raise_variants_and_exception_values() ->
         else:
             raise AssertionError(f"run({kind}) did not raise")
     assert namespace["values"]() == "boom|[Errno 5] io"
+
+
+def test_transpile_python_source_lowers_range_step_os_walk_json_options_and_targets(tmp_path) -> None:
+    import json
+
+    from cleartext.compiler import compile_source
+
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("y", encoding="utf-8")
+    result = transpile_python_source(
+        "import json\n"
+        "import os\n"
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def run(root, values):\n"
+        "    total = 0\n"
+        "    for i in range(0, 6, 2):\n"
+        "        total += i\n"
+        "    seen = 0\n"
+        "    for dirpath, dirnames, filenames in os.walk(root):\n"
+        "        seen += len(filenames)\n"
+        "    payload = json.dumps({\"b\": 1, \"a\": \"x\"}, ensure_ascii=False, sort_keys=True, separators=(\",\", \":\"), allow_nan=False)\n"
+        "    config = dict(base=root, extra=len(values))\n"
+        "    config.setdefault(\"items\", {})[\"x\"] = 7\n"
+        "    values[:] = [v for v in values if v > 1]\n"
+        "    resolved = Path(root).resolve(strict=False)\n"
+        "    return total + config[\"items\"][\"x\"] + len(values) + seen + len(str(resolved)) + len(payload)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "range numbers step using 0, 6, and 2" in result.cleartext
+    assert "walk directory using root, {}" in result.cleartext
+    assert "json text with options using " in result.cleartext
+    assert 'Call put entry using __ct_target_15_0, "x", and 7.' in result.cleartext
+    assert "Call replace all entries using values, " in result.cleartext
+    assert "resolved path strict using " in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    expected_payload = json.dumps({"b": 1, "a": "x"}, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    expected = 6 + 7 + 2 + 2 + len(str(tmp_path.resolve())) + len(expected_payload)
+    assert namespace["run"](str(tmp_path), [1, 2, 3]) == expected
+
+
+def test_transpile_python_source_lowers_module_globals_and_dict_keywords() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "def run(item):\n"
+        "    ns = dict(globals())\n"
+        "    merged = dict(item, id=5)\n"
+        "    globals()[\"zz\"] = 42\n"
+        "    return globals().get(\"zz\") + merged[\"id\"] + len(ns) * 0\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Set ns to map from using module globals." in result.cleartext
+    assert "map from base and named entries using item, {\"id\": 5}" in result.cleartext
+    assert "Call replace all entries" not in result.cleartext
+    assert "  Call put entry using __ct_target_4_0, \"zz\", and 42." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]({"a": 1}) == 47
