@@ -4608,6 +4608,66 @@ def _render_statement(
             )
             lines.extend(final_body_lines)
             return lines
+        if statement.finalbody and len(statement.handlers) == 1:
+            if statement.orelse:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Try-else blocks are not supported in the ClearText subset.",
+                )
+                return None
+            synthetic_inner = ast.Try(
+                body=_inject_finally_exits(
+                    copy.deepcopy(statement.body), statement.finalbody, [0]
+                ),
+                handlers=copy.deepcopy(statement.handlers),
+                orelse=[],
+                finalbody=[],
+            )
+            ast.copy_location(synthetic_inner, statement)
+            for handler_copy in synthetic_inner.handlers:
+                handler_copy.body = _inject_finally_exits(
+                    handler_copy.body, statement.finalbody, [0]
+                )
+            ast.fix_missing_locations(synthetic_inner)
+            inner_lines = _render_statement(
+                statement=synthetic_inner,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if inner_lines is None:
+                return None
+            final_body_lines: list[str] = []
+            for child in statement.finalbody:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                final_body_lines.extend(rendered_child)
+            handler_final_lines = [
+                "  " + line if line else line for line in final_body_lines
+            ]
+            handler_name = f"__ct_finally_{statement.lineno}"
+            message_temp = f"__ct_fin_msg_{statement.lineno}"
+            raise_temp = f"__ct_fin_raise_{statement.lineno}"
+            lines = [f"{prefix}Try:", *inner_lines]
+            lines.append(f"{prefix}Otherwise with {handler_name}:")
+            lines.extend(handler_final_lines)
+            lines.append(
+                f"{prefix}  Set {message_temp} to text of using {handler_name}."
+            )
+            lines.append(
+                f"{prefix}  Set {raise_temp} to halt using {message_temp}."
+            )
+            lines.extend(final_body_lines)
+            return lines
         if len(statement.handlers) != 1:
             _add_unsupported(
                 unsupported,

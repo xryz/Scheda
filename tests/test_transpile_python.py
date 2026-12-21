@@ -2830,6 +2830,43 @@ def test_transpile_python_source_lowers_try_finally_with_early_exits() -> None:
     assert namespace["run"]() == [7, ["body", "finally", "caught", 1, 3, "loop-finally"]]
 
 
+def test_transpile_python_source_lowers_try_except_finally() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run():\n"
+        "    log = []\n"
+        "    try:\n"
+        "        try:\n"
+        "            log.append(\"body\")\n"
+        "            raise ValueError(\"boom\")\n"
+        "        except ValueError:\n"
+        "            log.append(\"handled\")\n"
+        "        finally:\n"
+        "            log.append(\"finally\")\n"
+        "    except Exception:\n"
+        "        log.append(\"outer-should-not\")\n"
+        "    try:\n"
+        "        try:\n"
+        "            raise ValueError(\"again\")\n"
+        "        except ValueError:\n"
+        "            log.append(\"handler\")\n"
+        "            raise RuntimeError(\"relayed\")\n"
+        "        finally:\n"
+        "            log.append(\"fin2\")\n"
+        "    except Exception:\n"
+        "        log.append(\"outer\")\n"
+        "    return log\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["body", "handled", "finally", "handler", "fin2", "outer"]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
