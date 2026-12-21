@@ -1040,6 +1040,68 @@ def _is_key_collection_call(node: ast.expr) -> bool:
     )
 
 
+def _render_prelude_options_map(
+    *,
+    statement: ast.stmt,
+    keywords: list[ast.keyword],
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    prelude: list[str],
+    line: int,
+    col: int,
+    temp_prefix: str,
+) -> str | None:
+    chunks: list[str] = []
+    pending: list[str] = []
+    temp_index = 0
+    for keyword in keywords:
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=keyword.value, prefix=prefix,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        lowered_prelude, lowered_text = lowered
+        prelude.extend(lowered_prelude)
+        temp_name = f"__ct_{temp_prefix}_{line}_{col}_{temp_index}"
+        temp_index += 1
+        prelude.append(f"{prefix}Set {temp_name} to {lowered_text}.")
+        if keyword.arg is None:
+            if pending:
+                literal_name = f"__ct_{temp_prefix}_{line}_{col}_{temp_index}_kwl"
+                temp_index += 1
+                prelude.append(
+                    f"{prefix}Set {literal_name} to "
+                    + "{" + ", ".join(pending) + "}."
+                )
+                chunks.append(literal_name)
+                pending = []
+            chunks.append(temp_name)
+        else:
+            pending.append(f"{json.dumps(keyword.arg)}: {temp_name}")
+    if pending:
+        literal_name = f"__ct_{temp_prefix}_{line}_{col}_{temp_index}_kwl"
+        temp_index += 1
+        prelude.append(
+            f"{prefix}Set {literal_name} to "
+            + "{" + ", ".join(pending) + "}."
+        )
+        chunks.append(literal_name)
+    if not chunks:
+        return "{}"
+    if len(chunks) == 1:
+        return chunks[0]
+    merged_name = f"__ct_{temp_prefix}_{line}_{col}_{temp_index}_kwo"
+    prelude.append(
+        f"{prefix}Set {merged_name} to map merge all using ["
+        + ", ".join(chunks) + "]."
+    )
+    return merged_name
+
+
 def _render_option_map(entries: list[str]) -> str:
     return "{" + ", ".join(entries) + "}"
 
@@ -7712,18 +7774,16 @@ def _render_expression_with_prelude(
                 if lowered_argparse_argument is None:
                     return None
                 argparse_positional.append(lowered_argparse_argument)
-            argparse_option_entries: list[str] = []
-            for argparse_keyword in expression.keywords:
-                if argparse_keyword.arg is None:
-                    return None
-                lowered_argparse_option = lower_argparse_expr(argparse_keyword.value)
-                if lowered_argparse_option is None:
-                    return None
-                argparse_option_entries.append(
-                    f"{json.dumps(argparse_keyword.arg)}: {lowered_argparse_option}"
-                )
             argparse_positional_text = "[" + ", ".join(argparse_positional) + "]"
-            argparse_options_text = _render_option_map(argparse_option_entries)
+            argparse_options_text = _render_prelude_options_map(
+                statement=statement, keywords=expression.keywords, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+                prelude=argparse_prelude, line=line, col=col,
+                temp_prefix="argparse",
+            )
+            if argparse_options_text is None:
+                return None
             prelude.extend(argparse_prelude)
             return prelude, argparse_helper + " using " + _join_call_arguments(
                 [argparse_positional_text, argparse_options_text]
@@ -7752,27 +7812,15 @@ def _render_expression_with_prelude(
                     f"{prefix}Set {socket_temp} to {socket_arg_text}."
                 )
                 socket_arg_texts.append(socket_temp)
-            socket_option_entries: list[str] = []
-            for socket_keyword in expression.keywords:
-                if socket_keyword.arg is None:
-                    return None
-                lowered_socket_option = _render_expression_with_prelude(
-                    statement=statement, expression=socket_keyword.value, prefix=prefix,
-                    indent=indent, in_function=in_function,
-                    local_function_signatures=local_function_signatures,
-                )
-                if lowered_socket_option is None:
-                    return None
-                socket_option_prelude, socket_option_text = lowered_socket_option
-                socket_prelude.extend(socket_option_prelude)
-                socket_option_temp = f"__ct_arg_{line}_{col}_{socket_arg_index}"
-                socket_arg_index += 1
-                socket_prelude.append(
-                    f"{prefix}Set {socket_option_temp} to {socket_option_text}."
-                )
-                socket_option_entries.append(
-                    f"{json.dumps(socket_keyword.arg)}: {socket_option_temp}"
-                )
+            socket_options_text = _render_prelude_options_map(
+                statement=statement, keywords=expression.keywords, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+                prelude=socket_prelude, line=line, col=col,
+                temp_prefix="socket",
+            )
+            if socket_options_text is None:
+                return None
             socket_helper = (
                 "open socket connection"
                 if module_parts[1] == "create_connection"
@@ -7780,7 +7828,7 @@ def _render_expression_with_prelude(
             )
             prelude.extend(socket_prelude)
             return prelude, socket_helper + " using " + _join_call_arguments(
-                [*socket_arg_texts, _render_option_map(socket_option_entries)]
+                [*socket_arg_texts, socket_options_text]
             )
         if (module_parts == ("shutil", "rmtree") and expression.keywords
                 and len(expression.args) == 1
@@ -7829,7 +7877,6 @@ def _render_expression_with_prelude(
                     "{" + ", ".join(rmtree_entries) + "}",
                 ])
         if (module_parts in {("urllib.request", "urlopen"), ("urllib.request", "Request")}
-                and all(keyword.arg is not None for keyword in expression.keywords)
                 and not any(isinstance(argument, ast.Starred) for argument in expression.args)):
             urllib_request_helper = (
                 "open url request" if module_parts[1] == "urlopen"
@@ -7856,36 +7903,21 @@ def _render_expression_with_prelude(
                     )
                     request_arg_text = request_arg_temp
                 request_arg_texts.append(request_arg_text)
-            request_entries: list[str] = []
-            for request_index, request_keyword in enumerate(expression.keywords):
-                lowered_request_option = _render_expression_with_prelude(
-                    statement=statement, expression=request_keyword.value, prefix=prefix,
-                    indent=indent, in_function=in_function,
-                    local_function_signatures=local_function_signatures,
-                )
-                if lowered_request_option is None:
-                    request_ok = False
-                    break
-                request_option_prelude, request_option_text = lowered_request_option
-                request_prelude.extend(request_option_prelude)
-                if _has_nesting_hazard(request_option_text):
-                    request_option_temp = f"__ct_arg_{line}_{col}_rko{request_index}"
-                    request_prelude.append(
-                        f"{prefix}Set {request_option_temp} to {request_option_text}."
-                    )
-                    request_option_text = request_option_temp
-                request_entries.append(
-                    f"{json.dumps(request_keyword.arg)}: {request_option_text}"
-                )
-            if request_ok:
-                prelude.extend(request_prelude)
-                return prelude, urllib_request_helper + " using " + _join_call_arguments([
-                    "[" + ", ".join(request_arg_texts) + "]",
-                    "{" + ", ".join(request_entries) + "}",
-                ])
+            request_options_text = _render_prelude_options_map(
+                statement=statement, keywords=expression.keywords, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+                prelude=request_prelude, line=line, col=col, temp_prefix="request",
+            )
+            if request_options_text is None or not request_ok:
+                return None
+            prelude.extend(request_prelude)
+            return prelude, urllib_request_helper + " using " + _join_call_arguments([
+                "[" + ", ".join(request_arg_texts) + "]",
+                request_options_text,
+            ])
         if (module_parts == ("collections", "deque")
                 and len(expression.args) in (0, 1) and expression.keywords
-                and all(keyword.arg is not None for keyword in expression.keywords)
                 and not any(isinstance(argument, ast.Starred) for argument in expression.args)):
             deque_prelude: list[str] = []
             deque_arg_texts: list[str] = []
@@ -7904,30 +7936,19 @@ def _render_expression_with_prelude(
                     deque_prelude.append(f"{prefix}Set {deque_arg_temp} to {deque_arg_text}.")
                     deque_arg_text = deque_arg_temp
                 deque_arg_texts.append(deque_arg_text)
-            deque_entries: list[str] = []
-            deque_ok = True
-            for deque_index, deque_keyword in enumerate(expression.keywords):
-                lowered_deque_option = _render_expression_with_prelude(
-                    statement=statement, expression=deque_keyword.value, prefix=prefix,
-                    indent=indent, in_function=in_function,
-                    local_function_signatures=local_function_signatures,
-                )
-                if lowered_deque_option is None:
-                    deque_ok = False
-                    break
-                deque_option_prelude, deque_option_text = lowered_deque_option
-                deque_prelude.extend(deque_option_prelude)
-                if _has_nesting_hazard(deque_option_text):
-                    deque_option_temp = f"__ct_arg_{line}_{col}_dko{deque_index}"
-                    deque_prelude.append(f"{prefix}Set {deque_option_temp} to {deque_option_text}.")
-                    deque_option_text = deque_option_temp
-                deque_entries.append(f"{json.dumps(deque_keyword.arg)}: {deque_option_text}")
-            if deque_ok and deque_entries:
-                prelude.extend(deque_prelude)
-                return prelude, "new deque options using " + _join_call_arguments([
-                    "[" + ", ".join(deque_arg_texts) + "]",
-                    "{" + ", ".join(deque_entries) + "}",
-                ])
+            deque_options_text = _render_prelude_options_map(
+                statement=statement, keywords=expression.keywords, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+                prelude=deque_prelude, line=line, col=col, temp_prefix="deque",
+            )
+            if deque_options_text is None:
+                return None
+            prelude.extend(deque_prelude)
+            return prelude, "new deque options using " + _join_call_arguments([
+                "[" + ", ".join(deque_arg_texts) + "]",
+                deque_options_text,
+            ])
         if (module_parts == ("collections", "defaultdict")
                 and len(expression.args) == 1
                 and not expression.keywords
@@ -7938,8 +7959,7 @@ def _render_expression_with_prelude(
                 + json.dumps(expression.args[0].id)
             )
         if (module_parts in {("urllib.parse", "urlencode"), ("urllib.parse", "parse_qs"), ("urllib.parse", "parse_qsl")}
-                and len(expression.args) == 1 and expression.keywords
-                and all(keyword.arg is not None for keyword in expression.keywords)):
+                and len(expression.args) == 1 and expression.keywords):
             urllib_helper_name = {
                 ("urllib.parse", "urlencode"): "encode url query options",
                 ("urllib.parse", "parse_qs"): "parse url query options",
@@ -7959,30 +7979,19 @@ def _render_expression_with_prelude(
                 url_value_temp = f"__ct_arg_{line}_{col}_uv"
                 urllib_prelude.append(f"{prefix}Set {url_value_temp} to {url_value_text}.")
                 url_value_text = url_value_temp
-            urllib_entries: list[str] = []
-            urllib_ok = True
-            for urllib_index, urllib_keyword in enumerate(expression.keywords):
-                lowered_urllib_option = _render_expression_with_prelude(
-                    statement=statement, expression=urllib_keyword.value, prefix=prefix,
-                    indent=indent, in_function=in_function,
-                    local_function_signatures=local_function_signatures,
-                )
-                if lowered_urllib_option is None:
-                    urllib_ok = False
-                    break
-                urllib_option_prelude, urllib_option_text = lowered_urllib_option
-                urllib_prelude.extend(urllib_option_prelude)
-                if _has_nesting_hazard(urllib_option_text):
-                    urllib_option_temp = f"__ct_arg_{line}_{col}_uo{urllib_index}"
-                    urllib_prelude.append(f"{prefix}Set {urllib_option_temp} to {urllib_option_text}.")
-                    urllib_option_text = urllib_option_temp
-                urllib_entries.append(f"{json.dumps(urllib_keyword.arg)}: {urllib_option_text}")
-            if urllib_ok and urllib_entries:
-                prelude.extend(urllib_prelude)
-                return prelude, urllib_helper_name + " using " + _join_call_arguments([
-                    url_value_text,
-                    "{" + ", ".join(urllib_entries) + "}",
-                ])
+            urllib_options_text = _render_prelude_options_map(
+                statement=statement, keywords=expression.keywords, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+                prelude=urllib_prelude, line=line, col=col, temp_prefix="urllib",
+            )
+            if urllib_options_text is None:
+                return None
+            prelude.extend(urllib_prelude)
+            return prelude, urllib_helper_name + " using " + _join_call_arguments([
+                url_value_text,
+                urllib_options_text,
+            ])
         if (module_parts == ("types", "SimpleNamespace")
                 and not expression.args
                 and any(keyword.arg is None for keyword in expression.keywords)):
@@ -8163,27 +8172,17 @@ def _render_expression_with_prelude(
             db_prelude.extend(db_path_prelude)
             db_path_temp = f"__ct_arg_{line}_{col}_0"
             db_prelude.append(f"{prefix}Set {db_path_temp} to {db_path_text}.")
-            db_option_entries: list[str] = []
-            for db_index, db_keyword in enumerate(expression.keywords, start=1):
-                if db_keyword.arg is None:
-                    return None
-                lowered_db_option = _render_expression_with_prelude(
-                    statement=statement, expression=db_keyword.value, prefix=prefix,
-                    indent=indent, in_function=in_function,
-                    local_function_signatures=local_function_signatures,
-                )
-                if lowered_db_option is None:
-                    return None
-                db_option_prelude, db_option_text = lowered_db_option
-                db_prelude.extend(db_option_prelude)
-                db_option_temp = f"__ct_arg_{line}_{col}_{db_index}"
-                db_prelude.append(f"{prefix}Set {db_option_temp} to {db_option_text}.")
-                db_option_entries.append(
-                    f"{json.dumps(db_keyword.arg)}: {db_option_temp}"
-                )
+            db_options_text = _render_prelude_options_map(
+                statement=statement, keywords=expression.keywords, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+                prelude=db_prelude, line=line, col=col, temp_prefix="db",
+            )
+            if db_options_text is None:
+                return None
             prelude.extend(db_prelude)
             return prelude, "open database using " + _join_call_arguments(
-                [db_path_temp, _render_option_map(db_option_entries)]
+                [db_path_temp, db_options_text]
             )
         if module_parts == ("os", "fdopen"):
             if (len(expression.args) not in (1, 2)

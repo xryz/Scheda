@@ -2684,6 +2684,40 @@ def test_transpile_python_source_lowers_options_map_spreads() -> None:
     assert namespace["run"]() == ["hi", True]
 
 
+def test_transpile_python_source_lowers_remaining_options_map_spreads() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import argparse\n"
+        "import collections\n"
+        "import sqlite3\n"
+        "import urllib.parse\n"
+        "import urllib.request\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    parser = argparse.ArgumentParser(**{\"prog\": \"demo\"})\n"
+        "    items = collections.deque([1], **{\"maxlen\": 2})\n"
+        "    encoded = urllib.parse.urlencode({\"a\": 1}, **{\"doseq\": True})\n"
+        "    request = urllib.request.Request(\"https://example.com\", **{\"method\": \"HEAD\"})\n"
+        "    connection = sqlite3.connect(\":memory:\", **{\"timeout\": 5})\n"
+        "    connection.close()\n"
+        "    return [parser.prog, list(items), encoded, request.get_method()]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "new argument parser using" in result.cleartext
+    assert "new deque options using" in result.cleartext
+    assert "encode url query options using" in result.cleartext
+    assert "new http request using" in result.cleartext
+    assert "open database using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["demo", [1], "a=1", "HEAD"]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
