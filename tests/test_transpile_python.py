@@ -2978,6 +2978,40 @@ def test_transpile_python_source_lowers_dynamic_pure_stdlib_modules() -> None:
     assert namespace["run"]([5]) == [0, 5, 1, 4, "text/plain"]
 
 
+def test_transpile_python_source_lowers_extended_dynamic_stdlib_modules() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import operator\n"
+        "import ipaddress\n"
+        "import html\n"
+        "import unicodedata\n"
+        "import functools\n"
+        "\n"
+        "\n"
+        "def add(a, b):\n"
+        "    return a + b\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return [\n"
+        "        operator.add(2, 3),\n"
+        "        html.escape(\"<a>\"),\n"
+        "        unicodedata.normalize(\"NFC\", \"e\"),\n"
+        "        str(ipaddress.ip_address(\"10.0.0.1\")),\n"
+        "        functools.reduce(add, [1, 2, 3], 0),\n"
+        "    ]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'module function using "functools" and "reduce"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [5, "&lt;a&gt;", "e", "10.0.0.1", 6]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

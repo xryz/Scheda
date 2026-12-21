@@ -60,6 +60,12 @@ _DYNAMIC_MODULES: frozenset[str] = frozenset({
     "random", "atexit", "mimetypes", "binascii", "difflib", "traceback",
     "struct", "tomllib", "weakref", "ast", "decimal", "fractions",
     "statistics", "textwrap", "string", "pprint", "calendar",
+    "functools", "ctypes", "zipfile", "ipaddress", "html", "webbrowser",
+    "unicodedata", "tarfile", "glob", "fnmatch", "getpass", "select", "pty",
+    "codecs", "warnings", "gzip", "ssl", "operator", "heapq", "bisect",
+    "array", "posixpath", "ntpath", "pwd", "grp", "termios", "tty",
+    "sysconfig", "linecache", "keyword", "token", "tokenize", "pkgutil",
+    "locale", "xml", "msvcrt", "winreg",
 })
 
 
@@ -83,6 +89,12 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "errno", "random", "atexit", "mimetypes", "binascii", "difflib",
     "traceback", "struct", "tomllib", "weakref", "ast", "decimal",
     "fractions", "statistics", "textwrap", "string", "pprint", "calendar",
+    "functools", "ctypes", "zipfile", "ipaddress", "html", "webbrowser",
+    "unicodedata", "tarfile", "glob", "fnmatch", "getpass", "select", "pty",
+    "codecs", "warnings", "gzip", "ssl", "operator", "heapq", "bisect",
+    "array", "posixpath", "ntpath", "pwd", "grp", "termios", "tty",
+    "sysconfig", "linecache", "keyword", "token", "tokenize", "pkgutil",
+    "locale", "xml", "msvcrt", "winreg",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
     "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil", "httpx",
