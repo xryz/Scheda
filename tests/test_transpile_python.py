@@ -3165,6 +3165,40 @@ def test_transpile_python_source_lowers_property_getters() -> None:
     assert namespace["run"]() == [7, "(3, 4)"]
 
 
+def test_transpile_python_source_lowers_callable_expression_calls() -> None:
+    from cleartext.compiler import compile_source
+
+    class Logger:
+        def warning(self, text, prefix="W"):
+            return prefix + text
+
+        def error(self, text, prefix="E"):
+            return prefix + text
+
+    source = (
+        "class O:\n"
+        "    def __init__(self):\n"
+        "        self.base = 10\n"
+        "    def method(self, a, b=0):\n"
+        "        return self.base + a + b\n"
+        "\n"
+        "\n"
+        "def run(logger, first):\n"
+        "    a = (logger.warning if first else logger.error)(\"x\", prefix=\"P\")\n"
+        "    b = getattr(logger, \"warning\")(\"y\")\n"
+        "    c = getattr(O(), \"method\")(1, b=2)\n"
+        "    return [a, b, c]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "invoke callback options using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"](Logger(), True) == ["Px", "Wy", 13]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

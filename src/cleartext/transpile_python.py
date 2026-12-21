@@ -7237,6 +7237,9 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if isinstance(node, ast.Set):
             return True
+        if (isinstance(node, ast.Call)
+                and not isinstance(node.func, (ast.Name, ast.Attribute))):
+            return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             if node.func.id == "print" and (
                 len(node.args) > 1
@@ -9949,6 +9952,68 @@ def _render_expression_with_prelude(
             return prelude, (
                 f"method {expression.func.attr} on {recv_temp} with "
                 + _join_call_arguments(rendered_args)
+            )
+        if isinstance(expression, ast.Call):
+            lowered_callable = _render_expression_with_prelude(
+                statement=statement, expression=expression.func, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_callable is None:
+                return None
+            callable_prelude, callable_text = lowered_callable
+            prelude.extend(callable_prelude)
+            callable_temp = f"__ct_callable_{line}_{col}"
+            prelude.append(f"{prefix}Set {callable_temp} to {callable_text}.")
+            callback_args_temp = f"__ct_exprargs_{line}_{col}"
+            prelude.append(f"{prefix}Set {callback_args_temp} to [].")
+            for argument_index, argument in enumerate(expression.args):
+                starred_argument = isinstance(argument, ast.Starred)
+                argument_expression = argument.value if starred_argument else argument
+                lowered_argument = _render_expression_with_prelude(
+                    statement=statement, expression=argument_expression, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_argument is None:
+                    return None
+                argument_prelude, argument_text = lowered_argument
+                prelude.extend(argument_prelude)
+                argument_temp = f"__ct_exprarg_{line}_{col}_{argument_index}"
+                prelude.append(f"{prefix}Set {argument_temp} to {argument_text}.")
+                if starred_argument:
+                    star_list_temp = f"__ct_exprstar_{line}_{col}_{argument_index}"
+                    prelude.append(
+                        f"{prefix}Set {star_list_temp} to list from using {argument_temp}."
+                    )
+                    prelude.append(
+                        f"{prefix}Set {callback_args_temp} to list joined using "
+                        f"{callback_args_temp} and {star_list_temp}."
+                    )
+                else:
+                    prelude.append(
+                        f"{prefix}Set {callback_args_temp} to list joined using "
+                        f"{callback_args_temp} and [{argument_temp}]."
+                    )
+            if expression.keywords:
+                expression_options = _render_prelude_options_map(
+                    statement=statement,
+                    keywords=expression.keywords,
+                    prefix=prefix,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    prelude=prelude,
+                    line=line,
+                    col=col,
+                    temp_prefix="expropt",
+                )
+                if expression_options is None:
+                    return None
+            else:
+                expression_options = "{}"
+            return prelude, _render_invoke_callback_options(
+                callable_temp, callback_args_temp, expression_options
             )
         return None
     return None
