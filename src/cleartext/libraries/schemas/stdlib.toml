@@ -1125,6 +1125,17 @@ return_type = "unknown"
 python_expression = 'os.environ.get({arg0})'
 
 [[functions]]
+source_name = "environment variable required"
+category = "system"
+concepts = ["environment lookup that raises when missing"]
+keywords = ["environ", "env", "required", "index"]
+examples = ["Set value to environment variable required using \"HOME\"."]
+symbol_name = "stdlib.environment_variable_required"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = "os.environ[{arg0}]"
+
+[[functions]]
 source_name = "environment variable or"
 category = "system"
 concepts = ["environment lookup with default"]
@@ -1134,6 +1145,17 @@ symbol_name = "stdlib.environment_variable_or"
 parameter_types = ["string", "unknown"]
 return_type = "unknown"
 python_expression = 'os.environ.get({arg0}, {arg1})'
+
+[[functions]]
+source_name = "modulename"
+category = "system"
+concepts = ["module name", "main guard"]
+keywords = ["name", "module", "main"]
+examples = ["Set name to modulename."]
+symbol_name = "stdlib.modulename"
+parameter_types = []
+return_type = "string"
+python_expression = "__name__"
 
 [[functions]]
 source_name = "pid"
@@ -1222,6 +1244,39 @@ symbol_name = "stdlib.absolute_path"
 parameter_types = ["string"]
 return_type = "string"
 python_expression = 'os.path.abspath({arg0})'
+
+[[functions]]
+source_name = "shell quote"
+category = "text"
+concepts = ["quote one shell word"]
+keywords = ["shlex", "quote", "shell"]
+examples = ["Set quoted to shell quote using text."]
+symbol_name = "stdlib.shell_quote"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'shlex.quote({arg0})'
+
+[[functions]]
+source_name = "shell join"
+category = "text"
+concepts = ["join shell words safely"]
+keywords = ["shlex", "join", "shell"]
+examples = ["Set line to shell join using parts."]
+symbol_name = "stdlib.shell_join"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'shlex.join({arg0})'
+
+[[functions]]
+source_name = "split shell words"
+category = "text"
+concepts = ["split a shell command line"]
+keywords = ["shlex", "split", "shell"]
+examples = ["Set parts to split shell words using text."]
+symbol_name = "stdlib.split_shell_words"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = 'shlex.split({arg0})'
 
 [[functions]]
 source_name = "argv"

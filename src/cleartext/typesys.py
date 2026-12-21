@@ -753,7 +753,8 @@ def _infer_iterable_item_type(item_types: list[str]) -> str:
     resolved = item_types[0]
     for current in item_types[1:]:
         if _types_compatible(resolved, current):
-            if _is_number(resolved) and _is_number(current):
+            if (_is_number(resolved) and _is_number(current)
+                    and "unknown" not in {resolved, current}):
                 resolved = "number"
             elif resolved == "unknown":
                 resolved = current

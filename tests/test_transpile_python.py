@@ -240,13 +240,16 @@ def test_transpile_python_source_rejects_non_string_dict_keys() -> None:
     assert result.unsupported[0].line == 1
 
 
-def test_transpile_python_source_rejects_ambiguous_unary_minus_operand() -> None:
+def test_transpile_python_source_hoists_unary_minus_operand() -> None:
     result = transpile_python_source(
+        "a = 1\n"
+        "b = 2\n"
         "value = -(a + b)\n"
     )
 
-    assert result.unsupported
-    assert result.unsupported[0].line == 1
+    assert result.unsupported == ()
+    assert "Set __ct_op_3_8_x to a plus b." in result.cleartext
+    assert "Set __ct_val_3_8 to 0 minus __ct_op_3_8_x." in result.cleartext
 
 
 def test_transpile_python_source_rejects_augmented_assignment_non_name_target() -> None:
@@ -426,8 +429,9 @@ def test_transpile_python_source_supports_conditional_expressions() -> None:
 
     assert result.unsupported == ()
     assert 'If value is greater than 10:' in result.cleartext
-    assert 'Set label to "high".' in result.cleartext
-    assert 'Set label to "low".' in result.cleartext
+    assert 'Set __ct_val_2_4 to "high".' in result.cleartext
+    assert 'Set __ct_val_2_4 to "low".' in result.cleartext
+    assert "Set label to __ct_val_2_4." in result.cleartext
     assert 'return "none".' in result.cleartext
 
 
@@ -1095,7 +1099,8 @@ def test_transpile_python_source_hoists_ifexp_target_and_compiles() -> None:
     )
 
     assert result.unsupported == ()
-    assert "Set nudge to nil." in result.cleartext
+    assert "Set __ct_val_2_4 to nil." in result.cleartext
+    assert "Set nudge to __ct_val_2_4." in result.cleartext
 
 
 def test_transpile_python_source_keeps_branch_assignments_visible() -> None:
@@ -1555,3 +1560,149 @@ def test_transpile_python_source_lowers_startswith_tuple_arguments() -> None:
     assert run("apple") is True
     assert run("berry") is True
     assert run("cat") is False
+
+
+def test_transpile_python_source_reassigned_ifexp_target_compiles() -> None:
+    result = transpile_python_source(
+        "def trim(output, last):\n"
+        "    line_end = output.find('\\n', last)\n"
+        "    line_end = line_end + 1 if line_end != -1 else len(output)\n"
+        "    return output[line_end:]\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_val_3_4 to nil." in result.cleartext
+    assert "Set __ct_val_3_4 to line_end plus 1." in result.cleartext
+    assert "Set line_end to __ct_val_3_4." in result.cleartext
+
+
+def test_transpile_python_source_hoists_hazardous_subscript_assignment_value() -> None:
+    result = transpile_python_source(
+        "def put(registry, raw):\n"
+        "    registry['count'] = int(raw)\n"
+        "    return registry\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        "Set __ct_sub_value_2_4 to to integer using raw." in result.cleartext
+    )
+    assert (
+        'Set registry to map put using registry and "count" and __ct_sub_value_2_4.'
+        in result.cleartext
+    )
+
+
+def test_transpile_python_source_composition_operand_in_compare_compiles() -> None:
+    result = transpile_python_source(
+        "def _lower_suffix(value):\n"
+        "    return value\n"
+        "def _strip_sidecar_marker(value):\n"
+        "    return value\n"
+        "def has_marker(suffix):\n"
+        "    return _strip_sidecar_marker(_lower_suffix(suffix)) is not None\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert (
+        "Set __ct_cmp_6_11_l to suffix, _lower_suffix, _strip_sidecar_marker."
+        in result.cleartext
+    )
+    assert "different cell using __ct_cmp_6_11_l and __ct_cmp_6_11_r" in result.cleartext
+
+
+def test_transpile_python_source_lowers_removeprefix_and_removesuffix() -> None:
+    result = transpile_python_source(
+        "def clean(name):\n"
+        "    return name.removeprefix('pre-').removesuffix('-old')\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "strip text suffix using" in result.cleartext
+    assert 'strip text prefix using name and "pre-"' in result.cleartext
+
+
+def test_transpile_python_source_lowers_name_main_guard() -> None:
+    result = transpile_python_source(
+        "def main():\n"
+        "    return 1\n"
+        "if __name__ == '__main__':\n"
+        "    main()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert 'If modulename is equal to "__main__":' in result.cleartext
+    assert "using stdlib." in result.cleartext
+
+
+def test_transpile_python_source_fixes_bitwise_or_and_dict_union() -> None:
+    from cleartext.compiler import compile_source
+
+    bitwise = transpile_python_source("def f(a, b):\n    return a | b\n", verify=True)
+    assert bitwise.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(bitwise.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["f"](1, 2) == 3
+
+    union = transpile_python_source(
+        "def f(event):\n"
+        "    return {k: v for k, v in event.items() if k != 'x'} | {'candidates': [1]}\n",
+        verify=True,
+    )
+    assert union.unsupported == ()
+    assert "map merge using" in union.cleartext
+    union_namespace: dict[str, object] = {}
+    exec(
+        compile(compile_source(union.cleartext), "<cleartext>", "exec"),
+        union_namespace,
+    )
+    assert union_namespace["f"]({"a": 1, "x": 2}) == {"a": 1, "candidates": [1]}
+
+
+def test_transpile_python_source_refuses_untranslated_module_attributes() -> None:
+    result = transpile_python_source(
+        "import sys\n"
+        "def f():\n"
+        "    for line in sys.stdin:\n"
+        "        print(line)\n"
+    )
+
+    assert [pattern.message for pattern in result.unsupported] == [
+        "Unsupported module attribute: sys.stdin."
+    ]
+
+
+def test_transpile_python_source_lowers_environment_subscripts() -> None:
+    result = transpile_python_source(
+        "import os\n"
+        "def f():\n"
+        "    home = os.environ['HOME']\n"
+        "    os.environ['HERMES_FLAG'] = '1'\n"
+        "    return home\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert 'Set home to environment variable required using "HOME".' in result.cleartext
+    assert (
+        'Call set environment variable using "HERMES_FLAG" and "1".' in result.cleartext
+    )
+
+
+def test_transpile_python_source_keeps_unknown_list_items_usable() -> None:
+    result = transpile_python_source(
+        "def pick(steps):\n"
+        "    candidates = [steps.get('a', {}), steps.get('b', {})]\n"
+        "    for step in candidates:\n"
+        "        if step.get('outcome') == 'ok':\n"
+        "            return step\n"
+        "    return {}\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()

@@ -49,7 +49,7 @@ examples = ["Set v to bitwise or using a and b."]
 symbol_name = "reverse.bitwise_or"
 parameter_types = ["integer", "integer"]
 return_type = "integer"
-python_expression = 'set({arg0}) | set({arg1})'
+python_expression = '({arg0}) | ({arg1})'
 
 [[functions]]
 source_name = "bitwise xor"
@@ -1126,6 +1126,28 @@ symbol_name = "reverse.text_ends_with"
 parameter_types = ["unknown", "unknown"]
 return_type = "boolean"
 python_expression = "({arg0}).endswith({arg1})"
+
+[[functions]]
+source_name = "strip text prefix"
+category = "text"
+concepts = ["remove a leading prefix"]
+keywords = ["removeprefix", "prefix", "strip"]
+examples = ["Set rest to strip text prefix using text and \"pre-\"."]
+symbol_name = "reverse.strip_text_prefix"
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = "({arg0}).removeprefix({arg1})"
+
+[[functions]]
+source_name = "strip text suffix"
+category = "text"
+concepts = ["remove a trailing suffix"]
+keywords = ["removesuffix", "suffix", "strip"]
+examples = ["Set rest to strip text suffix using text and \"-old\"."]
+symbol_name = "reverse.strip_text_suffix"
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = "({arg0}).removesuffix({arg1})"
 
 [[functions]]
 source_name = "strip start"

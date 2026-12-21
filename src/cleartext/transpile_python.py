@@ -59,7 +59,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 }
 
 
-_TRANSLATED_MODULES: frozenset[str] = frozenset({"os", "sys", "re", "time", "json"})
+_TRANSLATED_MODULES: frozenset[str] = frozenset({"os", "sys", "re", "time", "json", "shlex"})
 
 _MODULE_ALIASES: dict[str, str] = {}
 _FROM_IMPORTS: dict[str, tuple[str, str]] = {}
@@ -75,6 +75,8 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("os.path", "isdir"), ("os.path", "basename"), ("os.path", "dirname"),
     ("os.path", "abspath"),
     ("sys", "exit"),
+    ("shlex", "quote"), ("shlex", "join"), ("shlex", "split"),
+    ("os.environ", "get"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -185,6 +187,12 @@ def _module_call_shape(
         return "path directory name", arguments
     if key == ("os.path", "abspath") and count == 1:
         return "absolute path", arguments
+    if key == ("shlex", "quote") and count == 1:
+        return "shell quote", arguments
+    if key == ("shlex", "join") and count == 1:
+        return "shell join", arguments
+    if key == ("shlex", "split") and count == 1:
+        return "split shell words", arguments
     if key == ("sys", "exit") and count == 0:
         return "finish with status", ["0"]
     if key == ("sys", "exit") and count == 1:
@@ -437,6 +445,29 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
         if function_statement.args.kwarg is not None:
             _PARAMETER_NAMES.add(function_statement.args.kwarg.arg)
     imported_libraries = _collect_imported_libraries(tree, unsupported)
+    translated_attributes: set[tuple[str, str]] = {
+        ("os", "path"), ("os", "environ"),
+    }
+    for attribute_node in ast.walk(tree):
+        if not isinstance(attribute_node, ast.Attribute):
+            continue
+        attribute_path = _imported_module_path(attribute_node)
+        if attribute_path is None or "." not in attribute_path:
+            continue
+        module_part, attribute_part = attribute_path.rsplit(".", 1)
+        if (module_part, attribute_part) in _MODULE_KNOWN_CALLS:
+            continue
+        if (module_part, attribute_part) in _MODULE_VALUE_TARGETS:
+            continue
+        if (module_part, attribute_part) in translated_attributes:
+            continue
+        if module_part in {"re"} and attribute_part in _RE_FLAG_VALUES:
+            continue
+        _add_unsupported(
+            unsupported,
+            attribute_node,
+            f"Unsupported module attribute: {attribute_path}.",
+        )
     _COMPILED_PATTERN_NAMES.clear()
     for pattern_node in ast.walk(tree):
         if isinstance(pattern_node, (ast.Assign, ast.AnnAssign)):
@@ -457,7 +488,13 @@ def transpile_python_source(source: str, *, verify: bool = False) -> TranspileRe
                     _COMPILED_PATTERN_NAMES.add(pattern_target.id)
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
-    if _needs_bytes_literals(tree):
+    uses_stdlib_value = any(
+        (isinstance(name_node, ast.Name) and name_node.id == "__name__")
+        or (isinstance(name_node, ast.Subscript)
+            and _imported_module_path(name_node.value) == "os.environ")
+        for name_node in ast.walk(tree)
+    )
+    if _needs_bytes_literals(tree) or uses_stdlib_value:
         imported_libraries = tuple(sorted(set(imported_libraries) | {"stdlib"}))
     using_lines = _build_using_lines(imported_libraries)
     lines: list[str] = [*using_lines, ""]
@@ -603,6 +640,30 @@ def _render_statement(
                     )
                     return None
                 prelude, expression = lowered
+            if _has_nesting_hazard(expression):
+                value_temp = f"__ct_sub_value_{statement.lineno}_{statement.col_offset}"
+                prelude = [
+                    *prelude,
+                    f"{prefix}Set {value_temp} to {expression}.",
+                ]
+                expression = value_temp
+            if _imported_module_path(target.value) == "os.environ":
+                rendered_env_key = json.dumps(
+                    target.slice.value, ensure_ascii=False
+                ) if isinstance(target.slice, ast.Constant) and isinstance(
+                    target.slice.value, str
+                ) else None
+                if rendered_env_key is None:
+                    rendered_env_key = _render_expression(
+                        target.slice, local_function_signatures
+                    )
+                if rendered_env_key is None:
+                    return None
+                return [
+                    *prelude,
+                    f"{prefix}Call set environment variable using {rendered_env_key} "
+                    f"and {expression}.",
+                ]
             if isinstance(target.slice, ast.Constant) and isinstance(
                 target.slice.value, str
             ):
@@ -1539,6 +1600,8 @@ def _render_expression(
         return None
 
     if isinstance(expression, ast.Name):
+        if expression.id == "__name__":
+            return "modulename"
         if expression.id in _FROM_IMPORTS:
             value_target = _MODULE_VALUE_TARGETS.get(_FROM_IMPORTS[expression.id])
             if value_target is not None:
@@ -1576,6 +1639,12 @@ def _render_expression(
         return f"property {expression.attr} on {rendered_collection}"
 
     if isinstance(expression, ast.Subscript):
+        if (_imported_module_path(expression.value) == "os.environ"
+                and isinstance(expression.ctx, ast.Load)):
+            rendered_key = _render_expression(expression.slice, local_function_signatures)
+            if rendered_key is None or _has_nesting_hazard(rendered_key):
+                return None
+            return f"environment variable required using {rendered_key}"
         rendered_collection = _render_expression(expression.value, local_function_signatures)
         if rendered_collection is None or _has_nesting_hazard(rendered_collection):
             return None
@@ -1634,6 +1703,11 @@ def _render_expression(
             return None
         if _has_nesting_hazard(left) or _has_nesting_hazard(right):
             return None
+        if isinstance(expression.op, ast.BitOr) and (
+            isinstance(expression.left, (ast.Dict, ast.DictComp))
+            or isinstance(expression.right, (ast.Dict, ast.DictComp))
+        ):
+            return f"map merge using {left} and {right}"
         if isinstance(expression.op, ast.Mult):
             if _is_textish_literal(expression.left):
                 return f"repeat text using {left} and {right}"
@@ -2123,6 +2197,7 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 "strip", "lstrip", "rstrip", "lower", "upper", "startswith", "endswith",
                 "split", "replace", "join", "find", "rfind", "append", "fromkeys",
                 "format", "extend", "rsplit", "count", "index",
+                "removeprefix", "removesuffix",
             }:
                 return True
         if isinstance(node, ast.IfExp):
@@ -2151,6 +2226,30 @@ def _render_nested_target_assignment(
 ) -> list[str] | None:
     line = getattr(target, "lineno", getattr(statement, "lineno", 1))
     counter = [0]
+    if (isinstance(target, ast.Subscript)
+            and _imported_module_path(target.value) == "os.environ"):
+        rendered_env_key = None
+        if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
+            rendered_env_key = json.dumps(target.slice.value, ensure_ascii=False)
+        else:
+            rendered_env_key = _render_expression(target.slice, local_function_signatures)
+        if rendered_env_key is None or _has_nesting_hazard(rendered_env_key):
+            return None
+        lowered_env_value = _render_expression_with_prelude(
+            statement=statement, expression=statement.value, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered_env_value is None:
+            return None
+        env_prelude, env_value = lowered_env_value
+        if _has_nesting_hazard(env_value):
+            env_temp = f"__ct_target_{line}_0"
+            env_prelude = [*env_prelude, f"{prefix}Set {env_temp} to {env_value}."]
+            env_value = env_temp
+        return [
+            *env_prelude,
+            f"{prefix}Call set environment variable using {rendered_env_key} and {env_value}.",
+        ]
 
     def resolve_base(expr: ast.expr, lines: list[str]) -> str | None:
         if isinstance(expr, ast.Name):
@@ -2201,6 +2300,10 @@ def _render_nested_target_assignment(
         return None
     value_prelude, value_text = lowered_value
     lines.extend(value_prelude)
+    if _has_nesting_hazard(value_text):
+        value_temp = f"__ct_target_value_{statement.lineno}_{statement.col_offset}"
+        lines.append(f"{prefix}Set {value_temp} to {value_text}.")
+        value_text = value_temp
     if isinstance(target, ast.Attribute):
         attribute = json.dumps(target.attr, ensure_ascii=False)
         lines.append(
@@ -2488,6 +2591,21 @@ def _render_expression_with_prelude(
             f"{prefix}Set {base_temp} to {base_text}.",
         ], f"property {expression.attr} on {base_temp}"
     if isinstance(expression, ast.Subscript):
+        if (_imported_module_path(expression.value) == "os.environ"
+                and isinstance(expression.ctx, ast.Load)):
+            lowered_key = _render_expression_with_prelude(
+                statement=statement, expression=expression.slice, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_key is None:
+                return None
+            key_prelude, key_text = lowered_key
+            if _has_nesting_hazard(key_text):
+                key_temp = f"__ct_arg_{line}_{col}_0"
+                key_prelude = [*key_prelude, f"{prefix}Set {key_temp} to {key_text}."]
+                key_text = key_temp
+            return key_prelude, f"environment variable required using {key_text}"
         collection = _render_expression_with_prelude(
             statement=statement, expression=expression.value, prefix=prefix, indent=indent,
             in_function=in_function, local_function_signatures=local_function_signatures,
@@ -2605,6 +2723,14 @@ def _render_expression_with_prelude(
             operand_prelude, operand_text = lowered
             prelude.extend(operand_prelude)
             prelude.append(f"{prefix}Set {temp_name} to {operand_text}.")
+        if isinstance(expression.op, ast.BitOr) and (
+            isinstance(expression.left, (ast.Dict, ast.DictComp))
+            or isinstance(expression.right, (ast.Dict, ast.DictComp))
+        ):
+            prelude.append(
+                f"{prefix}Set {temp} to map merge using {left_temp} and {right_temp}."
+            )
+            return prelude, temp
         if isinstance(expression.op, ast.Mult):
             if _is_textish_literal(expression.left):
                 prelude.append(
@@ -2630,6 +2756,24 @@ def _render_expression_with_prelude(
                 f"{prefix}Set {temp} to {op_name} using {left_temp} and {right_temp}."
             )
         return prelude, temp
+    if isinstance(expression, ast.UnaryOp) and isinstance(
+        expression.op, (ast.UAdd, ast.USub)
+    ):
+        lowered_operand = _render_expression_with_prelude(
+            statement=statement, expression=expression.operand, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered_operand is None:
+            return None
+        operand_prelude, operand_text = lowered_operand
+        if isinstance(expression.op, ast.UAdd):
+            return operand_prelude, operand_text
+        operand_temp = f"__ct_op_{line}_{col}_x"
+        return [
+            *operand_prelude,
+            f"{prefix}Set {operand_temp} to {operand_text}.",
+            f"{prefix}Set {temp} to 0 minus {operand_temp}.",
+        ], temp
     if isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.Invert):
         prelude: list[str] = []
         operand_temp = f"__ct_op_{line}_{col}_x"
@@ -3206,12 +3350,19 @@ def _render_ifexp_statement(
     else_value = _render_expression(expression.orelse, local_function_signatures)
     if then_value is None or else_value is None:
         return None
-    initialise = (
-        [f"{prefix}Set {target_name} to nil."] if target_name is not None else []
-    )
+    if target_name is not None:
+        temp = f"__ct_val_{statement.lineno}_{statement.col_offset}"
+        return [
+            *condition_prelude,
+            f"{prefix}Set {temp} to nil.",
+            f"{prefix}If {condition}:",
+            f"{prefix}  Set {temp} to {then_value}.",
+            f"{prefix}Otherwise:",
+            f"{prefix}  Set {temp} to {else_value}.",
+            f"{prefix}{target_prefix}{temp}{suffix}",
+        ]
     return [
         *condition_prelude,
-        *initialise,
         f"{prefix}If {condition}:",
         f"{prefix}  {target_prefix}{then_value}{suffix}",
         f"{prefix}Otherwise:",
@@ -3765,7 +3916,8 @@ def _render_condition(
         right = _render_expression(expression.comparators[0], local_function_signatures)
         if left is None or right is None:
             return None
-        if _has_nesting_only(left) or _has_nesting_only(right):
+        if (_has_nesting_only(left) or _has_nesting_only(right)
+                or _has_top_level_comma(left) or _has_top_level_comma(right)):
             return None
         comparator = expression.ops[0]
         if isinstance(comparator, ast.Eq):
@@ -3828,6 +3980,10 @@ def _render_print_statement(
         elif keyword.arg == "end":
             if not (isinstance(keyword.value, ast.Constant) and keyword.value.value == "\n"):
                 return None
+        elif keyword.arg == "flush":
+            if not (isinstance(keyword.value, ast.Constant)
+                    and isinstance(keyword.value.value, bool)):
+                return None
         else:
             return None
     if not call.args:
@@ -3887,6 +4043,10 @@ def _render_print_lines_with_prelude(
             separator = keyword.value.value
         elif keyword.arg == "end":
             if not (isinstance(keyword.value, ast.Constant) and keyword.value.value == "\n"):
+                return None
+        elif keyword.arg == "flush":
+            if not (isinstance(keyword.value, ast.Constant)
+                    and isinstance(keyword.value.value, bool)):
                 return None
         else:
             return None
@@ -4269,8 +4429,34 @@ def _has_nesting_only(rendered_expression: str) -> bool:
     return any(phrase in rendered_expression for phrase in (" using ", " with ", " on "))
 
 
+def _has_top_level_comma(rendered_expression: str) -> bool:
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in rendered_expression:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+            continue
+        if character == '"':
+            in_string = True
+        elif character in "([{":
+            depth += 1
+        elif character in ")]}":
+            depth = max(0, depth - 1)
+        elif character == "," and depth == 0:
+            return True
+    return False
+
+
 def _has_nesting_hazard(rendered_expression: str) -> bool:
     if _has_binary_word_operator(rendered_expression):
+        return True
+    if _has_top_level_comma(rendered_expression):
         return True
     return _has_nesting_only(rendered_expression)
 
@@ -4470,6 +4656,10 @@ def _render_string_method_call(
         )
     if method_name == "index" and len(rendered_args) == 1:
         return f"index of item using {receiver} and {rendered_args[0]}"
+    if method_name == "removeprefix" and len(rendered_args) == 1:
+        return f"strip text prefix using {receiver} and {rendered_args[0]}"
+    if method_name == "removesuffix" and len(rendered_args) == 1:
+        return f"strip text suffix using {receiver} and {rendered_args[0]}"
     return None
 
 
