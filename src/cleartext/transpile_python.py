@@ -1459,6 +1459,11 @@ def transpile_python_source(
         for annotation_expression in annotation_expressions:
             for sub_node in ast.walk(annotation_expression):
                 annotation_nodes.add(id(sub_node))
+    for raise_node in ast.walk(tree):
+        if (isinstance(raise_node, ast.Raise)
+                and isinstance(raise_node.exc, ast.Call)
+                and isinstance(raise_node.exc.func, ast.Attribute)):
+            exception_type_nodes.add(id(raise_node.exc.func))
     for attribute_node in ast.walk(tree):
         if not isinstance(attribute_node, ast.Attribute):
             continue
@@ -1509,13 +1514,22 @@ def transpile_python_source(
     _SOCKET_NAMES.update(_collect_socket_names(tree))
     if _needs_reverse_library(tree):
         imported_libraries = tuple(sorted(set(imported_libraries) | {"reverse"}))
+    raised_exception_calls = {
+        id(raise_node.exc)
+        for raise_node in ast.walk(tree)
+        if isinstance(raise_node, ast.Raise)
+        and isinstance(raise_node.exc, ast.Call)
+        and isinstance(raise_node.exc.func, ast.Name)
+    }
     uses_stdlib_value = any(
         (isinstance(name_node, ast.Name) and name_node.id in {"__name__", "__file__", "__doc__"})
         or (isinstance(name_node, ast.Subscript)
             and _imported_module_path(name_node.value) == "os.environ")
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
-            and name_node.func.id in {"open", "SystemExit"})
+            and (name_node.func.id in {"open", "SystemExit"}
+                 or (name_node.func.id in _BUILTIN_EXCEPTION_BASES
+                     and id(name_node) not in raised_exception_calls)))
         for name_node in ast.walk(tree)
     )
     if _needs_bytes_literals(tree) or uses_stdlib_value:
@@ -3793,7 +3807,10 @@ def _render_statement(
         if (isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name)
                 and not exc.keywords
                 and len(exc.args) > 1
-                and exc.func.id in _MULTI_ARG_EXCEPTION_NAMES):
+                and (exc.func.id in _MULTI_ARG_EXCEPTION_NAMES
+                     or exc.func.id.endswith(("Error", "Exception", "Warning"))
+                     or exc.func.id in _CLASS_NAMES
+                     or exc.func.id in _PROJECT_IMPORTED_CLASS_NAMES)):
             rendered_exception_args: list[str] = []
             for exception_argument in exc.args:
                 if isinstance(exception_argument, ast.Starred):
@@ -3816,6 +3833,84 @@ def _render_statement(
                     f"[{', '.join(rendered_exception_args)}].",
                     f"{prefix}Set {temp} to halt using {message_temp}.",
                 ]
+        if (isinstance(exc, ast.Call) and isinstance(exc.func, ast.Attribute)
+                and not exc.keywords
+                and _module_call_parts(exc) is not None
+                and not any(isinstance(argument, ast.Starred)
+                            for argument in exc.args)):
+            module_exception_temp = f"__ct_raise_{statement.lineno}"
+            if not exc.args:
+                return [
+                    *cause_lines,
+                    f"{prefix}Set {module_exception_temp} to halt using \"\".",
+                ]
+            if len(exc.args) == 1:
+                module_message = _render_expression(
+                    exc.args[0], local_function_signatures
+                )
+                if module_message is not None and not _has_nesting_hazard(module_message):
+                    return [
+                        *cause_lines,
+                        f"{prefix}Set {module_exception_temp} to halt using {module_message}.",
+                    ]
+                lowered_module_message = _render_expression_with_prelude(
+                    statement=statement, expression=exc.args[0], prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_module_message is not None:
+                    module_message_prelude, module_message_text = lowered_module_message
+                    module_message_temp = f"__ct_raise_msg_{statement.lineno}"
+                    return [
+                        *cause_lines,
+                        *module_message_prelude,
+                        f"{prefix}Set {module_message_temp} to {module_message_text}.",
+                        f"{prefix}Set {module_exception_temp} to halt using {module_message_temp}.",
+                    ]
+            else:
+                rendered_module_args: list[str] = []
+                module_args_ok = True
+                for module_argument in exc.args:
+                    rendered_module_argument = _render_expression(
+                        module_argument, local_function_signatures
+                    )
+                    if (rendered_module_argument is None
+                            or _has_nesting_hazard(rendered_module_argument)):
+                        module_args_ok = False
+                        break
+                    rendered_module_args.append(rendered_module_argument)
+                if module_args_ok:
+                    module_message_temp = f"__ct_raise_msg_{statement.lineno}"
+                    return [
+                        *cause_lines,
+                        f"{prefix}Set {module_message_temp} to exception arguments text using "
+                        f"[{', '.join(rendered_module_args)}].",
+                        f"{prefix}Set {module_exception_temp} to halt using {module_message_temp}.",
+                    ]
+        if (isinstance(exc, (ast.Subscript, ast.Attribute, ast.Call))
+                and not (isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name))):
+            lowered_exception = _render_expression_with_prelude(
+                statement=statement, expression=exc, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered_exception is not None:
+                exception_prelude, exception_text = lowered_exception
+                exception_temp = f"__ct_raise_value_{statement.lineno}"
+                exception_message_temp = f"__ct_raise_msg_{statement.lineno}"
+                exception_raise_temp = f"__ct_raise_{statement.lineno}"
+                exception_lines: list[str] = [*cause_lines, *exception_prelude]
+                if _has_nesting_hazard(exception_text):
+                    exception_lines.append(
+                        f"{prefix}Set {exception_temp} to {exception_text}."
+                    )
+                    exception_text = exception_temp
+                exception_lines.append(
+                    f"{prefix}Set {exception_message_temp} to text of using {exception_text}."
+                )
+                exception_lines.append(
+                    f"{prefix}Set {exception_raise_temp} to halt using {exception_message_temp}."
+                )
+                return exception_lines
         if not (
             isinstance(exc, ast.Call)
             and isinstance(exc.func, ast.Name)
@@ -4729,6 +4824,26 @@ def _render_expression(
                         return None
                     rendered_arguments.append(rendered_argument)
                 return "has attribute using " + _join_call_arguments(rendered_arguments)
+            if (function_id in _BUILTIN_EXCEPTION_BASES
+                    and not expression.keywords
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
+                rendered_error_arguments: list[str] = []
+                error_args_ok = True
+                for error_argument in expression.args:
+                    rendered_error_argument = _render_expression(
+                        error_argument, local_function_signatures
+                    )
+                    if (rendered_error_argument is None
+                            or _has_nesting_hazard(rendered_error_argument)):
+                        error_args_ok = False
+                        break
+                    rendered_error_arguments.append(rendered_error_argument)
+                if error_args_ok:
+                    return "new named error using " + _join_call_arguments([
+                        json.dumps(function_id),
+                        "[" + ", ".join(rendered_error_arguments) + "]",
+                    ])
             if _is_callback_call_name(function_id, local_function_signatures):
                 if expression.keywords:
                     return None
@@ -6488,6 +6603,30 @@ def _render_expression_with_prelude(
                 if function_id == "dict":
                     return [], "{}"
                 return [], "set from using []"
+            if (function_id in _BUILTIN_EXCEPTION_BASES
+                    and not expression.keywords
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
+                error_argument_temps: list[str] = []
+                for error_index, error_argument in enumerate(expression.args):
+                    lowered_error_argument = _render_expression_with_prelude(
+                        statement=statement, expression=error_argument,
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_error_argument is None:
+                        return None
+                    error_argument_prelude, error_argument_text = lowered_error_argument
+                    error_argument_temp = f"__ct_arg_{line}_{col}_{error_index}"
+                    prelude.extend(error_argument_prelude)
+                    prelude.append(
+                        f"{prefix}Set {error_argument_temp} to {error_argument_text}."
+                    )
+                    error_argument_temps.append(error_argument_temp)
+                return prelude, "new named error using " + _join_call_arguments([
+                    json.dumps(function_id),
+                    "[" + ", ".join(error_argument_temps) + "]",
+                ])
             if _is_callback_call_name(function_id, local_function_signatures):
                 if expression.keywords:
                     return None

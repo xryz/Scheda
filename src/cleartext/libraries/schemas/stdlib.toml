@@ -85,6 +85,12 @@ def _ct_address(value):
     if isinstance(value, (list, tuple)):
         return tuple(value)
     return value
+
+
+def _ct_builtin_error(name, arguments):
+    import builtins
+    factory = getattr(builtins, name, Exception)
+    return factory(*list(arguments))
 """
 
 [[functions]]
@@ -3884,3 +3890,16 @@ symbol_name = "stdlib.exists_access_mode"
 parameter_types = []
 return_type = "integer"
 python_expression = 'os.F_OK'
+
+# --- Python module story (2026-12-21): exception value construction ---
+
+[[functions]]
+source_name = "new named error"
+category = "module story"
+concepts = ["builtin exception object"]
+keywords = ["error", "exception", "builtin", "new"]
+examples = ["Set err to new named error using \"ValueError\" and [\"boom\"]."]
+symbol_name = "stdlib.new_named_error"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_builtin_error({arg0}, {arg1})'

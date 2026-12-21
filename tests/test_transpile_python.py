@@ -3557,3 +3557,59 @@ def test_transpile_python_source_lowers_os_scandir_with_and_makedirs(tmp_path) -
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"](str(tmp_path)) == 0
     assert (tmp_path / "sub" / "deep").is_dir()
+
+
+def test_transpile_python_source_lowers_raise_variants_and_exception_values() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import sqlite3\n"
+        "\n"
+        "\n"
+        "class SessionError(Exception):\n"
+        "    pass\n"
+        "\n"
+        "\n"
+        "def run(kind):\n"
+        "    errors = [SessionError(\"boom\")]\n"
+        "    if kind == 1:\n"
+        "        raise sqlite3.OperationalError(\"disk full\")\n"
+        "    if kind == 2:\n"
+        "        raise OSError(5, \"input/output error\")\n"
+        "    if kind == 3:\n"
+        "        raise SessionError(\"a\", \"b\")\n"
+        "    if kind == 4:\n"
+        "        raise errors[0]\n"
+        "    return \"ok\"\n"
+        "\n"
+        "\n"
+        "def values():\n"
+        "    first = ValueError(\"boom\")\n"
+        "    second = OSError(5, \"io\")\n"
+        "    return str(first) + \"|\" + str(second)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert '    Set __ct_raise_11 to halt using "disk full".' in result.cleartext
+    assert 'exception arguments text using [5, "input/output error"]' in result.cleartext
+    assert 'exception arguments text using ["a", "b"]' in result.cleartext
+    assert "    Set __ct_raise_value_17 to item at using errors and 0." in result.cleartext
+    assert '  Set first to new named error using "ValueError", ["boom"].' in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    expected_messages = {
+        1: "disk full",
+        2: "(5, 'input/output error')",
+        3: "('a', 'b')",
+        4: "boom",
+    }
+    for kind, expected in expected_messages.items():
+        try:
+            namespace["run"](kind)
+        except Exception as exc:  # noqa: BLE001
+            assert expected in str(exc)
+        else:
+            raise AssertionError(f"run({kind}) did not raise")
+    assert namespace["values"]() == "boom|[Errno 5] io"
