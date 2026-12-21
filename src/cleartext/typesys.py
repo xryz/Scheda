@@ -485,6 +485,7 @@ class TypeChecker:
                 required_parameter_count=len(statement.expects),
                 return_type=return_type,
             )
+            self._local_function_names.add(statement.name)
             return None
         if isinstance(statement, nodes.ReturnStatement):
             return self._check_expression(statement.expression, env, functions)

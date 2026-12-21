@@ -1222,8 +1222,8 @@ def test_transpile_python_source_reports_used_mapped_and_nested_imports() -> Non
     assert any("not translated" in pattern.message for pattern in nested.unsupported)
     unmapped_nested = transpile_python_source(
         "def run():\n"
-        "    from logging import getLogger\n"
-        "    return getLogger('x')\n"
+        "    from uuid import uuid4\n"
+        "    return uuid4()\n"
     )
     assert any("Unsupported import module" in pattern.message
                for pattern in unmapped_nested.unsupported)
@@ -2694,3 +2694,77 @@ def test_transpile_python_source_lowers_os_sys_time_values_and_path_helpers() ->
         + sys.executable
     )
     assert namespace["run"]() == expected
+
+
+def test_transpile_python_source_lowers_logging_module() -> None:
+    import io
+    import logging
+
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import logging\n"
+        "\n"
+        "logger = logging.getLogger(\"ct.test\")\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    logger.setLevel(logging.DEBUG)\n"
+        "    logger.info(\"hello from ct\")\n"
+        "    logging.warning(\"root warning\")\n"
+        "    return logger.getEffectiveLevel()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert 'Set logger to log channel using "ct.test".' in result.cleartext
+    assert "  Call method setLevel on logger with log level debug." in result.cleartext
+    assert '  Call method info on logger with "hello from ct".' in result.cleartext
+    assert '  Call log warning using "root warning".' in result.cleartext
+
+    logger = logging.getLogger("ct.test")
+    saved_handlers = list(logger.handlers)
+    saved_level = logger.level
+    saved_root = list(logging.getLogger().handlers)
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(levelname)s:%(name)s:%(message)s"))
+    root_stream = io.StringIO()
+    root_handler = logging.StreamHandler(root_stream)
+    try:
+        logger.handlers[:] = [handler]
+        logging.getLogger().handlers[:] = [root_handler]
+        namespace: dict[str, object] = {}
+        exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+        assert namespace["run"]() == logging.DEBUG
+        assert "INFO:ct.test:hello from ct" in stream.getvalue()
+        assert "root warning" in root_stream.getvalue()
+    finally:
+        logger.handlers[:] = saved_handlers
+        logger.setLevel(saved_level)
+        logging.getLogger().handlers[:] = saved_root
+
+
+def test_transpile_python_source_renders_nested_function_references_as_callbacks() -> None:
+    result = transpile_python_source(
+        "def install(agent):\n"
+        "    def handler(response):\n"
+        "        try:\n"
+        "            if 200 <= int(response.status_code) < 300:\n"
+        "                agent.last = response.headers\n"
+        "        except Exception:\n"
+        "            return None\n"
+        "    setattr(handler, \"_mark\", True)\n"
+        "    agent.hooks = {\"response\": [handler]}\n"
+        "    return handler\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  To handler:" in result.cleartext
+    assert (
+        "  Call set property using callback handler, \"_mark\", and true."
+        in result.cleartext
+    )
+    assert '  Set property hooks on agent to {"response": [callback handler]}.' in result.cleartext
+    assert "  return callback handler." in result.cleartext

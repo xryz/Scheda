@@ -1304,6 +1304,17 @@ return_type = "unknown"
 python_expression = "getattr({arg0}, {arg1}, {arg2})"
 
 [[functions]]
+source_name = "has attribute"
+category = "collections"
+concepts = ["named attribute presence"]
+keywords = ["hasattr", "attribute", "present"]
+examples = ["Set ok to has attribute using obj and \"name\"."]
+symbol_name = "reverse.has_attribute"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = "hasattr({arg0}, {arg1})"
+
+[[functions]]
 source_name = "map from keys"
 category = "collections"
 concepts = ["map with shared default"]

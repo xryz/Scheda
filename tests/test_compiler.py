@@ -5388,3 +5388,21 @@ def test_empty_list_return_merges_with_typed_list_return() -> None:
         "  return pick.\n",
     )
     assert "def pick():" in python
+
+
+def test_nested_function_can_be_passed_as_a_callback() -> None:
+    python = compile_source(
+        "using core.\n"
+        "using reverse.\n"
+        "\n"
+        "To outer:\n"
+        "  Set x to 1.\n"
+        "  To inner:\n"
+        "    expect r as unknown.\n"
+        "    return r.\n"
+        "  Call set property using callback inner, \"_m\", and true.\n"
+        "  return x.\n",
+    )
+    namespace: dict[str, object] = {}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["outer"]() == 1

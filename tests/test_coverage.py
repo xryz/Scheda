@@ -8,7 +8,7 @@ from cleartext.coverage import CoverageOptions
 def test_coverage_scan_counts_clean_findings_and_compiles(tmp_path: Path) -> None:
     (tmp_path / "good.py").write_text("def run():\n    return 1\n", encoding="utf-8")
     (tmp_path / "bad.py").write_text(
-        "import logging\n\n\ndef run():\n    return logging\n", encoding="utf-8"
+        "import uuid\n\n\ndef run():\n    return uuid\n", encoding="utf-8"
     )
 
     snapshot = coverage.scan(CoverageOptions(root=tmp_path))
@@ -18,12 +18,12 @@ def test_coverage_scan_counts_clean_findings_and_compiles(tmp_path: Path) -> Non
     assert snapshot["compile_ok"] == 1
     assert snapshot["compile_failure_count"] == 0
     assert snapshot["findings"] >= 1
-    assert any("logging" in message for message in snapshot["messages"])
+    assert any("uuid" in message for message in snapshot["messages"])
 
 
 def test_coverage_family_filter_counts_matching_findings(tmp_path: Path) -> None:
     (tmp_path / "bad.py").write_text(
-        "import logging\n\n\ndef run():\n    return logging\n", encoding="utf-8"
+        "import uuid\n\n\ndef run():\n    return uuid\n", encoding="utf-8"
     )
 
     snapshot = coverage.scan(CoverageOptions(root=tmp_path, family="import"))

@@ -62,6 +62,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 
 _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
+    "logging",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -90,6 +91,9 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("os.path", "expanduser"), ("os.path", "normcase"), ("os.path", "realpath"),
     ("time", "strftime"), ("hashlib", "sha256"), ("datetime", "fromisoformat"),
     ("datetime.datetime", "fromisoformat"),
+    ("logging", "getLogger"), ("logging", "debug"), ("logging", "info"),
+    ("logging", "warning"), ("logging", "error"), ("logging", "critical"),
+    ("logging", "exception"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -99,6 +103,12 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "name"): "os name",
     ("os", "sep"): "path separator",
     ("os", "pathsep"): "path list separator",
+    ("logging", "NOTSET"): "log level not set",
+    ("logging", "DEBUG"): "log level debug",
+    ("logging", "INFO"): "log level info",
+    ("logging", "WARNING"): "log level warning",
+    ("logging", "ERROR"): "log level error",
+    ("logging", "CRITICAL"): "log level critical",
 }
 
 _COMPILED_PATTERN_NAMES: set[str] = set()
@@ -251,6 +261,14 @@ def _module_call_shape(
         return "real path", arguments
     if key == ("time", "strftime") and count == 1:
         return "format local time", arguments
+    if key == ("logging", "getLogger") and count == 0:
+        return "root log channel", []
+    if key == ("logging", "getLogger") and count == 1:
+        return "log channel", arguments
+    if key[0] == "logging" and key[1] in {
+        "debug", "info", "warning", "error", "critical", "exception"
+    } and count == 1:
+        return f"log {key[1]}", arguments
     return None
 
 
@@ -3227,6 +3245,15 @@ def _render_expression(
                     rendered_arguments.append(rendered_argument)
                 helper = "attribute of" if len(rendered_arguments) == 2 else "attribute of or"
                 return helper + " using " + _join_call_arguments(rendered_arguments)
+            if (function_id == "hasattr" and not expression.keywords
+                    and len(expression.args) == 2):
+                rendered_arguments = []
+                for argument in expression.args:
+                    rendered_argument = _render_expression(argument, local_function_signatures)
+                    if rendered_argument is None or _has_nesting_hazard(rendered_argument):
+                        return None
+                    rendered_arguments.append(rendered_argument)
+                return "has attribute using " + _join_call_arguments(rendered_arguments)
             if _is_callback_call_name(function_id, local_function_signatures):
                 if expression.keywords:
                     return None
@@ -3476,6 +3503,9 @@ def _needs_bytes_literals(tree: ast.Module) -> bool:
 
 def _needs_reverse_library(tree: ast.Module) -> bool:
     for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "hasattr"):
+            return True
         if (isinstance(node, ast.Name) and node.id in _BUILTIN_VALUE_HELPERS
                 and node.id not in _ASSIGNED_NAMES):
             return True
@@ -4529,6 +4559,25 @@ def _render_expression_with_prelude(
                 helper = "attribute of" if len(getattr_arguments) == 2 else "attribute of or"
                 prelude.extend(getattr_prelude)
                 return prelude, helper + " using " + _join_call_arguments(getattr_arguments)
+            if (function_id == "hasattr" and not expression.keywords
+                    and len(expression.args) == 2):
+                hasattr_prelude: list[str] = []
+                hasattr_arguments: list[str] = []
+                for argument_index, argument in enumerate(expression.args):
+                    lowered_argument = _render_expression_with_prelude(
+                        statement=statement, expression=argument, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_argument is None:
+                        return None
+                    argument_prelude, argument_text = lowered_argument
+                    hasattr_prelude.extend(argument_prelude)
+                    hasattr_temp = f"__ct_arg_{line}_{col}_{argument_index}"
+                    hasattr_prelude.append(f"{prefix}Set {hasattr_temp} to {argument_text}.")
+                    hasattr_arguments.append(hasattr_temp)
+                prelude.extend(hasattr_prelude)
+                return prelude, "has attribute using " + _join_call_arguments(hasattr_arguments)
             if function_id == "dict" and not expression.args and expression.keywords:
                 dict_prelude: list[str] = []
                 dict_entries: list[str] = []
@@ -6005,32 +6054,52 @@ def _build_using_lines(imported_libraries: tuple[str, ...]) -> tuple[str, ...]:
 
 def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunctionSignature]:
     signatures: dict[str, LocalFunctionSignature] = {}
-    for statement in tree.body:
-        if not isinstance(statement, ast.FunctionDef):
-            continue
-        if statement.args.vararg is not None or statement.args.kwarg is not None:
-            continue
-        parameter_names = tuple(
-            argument.arg for argument in
-            [*statement.args.posonlyargs, *statement.args.args, *statement.args.kwonlyargs]
-        )
-        default_values = tuple(statement.args.defaults)
-        positional_count = len(statement.args.posonlyargs) + len(statement.args.args)
-        required_kwonly = sum(1 for default in statement.args.kw_defaults if default is None)
-        required_count = positional_count - len(default_values) + required_kwonly
-        keyword_defaults = tuple(
-            (argument.arg, default)
-            for argument, default in zip(statement.args.kwonlyargs, statement.args.kw_defaults)
-            if default is not None
-        )
-        signatures[statement.name] = LocalFunctionSignature(
-            parameter_names=parameter_names,
-            required_parameter_count=required_count,
-            default_values=default_values,
-            keyword_defaults=keyword_defaults,
-            positional_parameter_count=positional_count,
-            required_positional_count=positional_count - len(default_values),
-        )
+
+    def visit_statements(statements: list[ast.stmt]) -> None:
+        for statement in statements:
+            if isinstance(statement, ast.ClassDef):
+                continue
+            if isinstance(statement, ast.FunctionDef):
+                if (statement.args.vararg is None and statement.args.kwarg is None
+                        and statement.name not in signatures):
+                    parameter_names = tuple(
+                        argument.arg for argument in
+                        [*statement.args.posonlyargs, *statement.args.args,
+                         *statement.args.kwonlyargs]
+                    )
+                    default_values = tuple(statement.args.defaults)
+                    positional_count = (
+                        len(statement.args.posonlyargs) + len(statement.args.args)
+                    )
+                    required_kwonly = sum(
+                        1 for default in statement.args.kw_defaults if default is None
+                    )
+                    required_count = positional_count - len(default_values) + required_kwonly
+                    keyword_defaults = tuple(
+                        (argument.arg, default)
+                        for argument, default in zip(
+                            statement.args.kwonlyargs, statement.args.kw_defaults
+                        )
+                        if default is not None
+                    )
+                    signatures[statement.name] = LocalFunctionSignature(
+                        parameter_names=parameter_names,
+                        required_parameter_count=required_count,
+                        default_values=default_values,
+                        keyword_defaults=keyword_defaults,
+                        positional_parameter_count=positional_count,
+                        required_positional_count=positional_count - len(default_values),
+                    )
+                visit_statements(statement.body)
+                continue
+            for attribute_name in ("body", "orelse", "finalbody"):
+                child_block = getattr(statement, attribute_name, None)
+                if isinstance(child_block, list):
+                    visit_statements(child_block)
+            for handler in getattr(statement, "handlers", []) or []:
+                visit_statements(handler.body)
+
+    visit_statements(tree.body)
     return signatures
 
 

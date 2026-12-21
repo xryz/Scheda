@@ -5,7 +5,7 @@ description = "Semantic ClearText vocabulary over Python standard-library filesy
 reading_level = "general literacy with basic data-file concepts"
 assumed_knowledge = ["files", "paths", "URLs", "JSON", "CSV"]
 domain_knowledge = ["standard-library data handling"]
-python_imports = ["import asyncio", "import csv", "import ctypes", "import datetime", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
+python_imports = ["import asyncio", "import csv", "import ctypes", "import datetime", "import logging", "import fcntl", "import fnmatch", "import functools", "import glob", "import grp", "import hashlib", "import json", "import os", "import pathlib", "import pwd", "import re", "import select", "import shlex", "import shutil", "import signal", "import socket", "import ssl", "import struct", "import subprocess", "import sys", "import threading", "import time", "import tomllib", "import urllib.request"]
 
 python_helpers = """
 class _CtInotifyWatch:
@@ -1613,3 +1613,160 @@ symbol_name = "stdlib.format_local_time"
 parameter_types = ["string"]
 return_type = "string"
 python_expression = 'time.strftime(str({arg0}))'
+
+
+# --- Python module story (2026-12-21): logging module ---
+
+[[functions]]
+source_name = "log channel"
+category = "logging"
+concepts = ["logger lookup"]
+keywords = ["logging", "getLogger", "channel", "logger"]
+examples = ["Set record to log channel using name."]
+symbol_name = "stdlib.log_channel"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = 'logging.getLogger({arg0})'
+
+[[functions]]
+source_name = "root log channel"
+category = "logging"
+concepts = ["root logger"]
+keywords = ["logging", "getLogger", "root"]
+examples = ["Set record to root log channel."]
+symbol_name = "stdlib.root_log_channel"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'logging.getLogger()'
+
+[[functions]]
+source_name = "log debug"
+category = "logging"
+concepts = ["root debug log"]
+keywords = ["logging", "debug"]
+examples = ["Set ok to log debug using message."]
+symbol_name = "stdlib.log_debug"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'logging.debug({arg0})'
+
+[[functions]]
+source_name = "log info"
+category = "logging"
+concepts = ["root info log"]
+keywords = ["logging", "info"]
+examples = ["Set ok to log info using message."]
+symbol_name = "stdlib.log_info"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'logging.info({arg0})'
+
+[[functions]]
+source_name = "log warning"
+category = "logging"
+concepts = ["root warning log"]
+keywords = ["logging", "warning"]
+examples = ["Set ok to log warning using message."]
+symbol_name = "stdlib.log_warning"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'logging.warning({arg0})'
+
+[[functions]]
+source_name = "log error"
+category = "logging"
+concepts = ["root error log"]
+keywords = ["logging", "error"]
+examples = ["Set ok to log error using message."]
+symbol_name = "stdlib.log_error"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'logging.error({arg0})'
+
+[[functions]]
+source_name = "log critical"
+category = "logging"
+concepts = ["root critical log"]
+keywords = ["logging", "critical"]
+examples = ["Set ok to log critical using message."]
+symbol_name = "stdlib.log_critical"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'logging.critical({arg0})'
+
+[[functions]]
+source_name = "log exception"
+category = "logging"
+concepts = ["root exception log"]
+keywords = ["logging", "exception"]
+examples = ["Set ok to log exception using message."]
+symbol_name = "stdlib.log_exception"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'logging.exception({arg0})'
+
+[[functions]]
+source_name = "log level not set"
+category = "logging"
+concepts = ["logging level"]
+keywords = ["logging", "level", "NOTSET"]
+examples = ["Set level to log level not set."]
+symbol_name = "stdlib.log_level_not_set"
+parameter_types = []
+return_type = "integer"
+python_expression = 'logging.NOTSET'
+
+[[functions]]
+source_name = "log level debug"
+category = "logging"
+concepts = ["logging level"]
+keywords = ["logging", "level", "DEBUG"]
+examples = ["Set level to log level debug."]
+symbol_name = "stdlib.log_level_debug"
+parameter_types = []
+return_type = "integer"
+python_expression = 'logging.DEBUG'
+
+[[functions]]
+source_name = "log level info"
+category = "logging"
+concepts = ["logging level"]
+keywords = ["logging", "level", "INFO"]
+examples = ["Set level to log level info."]
+symbol_name = "stdlib.log_level_info"
+parameter_types = []
+return_type = "integer"
+python_expression = 'logging.INFO'
+
+[[functions]]
+source_name = "log level warning"
+category = "logging"
+concepts = ["logging level"]
+keywords = ["logging", "level", "WARNING"]
+examples = ["Set level to log level warning."]
+symbol_name = "stdlib.log_level_warning"
+parameter_types = []
+return_type = "integer"
+python_expression = 'logging.WARNING'
+
+[[functions]]
+source_name = "log level error"
+category = "logging"
+concepts = ["logging level"]
+keywords = ["logging", "level", "ERROR"]
+examples = ["Set level to log level error."]
+symbol_name = "stdlib.log_level_error"
+parameter_types = []
+return_type = "integer"
+python_expression = 'logging.ERROR'
+
+[[functions]]
+source_name = "log level critical"
+category = "logging"
+concepts = ["logging level"]
+keywords = ["logging", "level", "CRITICAL"]
+examples = ["Set level to log level critical."]
+symbol_name = "stdlib.log_level_critical"
+parameter_types = []
+return_type = "integer"
+python_expression = 'logging.CRITICAL'
