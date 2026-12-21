@@ -5225,3 +5225,20 @@ def test_string_concatenation_and_nested_library_call_in_list() -> None:
     exec(python, namespace)
     assert namespace["label"] == "ab"
     assert namespace["line"] == "value: 7"
+
+
+def test_unknown_parameter_type_is_declarable_and_runs() -> None:
+    python = compile_source(
+        "using core.\n"
+        "To echo:\n"
+        "  expect value as unknown.\n"
+        "  return value.\n"
+        "To bump:\n"
+        "  expect value as unknown.\n"
+        "  return value plus 1.\n"
+    )
+    namespace: dict = {}
+    exec(python, namespace)
+    assert namespace["echo"]("text") == "text"
+    assert namespace["echo"](7) == 7
+    assert namespace["bump"](4) == 5

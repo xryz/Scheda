@@ -207,13 +207,13 @@ python_expression = '({arg0})[{arg1}]'
 
 [[functions]]
 source_name = "slice of"
-category = "text"
-concepts = ["text slice"]
-keywords = ["slice", "substring", "text"]
-examples = ["Set part to slice of using text and 1 and 3."]
+category = "collections"
+concepts = ["sequence slice", "subsequence"]
+keywords = ["slice", "substring", "range", "cut"]
+examples = ["Set part to slice of using text and 1 and 3.", "Set head to slice of using items and nil and 2."]
 symbol_name = "reverse.slice_of"
-parameter_types = ["string", "number", "number"]
-return_type = "string"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
 python_expression = '({arg0})[{arg1}:{arg2}]'
 
 [[functions]]

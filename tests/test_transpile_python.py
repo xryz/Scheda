@@ -953,3 +953,37 @@ def test_transpile_python_source_lowers_single_typed_except_with_comment() -> No
     assert result.unsupported == ()
     assert "handler type ValueError is not enforced" in result.cleartext
     assert "Otherwise with exc:" in result.cleartext
+
+
+def test_transpile_python_source_lowers_slice_subscripts() -> None:
+    result = transpile_python_source(
+        "def head(text):\n"
+        "    return text[:3]\n"
+        "def tail(text):\n"
+        "    return text[2:]\n"
+        "def neg(text):\n"
+        "    return text[:-1]\n"
+        "def step(text):\n"
+        "    return text[::2]\n"
+    )
+    assert "slice of using text and nil and 3." in result.cleartext
+    assert "slice of using text and 2 and nil." in result.cleartext
+    assert "Set __ct_sub_6_11_hi to 0 minus 1." in result.cleartext
+    assert "slice of using __ct_sub_6_11_c and nil and __ct_sub_6_11_hi." in result.cleartext
+    assert any("Return expression" in pattern.message for pattern in result.unsupported)
+
+
+def test_transpile_python_source_keeps_leading_underscore_function_names() -> None:
+    result = transpile_python_source(
+        "def _get_row(value):\n"
+        "    return value\n"
+        "def _helper_():\n"
+        "    return 1\n"
+        "def public(value):\n"
+        "    return _get_row(value)\n"
+    )
+    assert result.unsupported == ()
+    assert "To _get_row:" in result.cleartext
+    assert "To _helper_:" in result.cleartext
+    assert "To public:" in result.cleartext
+    assert "return _get_row using value." in result.cleartext

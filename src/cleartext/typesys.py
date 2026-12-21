@@ -515,6 +515,8 @@ class TypeChecker:
         raise type_error(f"Expected `{expected}` but got `{actual}`.", span)
 
     def _validate_declared_type(self, type_name: str, span: SourceSpan) -> None:
+        if type_name == "unknown":
+            return
         if _is_supported_declared_type(type_name):
             return
         if type_name not in SUPPORTED_TYPE_NAMES:

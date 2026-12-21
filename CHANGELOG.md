@@ -9,6 +9,10 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
+- Core language: `unknown` is accepted as a declared parameter type (`expect value as unknown.`) - any argument value is accepted and operations type-check through the same gradual rules as library `unknown` results. This is what `transpile-python` emits for untyped Python parameters.
+- Library: `reverse` `slice of` takes any sequence (text or list) with `unknown` bounds; `nil` is an open bound (`slice of using text and nil and 3`).
+- Transpiler: Python slice subscripts lower to `slice of` — open bounds become `nil`, negative or compound bounds go through `__ct_sub_<line>_<col>_lo/hi` prelude temps, a step other than 1 is refused. Leading- and trailing-underscore function names stay verbatim (`To _get_row:`) instead of becoming an invalid leading-space name.
+
 ## Unreleased
 
 - Core language: `Otherwise with name:` on `Try` binds the caught exception message as a string variable in the handler block.

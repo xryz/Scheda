@@ -461,7 +461,7 @@ def _render_statement(
                 "Variadic function arguments are not supported.",
             )
             return None
-        function_name = statement.name.replace("_", " ")
+        function_name = _cleartext_function_name(statement.name)
         lines: list[str] = [f"{prefix}To {function_name}:"]
         for argument in [*statement.args.posonlyargs, *statement.args.args,
                          *statement.args.kwonlyargs]:
@@ -1056,7 +1056,11 @@ def _render_expression(
             key = json.dumps(expression.slice.value, ensure_ascii=False)
             return f"{rendered_collection}[{key}]"
         if isinstance(expression.slice, ast.Slice):
-            return None
+            return _render_slice_expression(
+                rendered_collection=rendered_collection,
+                slice_node=expression.slice,
+                local_function_signatures=local_function_signatures,
+            )
         rendered_index = _render_expression(expression.slice, local_function_signatures)
         if rendered_index is None:
             return None
@@ -1678,7 +1682,28 @@ def _render_expression_with_prelude(
             key = json.dumps(expression.slice.value, ensure_ascii=False)
             return lines, f"{coll_temp}[{key}]"
         if isinstance(expression.slice, ast.Slice):
-            return None
+            slice_node = expression.slice
+            if not _slice_step_is_one(slice_node.step):
+                return None
+            bound_temps: list[str] = []
+            for suffix, bound in (("lo", slice_node.lower), ("hi", slice_node.upper)):
+                if bound is None:
+                    bound_temps.append("nil")
+                    continue
+                lowered_bound = _render_expression_with_prelude(
+                    statement=statement, expression=bound, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered_bound is None:
+                    return None
+                bound_prelude, bound_text = lowered_bound
+                bound_temp = f"__ct_sub_{line}_{col}_{suffix}"
+                lines.extend(bound_prelude)
+                lines.append(f"{prefix}Set {bound_temp} to {bound_text}.")
+                bound_temps.append(bound_temp)
+            return lines, (
+                f"slice of using {coll_temp} and {bound_temps[0]} and {bound_temps[1]}"
+            )
         index = _render_expression_with_prelude(
             statement=statement, expression=expression.slice, prefix=prefix, indent=indent,
             in_function=in_function, local_function_signatures=local_function_signatures,
@@ -2588,6 +2613,12 @@ def _render_function_name(name: str) -> str:
     mapped = _FUNCTION_NAME_MAP.get(name)
     if mapped is not None:
         return mapped
+    return _cleartext_function_name(name)
+
+
+def _cleartext_function_name(name: str) -> str:
+    if name.startswith("_") or name.endswith("_"):
+        return name
     return name.replace("_", " ")
 
 
@@ -2770,6 +2801,40 @@ def _has_binary_word_operator(rendered_expression: str) -> bool:
         " is less than ",
     )
     return any(phrase in rendered_expression for phrase in phrases)
+
+
+def _slice_step_is_one(step: ast.expr | None) -> bool:
+    if step is None:
+        return True
+    return isinstance(step, ast.Constant) and step.value == 1
+
+
+def _slice_operand_is_simple(rendered_expression: str) -> bool:
+    if " using " in rendered_expression or " on " in rendered_expression:
+        return False
+    return not _has_binary_word_operator(rendered_expression)
+
+
+def _render_slice_expression(
+    *,
+    rendered_collection: str,
+    slice_node: ast.Slice,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
+    if not _slice_operand_is_simple(rendered_collection):
+        return None
+    if not _slice_step_is_one(slice_node.step):
+        return None
+    bounds: list[str] = []
+    for bound in (slice_node.lower, slice_node.upper):
+        if bound is None:
+            bounds.append("nil")
+            continue
+        rendered_bound = _render_expression(bound, local_function_signatures)
+        if rendered_bound is None or not _slice_operand_is_simple(rendered_bound):
+            return None
+        bounds.append(rendered_bound)
+    return f"slice of using {rendered_collection} and {bounds[0]} and {bounds[1]}"
 
 
 def _statement_contains_return(statement: ast.stmt) -> bool:

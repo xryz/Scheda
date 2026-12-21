@@ -28,6 +28,7 @@ EXAMPLES = (
     "examples/literals/excludes_and_identity.ct",
     "examples/literals/aggregate_checks.ct",
     "examples/literals/spread_collections.ct",
+    "examples/literals/slice_subscripts.ct",
 )
 
 
@@ -200,3 +201,14 @@ def test_spread_collections_example_demonstrates() -> None:
     with contextlib.redirect_stdout(out):
         namespace["main"]()
     assert out.getvalue() == "1\n2\n3\n3\n"
+
+
+def test_slice_subscripts_example_demonstrates() -> None:
+    namespace = _load("examples/literals/slice_subscripts.ct")
+    assert namespace["head"]("abcdef") == "abc"
+    assert namespace["tail"]("abcdef") == "cdef"
+    assert namespace["pick"]([1, 2, 3, 4]) == [2, 3]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        namespace["main"]()
+    assert out.getvalue() == "abc\ncdef\n[2, 3]\n"

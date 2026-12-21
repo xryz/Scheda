@@ -1,0 +1,21 @@
+using core.
+using io.
+using reverse.
+
+# Sequence slices through the reverse library: an open bound is nil.
+To head:
+  expect text as string.
+  return slice of using text and nil and 3.
+
+To tail:
+  expect text as string.
+  return slice of using text and 2 and nil.
+
+To pick:
+  expect items as unknown.
+  return slice of using items and 1 and 3.
+
+To main:
+  Show head using "abcdef".
+  Show tail using "abcdef".
+  Show pick using [1, 2, 3, 4].
