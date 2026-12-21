@@ -3076,3 +3076,37 @@ def test_transpile_python_source_lowers_tempfile_managers() -> None:
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() is True
+
+
+def test_transpile_python_source_lowers_threading_primitives() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import threading\n"
+        "\n"
+        "\n"
+        "def worker():\n"
+        "    return 1\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    t = threading.Thread(target=worker, daemon=True)\n"
+        "    t.start()\n"
+        "    t.join()\n"
+        "    lock = threading.Lock()\n"
+        "    with lock:\n"
+        "        flag = True\n"
+        "    event = threading.Event()\n"
+        "    event.set()\n"
+        "    return event.is_set() and flag and not t.is_alive()\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Set t to new thread using callback worker, [], {}, true, and nil." in result.cleartext
+    assert "  Set lock to new lock." in result.cleartext
+    assert "  Set event to new event." in result.cleartext
+    assert "  With lock as __ct_with_13_0:" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() is True

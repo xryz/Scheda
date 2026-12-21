@@ -2357,3 +2357,159 @@ symbol_name = "stdlib.anonymous_temporary_file"
 parameter_types = []
 return_type = "unknown"
 python_expression = 'tempfile.TemporaryFile()'
+
+# --- Python module story (2026-12-21): threading ---
+
+[[functions]]
+source_name = "new lock"
+category = "concurrency"
+concepts = ["mutex lock"]
+keywords = ["threading", "Lock"]
+examples = ["Set guard to new lock."]
+symbol_name = "stdlib.new_lock"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'threading.Lock()'
+
+[[functions]]
+source_name = "new reentrant lock"
+category = "concurrency"
+concepts = ["reentrant lock"]
+keywords = ["threading", "RLock"]
+examples = ["Set guard to new reentrant lock."]
+symbol_name = "stdlib.new_reentrant_lock"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'threading.RLock()'
+
+[[functions]]
+source_name = "new event"
+category = "concurrency"
+concepts = ["thread event"]
+keywords = ["threading", "Event"]
+examples = ["Set signal to new event."]
+symbol_name = "stdlib.new_event"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'threading.Event()'
+
+[[functions]]
+source_name = "thread local storage"
+category = "concurrency"
+concepts = ["thread local data"]
+keywords = ["threading", "local"]
+examples = ["Set store to thread local storage."]
+symbol_name = "stdlib.thread_local_storage"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'threading.local()'
+
+[[functions]]
+source_name = "current thread"
+category = "concurrency"
+concepts = ["current thread object"]
+keywords = ["threading", "current_thread"]
+examples = ["Set here to current thread."]
+symbol_name = "stdlib.current_thread"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'threading.current_thread()'
+
+[[functions]]
+source_name = "main thread"
+category = "concurrency"
+concepts = ["main thread object"]
+keywords = ["threading", "main_thread"]
+examples = ["Set main to main thread."]
+symbol_name = "stdlib.main_thread"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'threading.main_thread()'
+
+[[functions]]
+source_name = "thread id"
+category = "concurrency"
+concepts = ["thread identifier"]
+keywords = ["threading", "get_ident"]
+examples = ["Set id to thread id."]
+symbol_name = "stdlib.thread_id"
+parameter_types = []
+return_type = "integer"
+python_expression = 'threading.get_ident()'
+
+[[functions]]
+source_name = "active thread count"
+category = "concurrency"
+concepts = ["thread count"]
+keywords = ["threading", "active_count"]
+examples = ["Set count to active thread count."]
+symbol_name = "stdlib.active_thread_count"
+parameter_types = []
+return_type = "integer"
+python_expression = 'threading.active_count()'
+
+[[functions]]
+source_name = "new condition"
+category = "concurrency"
+concepts = ["thread condition"]
+keywords = ["threading", "Condition"]
+examples = ["Set signal to new condition."]
+symbol_name = "stdlib.new_condition"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'threading.Condition()'
+
+[[functions]]
+source_name = "new condition with lock"
+category = "concurrency"
+concepts = ["thread condition over lock"]
+keywords = ["threading", "Condition"]
+examples = ["Set signal to new condition with lock using guard."]
+symbol_name = "stdlib.new_condition_with_lock"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'threading.Condition({arg0})'
+
+[[functions]]
+source_name = "new barrier"
+category = "concurrency"
+concepts = ["thread barrier"]
+keywords = ["threading", "Barrier"]
+examples = ["Set gate to new barrier using 3."]
+symbol_name = "stdlib.new_barrier"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'threading.Barrier({arg0})'
+
+[[functions]]
+source_name = "new semaphore"
+category = "concurrency"
+concepts = ["thread semaphore"]
+keywords = ["threading", "Semaphore"]
+examples = ["Set gate to new semaphore using 2."]
+symbol_name = "stdlib.new_semaphore"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'threading.Semaphore({arg0})'
+
+[[functions]]
+source_name = "new bounded semaphore"
+category = "concurrency"
+concepts = ["bounded thread semaphore"]
+keywords = ["threading", "BoundedSemaphore"]
+examples = ["Set gate to new bounded semaphore using 2."]
+symbol_name = "stdlib.new_bounded_semaphore"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'threading.BoundedSemaphore({arg0})'
+
+[[functions]]
+source_name = "new thread"
+category = "concurrency"
+concepts = ["background thread"]
+keywords = ["threading", "Thread"]
+examples = ["Set worker to new thread using callback run, [], {}, true, and nil."]
+symbol_name = "stdlib.new_thread"
+parameter_types = ["unknown", "unknown", "unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'threading.Thread(target={arg0}, args={arg1}, kwargs={arg2}, daemon={arg3}, name={arg4})'

@@ -63,6 +63,7 @@ _MODULE_LIBRARY_MAP: dict[str, str] = {
 _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "os", "sys", "re", "time", "json", "shlex", "hashlib", "datetime",
     "logging", "pathlib", "contextlib", "uuid", "shutil", "tempfile",
+    "threading",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -93,6 +94,12 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("datetime.datetime", "fromisoformat"),
     ("datetime", "now"), ("datetime", "fromtimestamp"),
     ("datetime.datetime", "now"), ("datetime.datetime", "fromtimestamp"),
+    ("threading", "Lock"), ("threading", "RLock"), ("threading", "Event"),
+    ("threading", "local"), ("threading", "current_thread"),
+    ("threading", "main_thread"), ("threading", "get_ident"),
+    ("threading", "active_count"), ("threading", "Condition"),
+    ("threading", "Barrier"), ("threading", "Semaphore"),
+    ("threading", "BoundedSemaphore"), ("threading", "Thread"),
     ("tempfile", "TemporaryDirectory"), ("tempfile", "mkdtemp"),
     ("tempfile", "gettempdir"), ("tempfile", "NamedTemporaryFile"),
     ("tempfile", "TemporaryFile"),
@@ -298,6 +305,34 @@ def _module_call_shape(
         if arguments[1] == "utc timezone":
             return "utc datetime from unix seconds", [arguments[0]]
         return "datetime from unix seconds in zone", arguments
+    if key == ("threading", "Lock") and count == 0:
+        return "new lock", []
+    if key == ("threading", "RLock") and count == 0:
+        return "new reentrant lock", []
+    if key == ("threading", "Event") and count == 0:
+        return "new event", []
+    if key == ("threading", "local") and count == 0:
+        return "thread local storage", []
+    if key == ("threading", "current_thread") and count == 0:
+        return "current thread", []
+    if key == ("threading", "main_thread") and count == 0:
+        return "main thread", []
+    if key == ("threading", "get_ident") and count == 0:
+        return "thread id", []
+    if key == ("threading", "active_count") and count == 0:
+        return "active thread count", []
+    if key == ("threading", "Condition") and count == 0:
+        return "new condition", []
+    if key == ("threading", "Condition") and count == 1:
+        return "new condition with lock", arguments
+    if key == ("threading", "Barrier") and count == 1:
+        return "new barrier", arguments
+    if key == ("threading", "Semaphore") and count == 1:
+        return "new semaphore", arguments
+    if key == ("threading", "BoundedSemaphore") and count == 1:
+        return "new bounded semaphore", arguments
+    if key == ("threading", "Thread") and count == 5:
+        return "new thread", arguments
     if key == ("tempfile", "TemporaryDirectory") and count == 0:
         return "temporary directory manager", []
     if key == ("tempfile", "mkdtemp") and count == 0:
@@ -3609,6 +3644,40 @@ def _render_expression(
                 "compile regular expression with flags using "
                 f"{rendered_pattern} and {flags_value}"
             )
+        if module_parts == ("threading", "Thread"):
+            thread_keywords: dict[str, str] = {}
+            thread_positional: str | None = None
+            if expression.args:
+                if len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
+                    return None
+                rendered_thread_target = _render_expression(
+                    expression.args[0], local_function_signatures
+                )
+                if (rendered_thread_target is None
+                        or _has_nesting_hazard(rendered_thread_target)):
+                    return None
+                thread_positional = rendered_thread_target
+            for thread_keyword in expression.keywords:
+                if (thread_keyword.arg not in {"target", "args", "kwargs", "daemon", "name"}
+                        or thread_keyword.arg in thread_keywords):
+                    return None
+                rendered_thread_value = _render_expression(
+                    thread_keyword.value, local_function_signatures
+                )
+                if (rendered_thread_value is None
+                        or _has_nesting_hazard(rendered_thread_value)):
+                    return None
+                thread_keywords[thread_keyword.arg] = rendered_thread_value
+            if thread_positional is not None and "target" in thread_keywords:
+                return None
+            thread_ordered = [
+                thread_keywords.get("target", thread_positional or "nil"),
+                thread_keywords.get("args", "[]"),
+                thread_keywords.get("kwargs", "{}"),
+                thread_keywords.get("daemon", "nil"),
+                thread_keywords.get("name", "nil"),
+            ]
+            return "new thread using " + _join_call_arguments(thread_ordered)
         if module_parts is not None:
             tz_keyword_text: str | None = None
             if expression.keywords:
@@ -4962,6 +5031,50 @@ def _render_expression_with_prelude(
                 "compile regular expression with flags using "
                 f"{pattern_text} and {flags_value}"
             )
+        if module_parts == ("threading", "Thread"):
+            thread_prelude: list[str] = []
+            thread_values: dict[str, str] = {}
+            thread_positional: str | None = None
+
+            def lower_thread_expr(node: ast.expr, index: int) -> str | None:
+                lowered_thread = _render_expression_with_prelude(
+                    statement=statement, expression=node, prefix=prefix, indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_thread is None:
+                    return None
+                lowered_prelude, lowered_text = lowered_thread
+                thread_prelude.extend(lowered_prelude)
+                thread_temp = f"__ct_arg_{line}_{col}_{index}"
+                thread_prelude.append(f"{prefix}Set {thread_temp} to {lowered_text}.")
+                return thread_temp
+
+            if expression.args:
+                if len(expression.args) != 1 or isinstance(expression.args[0], ast.Starred):
+                    return None
+                thread_positional = lower_thread_expr(expression.args[0], 0)
+                if thread_positional is None:
+                    return None
+            for thread_index, thread_keyword in enumerate(expression.keywords, start=1):
+                if (thread_keyword.arg not in {"target", "args", "kwargs", "daemon", "name"}
+                        or thread_keyword.arg in thread_values):
+                    return None
+                thread_value = lower_thread_expr(thread_keyword.value, thread_index)
+                if thread_value is None:
+                    return None
+                thread_values[thread_keyword.arg] = thread_value
+            if thread_positional is not None and "target" in thread_values:
+                return None
+            thread_ordered = [
+                thread_values.get("target", thread_positional or "nil"),
+                thread_values.get("args", "[]"),
+                thread_values.get("kwargs", "{}"),
+                thread_values.get("daemon", "nil"),
+                thread_values.get("name", "nil"),
+            ]
+            prelude.extend(thread_prelude)
+            return prelude, "new thread using " + _join_call_arguments(thread_ordered)
         if module_parts is not None:
             if any(isinstance(argument, ast.Starred) for argument in expression.args):
                 return None
