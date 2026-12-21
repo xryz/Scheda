@@ -2786,6 +2786,50 @@ def test_transpile_python_source_lowers_httpx_surface() -> None:
     assert "future timeout error type." in result.cleartext
 
 
+def test_transpile_python_source_lowers_try_finally_with_early_exits() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def early(log):\n"
+        "    try:\n"
+        "        log.append(\"early\")\n"
+        "        return 7\n"
+        "    finally:\n"
+        "        log.append(\"early-finally\")\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    log = []\n"
+        "    try:\n"
+        "        try:\n"
+        "            log.append(\"body\")\n"
+        "            raise ValueError(\"boom\")\n"
+        "        finally:\n"
+        "            log.append(\"finally\")\n"
+        "    except Exception:\n"
+        "        log.append(\"caught\")\n"
+        "    value = early(log)\n"
+        "    for item in [1, 2, 3]:\n"
+        "        try:\n"
+        "            if item == 2:\n"
+        "                continue\n"
+        "            log.append(item)\n"
+        "        finally:\n"
+        "            if item == 3:\n"
+        "                log.append(\"loop-finally\")\n"
+        "    return [value, log]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Otherwise with __ct_finally_" in result.cleartext
+    assert "__ct_fin_ret_" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [7, ["body", "finally", "caught", 1, 3, "loop-finally"]]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import json
 import string
 from dataclasses import dataclass
@@ -3357,6 +3358,81 @@ def _render_simple_target_assignment(
     return None
 
 
+def _block_has_early_exit(node: ast.AST) -> bool:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return False
+    if isinstance(node, (ast.Return, ast.Break, ast.Continue)):
+        return True
+    return any(_block_has_early_exit(child) for child in ast.iter_child_nodes(node))
+
+
+def _inject_finally_exits(
+    statements: list[ast.stmt],
+    final_stmts: list[ast.stmt],
+    counter: list[int],
+    loop_depth: int = 0,
+) -> list[ast.stmt]:
+    result: list[ast.stmt] = []
+    for statement in statements:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            result.append(statement)
+            continue
+        if isinstance(statement, ast.Return):
+            if statement.value is not None:
+                counter[0] += 1
+                temp_name = f"__ct_fin_ret_{statement.lineno}_{counter[0]}"
+                assign = ast.Assign(
+                    targets=[ast.Name(id=temp_name, ctx=ast.Store())],
+                    value=statement.value,
+                )
+                ast.copy_location(assign, statement)
+                result.append(assign)
+                result.extend(copy.deepcopy(final_stmts))
+                returned = ast.Return(value=ast.Name(id=temp_name, ctx=ast.Load()))
+                ast.copy_location(returned, statement)
+                result.append(returned)
+            else:
+                result.extend(copy.deepcopy(final_stmts))
+                result.append(statement)
+            continue
+        if isinstance(statement, (ast.Break, ast.Continue)):
+            if loop_depth == 0:
+                result.extend(copy.deepcopy(final_stmts))
+            result.append(statement)
+            continue
+        if isinstance(statement, (ast.For, ast.While)):
+            statement.body = _inject_finally_exits(
+                statement.body, final_stmts, counter, loop_depth + 1
+            )
+            if statement.orelse:
+                statement.orelse = _inject_finally_exits(
+                    statement.orelse, final_stmts, counter, loop_depth + 1
+                )
+            result.append(statement)
+            continue
+        if isinstance(statement, ast.Try) and statement.finalbody:
+            result.append(statement)
+            continue
+        for field_name in ("body", "orelse", "finalbody"):
+            child_block = getattr(statement, field_name, None)
+            if isinstance(child_block, list) and all(
+                isinstance(child, ast.stmt) for child in child_block
+            ):
+                setattr(
+                    statement,
+                    field_name,
+                    _inject_finally_exits(
+                        child_block, final_stmts, counter, loop_depth
+                    ),
+                )
+        for handler in getattr(statement, "handlers", []) or []:
+            handler.body = _inject_finally_exits(
+                handler.body, final_stmts, counter, loop_depth
+            )
+        result.append(statement)
+    return result
+
+
 def _render_statement(
     *,
     statement: ast.stmt,
@@ -4460,6 +4536,78 @@ def _render_statement(
         return lines
 
     if isinstance(statement, ast.Try):
+        if not statement.handlers and statement.finalbody:
+            if statement.orelse:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Try-else blocks are not supported in the ClearText subset.",
+                )
+                return None
+            def _nested_finally_has_exit(node: ast.AST) -> bool:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    return False
+                if isinstance(node, ast.Try) and node.finalbody:
+                    return any(
+                        _block_has_early_exit(child) for child in node.body
+                    ) or any(
+                        _block_has_early_exit(child) for child in node.finalbody
+                    )
+                return any(_nested_finally_has_exit(child) for child in ast.iter_child_nodes(node))
+
+            if any(_nested_finally_has_exit(child) for child in statement.body):
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Try-finally blocks with nested finally exits are not supported in the ClearText subset.",
+                )
+                return None
+            try_final_body: list[str] = []
+            transformed_try_body = _inject_finally_exits(
+                copy.deepcopy(statement.body), statement.finalbody, [0]
+            )
+            for child in transformed_try_body:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent + 1,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                try_final_body.extend(rendered_child)
+            if not try_final_body:
+                try_final_body.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
+            final_body_lines: list[str] = []
+            for child in statement.finalbody:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                final_body_lines.extend(rendered_child)
+            handler_final_lines = [
+                "  " + line if line else line for line in final_body_lines
+            ]
+            handler_name = f"__ct_finally_{statement.lineno}"
+            message_temp = f"__ct_fin_msg_{statement.lineno}"
+            raise_temp = f"__ct_fin_raise_{statement.lineno}"
+            lines = [f"{prefix}Try:", *try_final_body]
+            lines.append(f"{prefix}Otherwise with {handler_name}:")
+            lines.extend(handler_final_lines)
+            lines.append(
+                f"{prefix}  Set {message_temp} to text of using {handler_name}."
+            )
+            lines.append(
+                f"{prefix}  Set {raise_temp} to halt using {message_temp}."
+            )
+            lines.extend(final_body_lines)
+            return lines
         if len(statement.handlers) != 1:
             _add_unsupported(
                 unsupported,
