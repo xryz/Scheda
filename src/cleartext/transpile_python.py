@@ -415,6 +415,8 @@ _PROJECT_MODULE_BINDINGS: dict[str, str] = {}
 _PROJECT_IMPORT_RENAMES: dict[str, str] = {}
 _PROJECT_IMPORTED_NAMES: dict[str, list[str]] = {}
 _PROJECT_ROOT: Path | None = None
+_PROJECT_IMPORTED_CLASS_NAMES: set[str] = set()
+_RENDERING_EXCEPTION_CLASS = False
 _IMPORTED_MODULE_NAMES: set[str] = set()
 _MODULE_KINDS_CACHE: dict[tuple[str, float], dict[str, str]] = {}
 _MODULE_TRANSPILE_CACHE: dict[
@@ -629,6 +631,15 @@ def transpile_python_source(
     )
     if _PROJECT_MODULE_USES or _PROJECT_IMPORT_RENAMES:
         tree = _rewrite_project_imports(tree, unsupported)
+    _PROJECT_IMPORTED_CLASS_NAMES.clear()
+    for project_dotted, project_names in _PROJECT_IMPORTED_NAMES.items():
+        project_module_path = _PROJECT_MODULES.get(project_dotted)
+        if project_module_path is None:
+            continue
+        project_kinds = _module_kinds(project_module_path)
+        for project_name in project_names:
+            if project_kinds.get(project_name) == "class":
+                _PROJECT_IMPORTED_CLASS_NAMES.add(project_name)
     translated_attributes: set[tuple[str, str]] = {
         ("os", "path"), ("os", "environ"),
     }
@@ -1016,6 +1027,28 @@ def generated_cleartext_error(cleartext: str) -> str | None:
     return None
 
 
+_BUILTIN_EXCEPTION_BASES = frozenset({
+    "Exception", "BaseException", "RuntimeError", "ValueError", "TypeError",
+    "KeyError", "OSError", "IOError", "LookupError", "NotImplementedError",
+    "TimeoutError", "PermissionError", "FileNotFoundError", "IndexError",
+    "AttributeError", "ZeroDivisionError", "StopIteration", "AssertionError",
+    "NameError", "ImportError", "ModuleNotFoundError", "UnicodeError",
+    "UnicodeDecodeError", "UnicodeEncodeError", "EOFError", "ArithmeticError",
+    "OverflowError", "ConnectionError", "BrokenPipeError", "IsADirectoryError",
+    "NotADirectoryError", "KeyboardInterrupt", "SystemExit", "BufferError",
+    "FloatingPointError", "MemoryError", "ReferenceError", "SyntaxError",
+    "IndentationError", "TabError", "SystemError", "RecursionError",
+})
+
+
+def _class_is_exception(node: ast.ClassDef) -> bool:
+    return (
+        len(node.bases) == 1
+        and isinstance(node.bases[0], ast.Name)
+        and node.bases[0].id in _BUILTIN_EXCEPTION_BASES
+    )
+
+
 def _class_is_dataclass(node: ast.ClassDef) -> bool:
     for decorator in node.decorator_list:
         target = decorator.func if isinstance(decorator, ast.Call) else decorator
@@ -1048,6 +1081,12 @@ def _dataclass_field_default_node(value: ast.expr | None) -> ast.expr | None:
                     return ast.List(elts=[], ctx=ast.Load())
                 if factory_name == "dict":
                     return ast.Dict(keys=[], values=[])
+                if factory_name == "set":
+                    return ast.Call(
+                        func=ast.Name(id="set", ctx=ast.Load()),
+                        args=[],
+                        keywords=[],
+                    )
                 return None
             return None
         return None
@@ -1163,6 +1202,15 @@ def _render_super_call_statement(
             lines.append(f"{prefix}Set {temp_name} to {rendered}.")
             rendered = temp_name
         argument_texts.append(rendered)
+    if _RENDERING_EXCEPTION_CLASS and method_name == "__init__":
+        if not argument_texts:
+            return lines
+        if len(argument_texts) != 1:
+            return None
+        lines.append(
+            f"{prefix}Set property message on self to {argument_texts[0]}."
+        )
+        return lines
     if method_name == "__init__":
         surface = "Call base constructor on self"
     else:
@@ -1224,6 +1272,7 @@ def _render_class_statement(
         )
         return None
     base_name: str | None = None
+    exception_base_name: str | None = None
     if len(statement.bases) > 1:
         _add_unsupported(
             unsupported,
@@ -1234,6 +1283,9 @@ def _render_class_statement(
     for base in statement.bases:
         if isinstance(base, ast.Name) and base.id == "object":
             continue
+        if isinstance(base, ast.Name) and base.id in _BUILTIN_EXCEPTION_BASES:
+            exception_base_name = base.id
+            continue
         if isinstance(base, ast.Name):
             base_name = base.id
             continue
@@ -1243,7 +1295,17 @@ def _render_class_statement(
             "Class base expression is not in the supported Python subset.",
         )
         return None
-    if dataclass_mode and base_name is not None:
+    if exception_base_name is not None:
+        for child in statement.body:
+            if isinstance(child, ast.FunctionDef) and child.name == "message":
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Exception subclasses with a method named `message` are not "
+                    "supported in transpile subset.",
+                )
+                return None
+    if dataclass_mode and base_name is not None and base_name not in _DATACLASS_FIELDS:
         _add_unsupported(
             unsupported,
             statement,
@@ -1251,18 +1313,19 @@ def _render_class_statement(
         )
         return None
     if base_name is not None:
-        if base_name not in _CLASS_LINES:
+        if base_name in _CLASS_LINES:
+            if _CLASS_LINES[base_name] > statement.lineno:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    f"Class base `{base_name}` must be defined before `{statement.name}`.",
+                )
+                return None
+        elif base_name not in _PROJECT_IMPORTED_CLASS_NAMES:
             _add_unsupported(
                 unsupported,
                 statement,
                 f"Class base `{base_name}` is not defined in this module.",
-            )
-            return None
-        if _CLASS_LINES[base_name] > statement.lineno:
-            _add_unsupported(
-                unsupported,
-                statement,
-                f"Class base `{base_name}` must be defined before `{statement.name}`.",
             )
             return None
 
@@ -1275,6 +1338,11 @@ def _render_class_statement(
             continue
         if (isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant)
                 and isinstance(child.value.value, str)):
+            continue
+        if (isinstance(child, ast.Assign)
+                and len(child.targets) == 1
+                and isinstance(child.targets[0], ast.Name)
+                and child.targets[0].id == "__slots__"):
             continue
         if isinstance(child, ast.Assign):
             if len(child.targets) != 1 or not isinstance(child.targets[0], ast.Name):
@@ -1315,8 +1383,9 @@ def _render_class_statement(
                         if default_node is not None
                         else None
                     )
-                    if rendered_default_value is None or _has_nesting_hazard(
-                        rendered_default_value
+                    if rendered_default_value is None or (
+                        _has_nesting_hazard(rendered_default_value)
+                        and rendered_default_value != "set from using []"
                     ):
                         _add_unsupported(
                             unsupported,
@@ -1349,12 +1418,11 @@ def _render_class_statement(
     for member in members:
         arguments = member.args
         if (arguments.posonlyargs
-                or arguments.vararg is not None or arguments.kwarg is not None
-                or any(default is not None for default in arguments.kw_defaults)):
+                or arguments.vararg is not None or arguments.kwarg is not None):
             _add_unsupported(
                 unsupported,
                 member,
-                "Method parameters with keyword-only defaults or varargs are not supported in transpile subset.",
+                "Method parameters with varargs are not supported in transpile subset.",
             )
             return None
         if not arguments.args or arguments.args[0].arg != "self":
@@ -1374,12 +1442,18 @@ def _render_class_statement(
                     and node.attr not in field_order):
                 field_order.append(node.attr)
 
+    synthetic_exception = exception_base_name is not None
+    if synthetic_exception and "message" not in field_order:
+        field_order.insert(0, "message")
     class_header = f"{prefix}Class {statement.name}"
     if base_name is not None:
         class_header += f" from {base_name}"
     lines = [f"{class_header}:"]
     member_prefix = prefix + "  "
     for field_name in field_order:
+        if synthetic_exception and field_name == "message":
+            lines.append(f'{member_prefix}Field message as unknown, default "".')
+            continue
         if dataclass_mode:
             lines.append(f"{member_prefix}Field {field_name} as unknown.")
             continue
@@ -1414,14 +1488,36 @@ def _render_class_statement(
     ordered_members = ([constructor] if constructor is not None else []) + [
         member for member in members if member is not constructor
     ]
-    if dataclass_mode and constructor is None and field_order:
-        lines.append(f"{member_prefix}When created:")
-        for field_name in field_order:
-            lines.append(f"{member_prefix}  expect {field_name} as unknown.")
-        for field_name in field_order:
+    if synthetic_exception:
+        if constructor is None:
+            lines.append(f"{member_prefix}When created:")
+            lines.append(f"{member_prefix}  expect message as unknown.")
             lines.append(
-                f"{member_prefix}  Set property {field_name} on self to {field_name}."
+                f"{member_prefix}  Set property message on self to message."
             )
+        if not any(member.name == "__str__" for member in members):
+            lines.append(f"{member_prefix}To __str__:")
+            lines.append(
+                f"{member_prefix}  return property message on self."
+            )
+    if dataclass_mode and constructor is None:
+        dataclass_field_names = [
+            field_name
+            for field_name, _ in _DATACLASS_FIELDS.get(statement.name, [])
+        ]
+        if dataclass_field_names:
+            all_field_names = [
+                *dataclass_field_names,
+                *[name for name in field_order if name not in dataclass_field_names],
+            ]
+            lines.append(f"{member_prefix}When created:")
+            for field_name in all_field_names:
+                lines.append(f"{member_prefix}  expect {field_name} as unknown.")
+            for field_name in all_field_names:
+                lines.append(
+                    f"{member_prefix}  Set property {field_name} on self to {field_name}."
+                )
+    global _RENDERING_EXCEPTION_CLASS
     for member in ordered_members:
         if member is constructor:
             lines.append(f"{member_prefix}When created:")
@@ -1430,6 +1526,7 @@ def _render_class_statement(
         for argument in [*member.args.args[1:], *member.args.kwonlyargs]:
             lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
         body_lines: list[str] = []
+        _RENDERING_EXCEPTION_CLASS = synthetic_exception
         for body_statement in member.body:
             if isinstance(body_statement, ast.Pass):
                 continue
@@ -1450,6 +1547,7 @@ def _render_class_statement(
         if not body_lines:
             body_lines.append(f"{member_prefix}  Set __ct_noop_{member.lineno} to 0.")
         lines.extend(body_lines)
+    _RENDERING_EXCEPTION_CLASS = False
     return lines
 
 
@@ -3043,6 +3141,8 @@ def _render_expression(
                 )
                 if rendered_args is None:
                     return None
+            if any(_has_nesting_hazard(arg) for arg in rendered_args):
+                return None
             if not rendered_args:
                 return function_name
             return function_name + " using " + _join_call_arguments(rendered_args)
@@ -3074,9 +3174,9 @@ def _render_expression(
                 if rendered is None or _has_nesting_hazard(rendered):
                     return None
                 rendered_args.append(f"{keyword.arg} as {rendered}")
-            if not expression.keywords:
-                method_signature = _METHOD_SIGNATURES.get(expression.func.attr)
-                if method_signature is not None:
+            method_signature = _METHOD_SIGNATURES.get(expression.func.attr)
+            if method_signature is not None:
+                if not expression.keywords:
                     expanded_method_args = _apply_local_function_defaults(
                         signature=method_signature,
                         rendered_args=rendered_args,
@@ -3085,6 +3185,19 @@ def _render_expression(
                     if expanded_method_args is None:
                         return None
                     rendered_args = expanded_method_args
+                keyword_method_args = _apply_local_keyword_defaults(
+                    signature=method_signature,
+                    rendered_args=rendered_args,
+                    provided_names={
+                        keyword.arg for keyword in expression.keywords if keyword.arg
+                    },
+                    local_function_signatures=local_function_signatures,
+                )
+                if keyword_method_args is None:
+                    return None
+                rendered_args = keyword_method_args
+                if any(_has_nesting_hazard(arg) for arg in rendered_args):
+                    return None
             if not expression.keywords and expression.func.attr not in _CLASS_METHOD_NAMES:
                 if (isinstance(expression.func.value, ast.Name)
                         and expression.func.value.id in _COMPILED_PATTERN_NAMES):
@@ -4305,6 +4418,21 @@ def _render_expression_with_prelude(
                 if keyword_expanded is None:
                     return None
                 rendered_args = keyword_expanded
+            if any(_has_nesting_hazard(arg) for arg in rendered_args):
+                hoisted_args: list[str] = []
+                for expanded_index, expanded_arg in enumerate(rendered_args):
+                    if not _has_nesting_hazard(expanded_arg):
+                        hoisted_args.append(expanded_arg)
+                        continue
+                    hoist_temp = f"__ct_arg_{line}_{col}_d{expanded_index}"
+                    if " as " in expanded_arg:
+                        arg_name, arg_value = expanded_arg.split(" as ", 1)
+                        prelude.append(f"{prefix}Set {hoist_temp} to {arg_value}.")
+                        hoisted_args.append(f"{arg_name} as {hoist_temp}")
+                    else:
+                        prelude.append(f"{prefix}Set {hoist_temp} to {expanded_arg}.")
+                        hoisted_args.append(hoist_temp)
+                rendered_args = hoisted_args
             if not rendered_args:
                 return prelude, function_name
             return prelude, function_name + " using " + _join_call_arguments(rendered_args)
@@ -5717,6 +5845,17 @@ def _collect_class_signatures(
             )
             for decorator in node.decorator_list
         )
+        if _class_is_exception(node) and not has_constructor:
+            constructors.setdefault(
+                node.name,
+                LocalFunctionSignature(
+                    parameter_names=("message",),
+                    required_parameter_count=0,
+                    default_values=(ast.Constant(value=""),),
+                    positional_parameter_count=1,
+                    required_positional_count=0,
+                ),
+            )
         if is_dataclass_node and not has_constructor:
             dataclass_field_list = _DATACLASS_FIELDS.get(node.name, [])
             dataclass_names = [field_name for field_name, _ in dataclass_field_list]
@@ -5746,18 +5885,25 @@ def _collect_class_signatures(
                 continue
             arguments = child.args
             if (arguments.posonlyargs
-                    or arguments.vararg is not None or arguments.kwarg is not None
-                    or any(default is not None for default in arguments.kw_defaults)):
+                    or arguments.vararg is not None or arguments.kwarg is not None):
                 continue
             parameters = arguments.args[1:]
             parameter_names = tuple(argument.arg for argument in parameters)
             default_values = tuple(arguments.defaults)
             if len(default_values) > len(parameter_names):
                 continue
+            keyword_defaults = tuple(
+                (keyword_argument.arg, keyword_default)
+                for keyword_argument, keyword_default in zip(
+                    arguments.kwonlyargs, arguments.kw_defaults
+                )
+                if keyword_default is not None
+            )
             signature = LocalFunctionSignature(
                 parameter_names=parameter_names,
                 required_parameter_count=len(parameter_names) - len(default_values),
                 default_values=default_values,
+                keyword_defaults=keyword_defaults,
                 positional_parameter_count=len(parameter_names),
                 required_positional_count=len(parameter_names) - len(default_values),
             )

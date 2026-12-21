@@ -2046,13 +2046,14 @@ def test_transpile_python_source_lowers_empty_class() -> None:
 
 def test_transpile_python_source_refuses_unknown_class_base() -> None:
     result = transpile_python_source(
-        "class EmptyStreamError(RuntimeError):\n"
+        "class Widget(BaseModel):\n"
         "    pass\n"
     )
     assert any(
-        "Class base `RuntimeError` is not defined in this module." in pattern.message
+        "Class base `BaseModel` is not defined in this module." in pattern.message
         for pattern in result.unsupported
     )
+
 
 
 def test_transpile_python_source_resolves_project_modules(tmp_path: Path) -> None:
@@ -2268,3 +2269,209 @@ def test_transpile_python_source_refuses_module_used_as_value(tmp_path: Path) ->
         "Project module used as a value" in pattern.message
         for pattern in result.unsupported
     )
+
+
+def test_transpile_python_source_lowers_exception_subclasses() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "class EmptyStreamError(RuntimeError):\n"
+        "    \"\"\"Raised when the stream ends.\"\"\"\n"
+        "\n"
+        "\n"
+        "class QuotaError(ValueError):\n"
+        "    pass\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    err = QuotaError(\"limit reached\")\n"
+        "    return str(err)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Class EmptyStreamError:" in result.cleartext
+    assert '  Field message as unknown, default "".' in result.cleartext
+    assert "  When created:" in result.cleartext
+    assert "  To __str__:" in result.cleartext
+    assert '  Set err to QuotaError using "limit reached".' in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "limit reached"
+
+
+def test_transpile_python_source_lowers_exception_subclass_constructor() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "class QuotaError(ValueError):\n"
+        "    def __init__(self, message, code):\n"
+        "        super().__init__(message)\n"
+        "        self.code = code\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    e = QuotaError(\"limit\", 7)\n"
+        "    return str(e) + \"|\" + str(e.code)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Set property message on self to message." in result.cleartext
+    assert "  To __str__:" in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "limit|7"
+
+
+def test_transpile_python_source_ignores_class_slots_and_supports_set_factory() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from dataclasses import dataclass, field\n"
+        "\n"
+        "\n"
+        "@dataclass\n"
+        "class Config:\n"
+        "    name: str\n"
+        "    tags: set = field(default_factory=set)\n"
+        "\n"
+        "\n"
+        "class Box:\n"
+        "    __slots__ = (\"size\",)\n"
+        "\n"
+        "    def __init__(self, size):\n"
+        "        self.size = size\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    config = Config(\"a\")\n"
+        "    box = Box(3)\n"
+        "    return config.name + str(box.size)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "__slots__" not in result.cleartext
+    assert "  Set __ct_arg_" in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "a3"
+
+
+def test_transpile_python_source_fills_method_keyword_defaults() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "class Client:\n"
+        "    def __init__(self, name, *, retries=3):\n"
+        "        self.name = name\n"
+        "        self.retries = retries\n"
+        "\n"
+        "    def call(self, target, *, timeout=10):\n"
+        "        return target\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    client = Client(\"a\")\n"
+        "    client.call(5)\n"
+        "    return client.retries\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert '  Set client to Client using "a", retries as 3.' in result.cleartext
+    assert "  Call method call on client with 5, timeout as 10." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 3
+
+
+def test_transpile_python_source_supports_dataclass_inheritance() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from dataclasses import dataclass\n"
+        "\n"
+        "\n"
+        "@dataclass\n"
+        "class Item:\n"
+        "    name: str\n"
+        "    count: int = 0\n"
+        "\n"
+        "\n"
+        "@dataclass\n"
+        "class Special(Item):\n"
+        "    bonus: int = 5\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    s = Special(\"x\", 2, 9)\n"
+        "    return s.name + str(s.count + s.bonus)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Class Special from Item:" in result.cleartext
+    assert "    expect count as unknown." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == "x11"
+
+
+def test_transpile_python_source_inherits_imported_project_class(tmp_path: Path) -> None:
+    from cleartext.compiler import compile_file
+
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "base.py").write_text(
+        "class Base:\n"
+        "    def value(self):\n"
+        "        return 1\n",
+        encoding="utf-8",
+    )
+    main_path = package / "main.py"
+    main_path.write_text(
+        "from pkg.base import Base\n"
+        "\n"
+        "\n"
+        "class Child(Base):\n"
+        "    def doubled(self):\n"
+        "        return self.value() * 2\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return Child().doubled()\n",
+        encoding="utf-8",
+    )
+
+    result = transpile_python_source(
+        main_path.read_text(encoding="utf-8"),
+        source_path=main_path,
+        project_root=tmp_path,
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Class Child from Base:" in result.cleartext
+    base_module = next(module for module in result.modules if module.name == "pkg.base")
+    assert "Export class Base." in base_module.cleartext
+
+    project = tmp_path / "built"
+    for module in result.modules:
+        target = project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    entry_path = project / "pkg" / "main.ct"
+    entry_path.parent.mkdir(parents=True, exist_ok=True)
+    entry_path.write_text(result.cleartext, encoding="utf-8")
+    python = compile_file(entry_path, module_root=project)
+    namespace: dict[str, object] = {}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 2
