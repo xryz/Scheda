@@ -230,6 +230,7 @@ class Parser:
         fields: list[nodes.FieldDef] = []
         constructor: nodes.FunctionDef | None = None
         methods: list[nodes.FunctionDef] = []
+        properties: list[nodes.FunctionDef] = []
         while (
             body_indent is not None
             and not self._at_end()
@@ -247,6 +248,25 @@ class Parser:
                 constructor = self._parse_when_created(self._advance())
             elif member_line.text.startswith("To "):
                 methods.append(self._parse_method(self._advance()))
+            elif member_line.text.startswith("Property "):
+                property_line = self._advance()
+                property_match = re.fullmatch(
+                    r"Property ([A-Za-z_][A-Za-z0-9_]*):", property_line.text
+                )
+                if not property_match:
+                    raise syntax_error(
+                        "Expected `Property name:`. Property names must be one word.",
+                        property_line.span,
+                    )
+                property_name = property_match.group(1)
+                property_member = self._parse_class_callable(
+                    property_line, property_name, property_name
+                )
+                if property_member.expects:
+                    raise syntax_error(
+                        "Property getters take no parameters.", property_line.span
+                    )
+                properties.append(property_member)
             else:
                 raise syntax_error(
                     "Expected `Field`, `When created:` or `To` inside a class.",
@@ -259,6 +279,7 @@ class Parser:
             constructor=constructor,
             methods=methods,
             base=base_name,
+            properties=properties,
             span=line.span,
         )
 

@@ -3132,6 +3132,39 @@ def test_transpile_python_source_lowers_keyword_and_starred_raises() -> None:
     assert "('a', 5)" in output
 
 
+def test_transpile_python_source_lowers_property_getters() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Point:\n"
+        "    def __init__(self, x, y):\n"
+        "        self.x = x\n"
+        "        self.y = y\n"
+        "\n"
+        "    @property\n"
+        "    def total(self):\n"
+        "        return self.x + self.y\n"
+        "\n"
+        "    @property\n"
+        "    def label(self):\n"
+        "        return f\"({self.x}, {self.y})\"\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    p = Point(3, 4)\n"
+        "    return [p.total, p.label]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Property total:" in result.cleartext
+    assert "property total on p" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [7, "(3, 4)"]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

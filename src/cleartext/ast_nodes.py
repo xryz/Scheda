@@ -88,6 +88,7 @@ class ClassDef(Node):
     constructor: FunctionDef | None
     methods: list[FunctionDef]
     base: str | None = None
+    properties: list[FunctionDef] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

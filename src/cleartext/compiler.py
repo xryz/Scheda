@@ -1624,6 +1624,9 @@ class PythonBackend:
             for method in statement.methods:
                 for child in method.body:
                     self._collect_statement_symbols(child, used)
+            for prop in statement.properties:
+                for child in prop.body:
+                    self._collect_statement_symbols(child, used)
             return
         if isinstance(statement, ir.IRIf):
             self._collect_expression_symbols(statement.condition, used)
@@ -1767,18 +1770,22 @@ class PythonBackend:
                         f"{self._compile_expression(field.default)}"
                     )
                     emitted_any = True
-            members: list[tuple[str, ir.IRFunction]] = []
+            members: list[tuple[str, ir.IRFunction, bool]] = []
             if statement.constructor is not None:
-                members.append(("__init__", statement.constructor))
+                members.append(("__init__", statement.constructor, False))
             for method in statement.methods:
-                members.append((method.symbol_name, method))
-            for def_name, member in members:
+                members.append((method.symbol_name, method, False))
+            for prop in statement.properties:
+                members.append((prop.symbol_name, prop, True))
+            for def_name, member, is_property in members:
                 self_parameter = ir.IRParameter(
                     name="self",
                     type_name=statement.name,
                     span=member.span,
                     node_id=f"{member.node_id}:self",
                 )
+                if is_property:
+                    lines.append(f"{body_prefix}@property")
                 lines.extend(
                     self._compile_callable(
                         def_name=def_name,
@@ -2010,7 +2017,7 @@ class PythonBackend:
                 return True
             for member in ([statement.constructor] if statement.constructor else []) + list(
                 statement.methods
-            ):
+            ) + list(statement.properties):
                 if any(self._statement_uses_interop_guard(child) for child in member.body):
                     return True
             return False

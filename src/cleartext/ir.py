@@ -85,6 +85,7 @@ class IRClass(IRNode):
     constructor: IRFunction | None
     methods: list[IRFunction]
     base: str | None = None
+    properties: list[IRFunction] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -517,6 +518,10 @@ class IRLowerer:
                 self._lower_class_member(statement, method, method.python_name)
                 for method in statement.methods
             ]
+            properties = [
+                self._lower_class_member(statement, prop, prop.python_name)
+                for prop in statement.properties
+            ]
             return IRClass(
                 name=statement.name,
                 python_name=statement.python_name,
@@ -524,6 +529,7 @@ class IRLowerer:
                 constructor=constructor,
                 methods=methods,
                 base=statement.base,
+                properties=properties,
                 span=statement.span,
                 node_id=self._new_node_id("class", statement.span),
             )

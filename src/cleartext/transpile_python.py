@@ -3010,8 +3010,10 @@ def _render_class_statement(
     dataclass_defaults: dict[str, str | None] = {}
     field_order: list[str] = []
     static_members: set[str] = set()
+    property_members: set[str] = set()
 
     members: list[ast.FunctionDef] = []
+    properties: list[ast.FunctionDef] = []
     for child in statement.body:
         if isinstance(child, ast.Pass):
             continue
@@ -3078,6 +3080,7 @@ def _render_class_statement(
                 defaults[target_name] = child.value
             continue
         if isinstance(child, ast.FunctionDef):
+            property_child = False
             if child.decorator_list:
                 static_child = False
                 overload_child = False
@@ -3086,6 +3089,8 @@ def _render_class_statement(
                     decorator_name = _decorator_target_name(decorator)
                     if decorator_name == "staticmethod" and not isinstance(decorator, ast.Call):
                         static_child = True
+                    elif decorator_name == "property" and not isinstance(decorator, ast.Call):
+                        property_child = True
                     elif decorator_name == "overload":
                         overload_child = True
                     elif decorator_name in _NOOP_FUNCTION_DECORATORS and not isinstance(decorator, ast.Call):
@@ -3102,6 +3107,17 @@ def _render_class_statement(
                     return None
                 if overload_child:
                     continue
+                if property_child:
+                    if static_child:
+                        _add_unsupported(
+                            unsupported,
+                            child,
+                            "Function decorators are not supported in transpile subset.",
+                        )
+                        return None
+                    properties.append(child)
+                    property_members.add(child.name)
+                    continue
                 if static_child:
                     static_members.add(child.name)
             members.append(child)
@@ -3113,6 +3129,20 @@ def _render_class_statement(
         )
         return None
 
+    for property_member in properties:
+        property_arguments = property_member.args
+        if (property_arguments.posonlyargs
+                or len(property_arguments.args) != 1
+                or property_arguments.args[0].arg != "self"
+                or property_arguments.vararg is not None
+                or property_arguments.kwarg is not None
+                or property_arguments.kwonlyargs):
+            _add_unsupported(
+                unsupported,
+                property_member,
+                "Property getters take only self in transpile subset.",
+            )
+            return None
     for member in members:
         arguments = member.args
         if arguments.posonlyargs:
@@ -3188,7 +3218,7 @@ def _render_class_statement(
     constructor = next((member for member in members if member.name == "__init__"), None)
     ordered_members = ([constructor] if constructor is not None else []) + [
         member for member in members if member is not constructor
-    ]
+    ] + list(properties)
     if synthetic_exception:
         if constructor is None:
             lines.append(f"{member_prefix}When created:")
@@ -3223,7 +3253,7 @@ def _render_class_statement(
     if base_name is not None and base_name in _CLASS_MEMBER_METHODS:
         own_class_methods |= _CLASS_MEMBER_METHODS[base_name]
     _CLASS_MEMBER_METHODS[statement.name] = own_class_methods
-    own_class_fields = set(field_order)
+    own_class_fields = set(field_order) | set(property_members)
     if base_name is not None and base_name in _CLASS_MEMBER_FIELDS:
         own_class_fields |= _CLASS_MEMBER_FIELDS[base_name]
     _CLASS_MEMBER_FIELDS[statement.name] = own_class_fields
@@ -3235,25 +3265,28 @@ def _render_class_statement(
     _RENDERING_CLASS_METHODS = own_class_methods
     _RENDERING_CLASS_FIELDS = own_class_fields
     for member in ordered_members:
-        if member is constructor:
+        if member.name in property_members:
+            lines.append(f"{member_prefix}Property {member.name}:")
+        elif member is constructor:
             lines.append(f"{member_prefix}When created:")
         else:
             lines.append(f"{member_prefix}To {member.name}:")
-        member_parameters = (
-            member.args.args if member.name in static_members else member.args.args[1:]
-        )
-        for argument in member_parameters:
-            lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
-        if member.args.vararg is not None:
-            lines.append(
-                f"{member_prefix}  expect {member.args.vararg.arg} as iterable[unknown]."
+        if member.name not in property_members:
+            member_parameters = (
+                member.args.args if member.name in static_members else member.args.args[1:]
             )
-        if member.args.kwarg is not None:
-            lines.append(
-                f"{member_prefix}  expect {member.args.kwarg.arg} as unknown."
-            )
-        for argument in member.args.kwonlyargs:
-            lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
+            for argument in member_parameters:
+                lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
+            if member.args.vararg is not None:
+                lines.append(
+                    f"{member_prefix}  expect {member.args.vararg.arg} as iterable[unknown]."
+                )
+            if member.args.kwarg is not None:
+                lines.append(
+                    f"{member_prefix}  expect {member.args.kwarg.arg} as unknown."
+                )
+            for argument in member.args.kwonlyargs:
+                lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
         body_lines: list[str] = []
         _RENDERING_EXCEPTION_CLASS = synthetic_exception
         previous_member_cells = set(_ACTIVE_CELL_NAMES)

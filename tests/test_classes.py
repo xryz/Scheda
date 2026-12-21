@@ -430,3 +430,33 @@ To run:
     assert "class Marker:\n    pass" in compiled
     namespace = _run_class_source(source)
     assert namespace["run"]() == 1
+
+
+PROPERTY_CLASS = """using core.
+
+Class Point:
+  Field x as number.
+  Field y as number, default 0.
+
+  When created:
+    expect x as number.
+    Set property x on self to x.
+
+  Property total:
+    return property x on self plus property y on self.
+
+To run:
+  Set p to Point using 3.
+  return property total on p.
+"""
+
+
+def test_class_property_getter_runs_and_compiles_to_property() -> None:
+    program = parse_source(PROPERTY_CLASS)
+    class_def = program.statements[0]
+
+    assert [prop.name for prop in class_def.properties] == ["total"]
+    compiled = compile_source(PROPERTY_CLASS)
+    assert "@property" in compiled
+    namespace = _run(PROPERTY_CLASS)
+    assert namespace["run"]() == 3

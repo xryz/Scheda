@@ -258,6 +258,22 @@ class TypeChecker:
                     return_type="unknown",
                 )
             self._class_methods[class_name] = {**inherited_methods, **methods}
+            property_names: set[str] = set()
+            merged_property_fields = dict(merged_fields)
+            for property_member in class_def.properties:
+                if property_member.name in property_names:
+                    raise type_error(
+                        f"Duplicate property `{property_member.name}` in class `{class_name}`.",
+                        property_member.span,
+                    )
+                if property_member.name in self._class_methods[class_name]:
+                    raise type_error(
+                        f"Property `{property_member.name}` collides with a method in class `{class_name}`.",
+                        property_member.span,
+                    )
+                property_names.add(property_member.name)
+                merged_property_fields.setdefault(property_member.name, "unknown")
+            self._class_fields[class_name] = merged_property_fields
         functions = self._initial_function_signatures(library_contracts)
         for statement in self.program.statements:
             if isinstance(statement, nodes.FunctionDef):
@@ -459,6 +475,16 @@ class TypeChecker:
                         loaded_libraries,
                         is_constructor=False,
                     )
+                for property_member in statement.properties:
+                    property_env = dict(env)
+                    property_env["self"] = statement.name
+                    for property_statement in property_member.body:
+                        self._check_statement(
+                            property_statement,
+                            property_env,
+                            functions,
+                            loaded_libraries,
+                        )
             finally:
                 self._current_class_base = previous_base
             return None
