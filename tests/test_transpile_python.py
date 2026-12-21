@@ -2657,3 +2657,40 @@ def test_transpile_python_source_accepts_dotted_exception_handler_types() -> Non
         "  # ClearText Try catches any error; handler type os.error is not enforced."
         in result.cleartext
     )
+
+
+def test_transpile_python_source_lowers_os_sys_time_values_and_path_helpers() -> None:
+    import os
+    import sys
+    import time
+
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "import os\n"
+        "import sys\n"
+        "import time\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return (os.name + os.sep + os.pathsep + os.path.expanduser(\"~\")\n"
+        "            + os.path.normcase(\"AbC\") + os.path.realpath(\".\")\n"
+        "            + time.strftime(\"%Y\") + sys.executable)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "  Set __ct_op_7_12_l to os name plus path separator." in result.cleartext
+    assert '  Set __ct_op_7_12_r to expand user path using "~".' in result.cleartext
+    assert '  Set __ct_op_7_12_r to normalise path case using "AbC".' in result.cleartext
+    assert '  Set __ct_op_7_12_r to real path using ".".' in result.cleartext
+    assert '  Set __ct_op_7_12_r to format local time using "%Y".' in result.cleartext
+    assert "  Set __ct_op_7_12_r to python executable path." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    expected = (
+        os.name + os.sep + os.pathsep + os.path.expanduser("~")
+        + os.path.normcase("AbC") + os.path.realpath(".") + time.strftime("%Y")
+        + sys.executable
+    )
+    assert namespace["run"]() == expected

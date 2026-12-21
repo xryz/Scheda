@@ -87,13 +87,18 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("sys.stdin", "isatty"), ("sys.stdout", "isatty"),
     ("sys.stdout", "flush"), ("sys.stderr", "flush"),
     ("sys.platform", "startswith"), ("sys.platform", "endswith"),
-    ("hashlib", "sha256"), ("datetime", "fromisoformat"),
+    ("os.path", "expanduser"), ("os.path", "normcase"), ("os.path", "realpath"),
+    ("time", "strftime"), ("hashlib", "sha256"), ("datetime", "fromisoformat"),
     ("datetime.datetime", "fromisoformat"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("sys", "argv"): "argv",
     ("sys", "platform"): "platform name",
+    ("sys", "executable"): "python executable path",
+    ("os", "name"): "os name",
+    ("os", "sep"): "path separator",
+    ("os", "pathsep"): "path list separator",
 }
 
 _COMPILED_PATTERN_NAMES: set[str] = set()
@@ -238,6 +243,14 @@ def _module_call_shape(
         return "text starts with", ["platform name", arguments[0]]
     if key == ("sys.platform", "endswith") and count == 1:
         return "text ends with", ["platform name", arguments[0]]
+    if key == ("os.path", "expanduser") and count == 1:
+        return "expand user path", arguments
+    if key == ("os.path", "normcase") and count == 1:
+        return "normalise path case", arguments
+    if key == ("os.path", "realpath") and count == 1:
+        return "real path", arguments
+    if key == ("time", "strftime") and count == 1:
+        return "format local time", arguments
     return None
 
 

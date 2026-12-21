@@ -1523,3 +1523,93 @@ symbol_name = "stdlib.flush_error_text"
 parameter_types = []
 return_type = "unknown"
 python_expression = '(sys.stderr.flush() or True)'
+
+# --- Python module story (2026-12-21): os/sys/time values and os.path helpers ---
+
+[[functions]]
+source_name = "os name"
+category = "system"
+concepts = ["platform family"]
+keywords = ["os", "name", "posix", "nt"]
+examples = ["Set family to os name."]
+symbol_name = "stdlib.os_name"
+parameter_types = []
+return_type = "string"
+python_expression = 'os.name'
+
+[[functions]]
+source_name = "python executable path"
+category = "system"
+concepts = ["interpreter path"]
+keywords = ["python", "executable", "interpreter"]
+examples = ["Set exe to python executable path."]
+symbol_name = "stdlib.python_executable_path"
+parameter_types = []
+return_type = "string"
+python_expression = 'sys.executable'
+
+[[functions]]
+source_name = "path list separator"
+category = "filesystem"
+concepts = ["path list separator"]
+keywords = ["path", "pathsep", "separator"]
+examples = ["Set sep to path list separator."]
+symbol_name = "stdlib.path_list_separator"
+parameter_types = []
+return_type = "string"
+python_expression = 'os.pathsep'
+
+[[functions]]
+source_name = "path separator"
+category = "filesystem"
+concepts = ["path separator"]
+keywords = ["path", "sep", "separator"]
+examples = ["Set sep to path separator."]
+symbol_name = "stdlib.path_separator"
+parameter_types = []
+return_type = "string"
+python_expression = 'os.sep'
+
+[[functions]]
+source_name = "expand user path"
+category = "filesystem"
+concepts = ["home expansion"]
+keywords = ["expand", "home", "tilde", "user"]
+examples = ["Set home to expand user path using \"~\"."]
+symbol_name = "stdlib.expand_user_path"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'os.path.expanduser(str({arg0}))'
+
+[[functions]]
+source_name = "normalise path case"
+category = "filesystem"
+concepts = ["path case"]
+keywords = ["path", "normcase", "case"]
+examples = ["Set norm to normalise path case using path."]
+symbol_name = "stdlib.normalise_path_case"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'os.path.normcase(str({arg0}))'
+
+[[functions]]
+source_name = "real path"
+category = "filesystem"
+concepts = ["resolved path"]
+keywords = ["path", "realpath", "resolve", "symlink"]
+examples = ["Set real to real path using path."]
+symbol_name = "stdlib.real_path"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'os.path.realpath(str({arg0}))'
+
+[[functions]]
+source_name = "format local time"
+category = "time"
+concepts = ["local time formatting"]
+keywords = ["time", "strftime", "format", "local"]
+examples = ["Set text to format local time using \"%Y-%m-%d\"."]
+symbol_name = "stdlib.format_local_time"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = 'time.strftime(str({arg0}))'
