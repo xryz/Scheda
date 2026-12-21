@@ -3000,3 +3000,48 @@ def test_transpile_python_source_lowers_uuid_and_shutil(tmp_path) -> None:
     assert (tmp_path / "dst" / "a.txt").read_text(encoding="utf-8") == "hi"
     assert (tmp_path / "moved.txt").exists()
     assert (tmp_path / "only.txt").exists()
+
+
+def test_transpile_python_source_handles_typing_annotations_and_guarded_imports() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "from __future__ import annotations\n"
+        "\n"
+        "from typing import TYPE_CHECKING, Any, Optional, List, Dict, cast\n"
+        "\n"
+        "if TYPE_CHECKING:\n"
+        "    import sqlite3\n"
+        "    from collections import OrderedDict\n"
+        "\n"
+        "VALUES: List[int] = [1, 2, 3]\n"
+        "\n"
+        "\n"
+        "def label(value: Optional[Any]) -> str:\n"
+        "    if TYPE_CHECKING:\n"
+        "        return \"never\"\n"
+        "    items: Dict[str, int] = {\"a\": 1}\n"
+        "    total = cast(int, items[\"a\"]) + len(VALUES)\n"
+        "    return str(value) + \":\" + str(total)\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "sqlite3" not in result.cleartext
+    assert "never" not in result.cleartext
+    assert '  Set items to {"a": 1}.' in result.cleartext
+    assert "  Set __ct_op_16_12_l to items[\"a\"]." in result.cleartext
+
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    assert namespace["label"](4) == "4:4"
+
+
+def test_transpile_python_source_refuses_runtime_typing_constructs() -> None:
+    result = transpile_python_source(
+        "from typing import TypeVar\n"
+        "\n"
+        "T = TypeVar(\"T\")\n",
+        verify=True,
+    )
+    assert result.unsupported != ()

@@ -368,6 +368,34 @@ def _imported_module_path(node: ast.expr) -> str | None:
 
 _PATH_NAMES: set[str] = set()
 
+_TYPING_ONLY_NAMES: set[str] = set()
+
+_TYPING_CAST_NAMES: set[str] = set()
+
+_TYPING_ANNOTATION_NAMES: frozenset[str] = frozenset({
+    "Any", "Optional", "Union", "List", "Dict", "Set", "FrozenSet", "Tuple",
+    "Callable", "Iterable", "Iterator", "Sequence", "MutableSequence", "Mapping",
+    "MutableMapping", "Literal", "TypeVar", "Generic", "ClassVar", "Final",
+    "Awaitable", "Coroutine", "AsyncIterator", "AsyncGenerator", "AsyncIterable",
+    "AnyStr", "IO", "BinaryIO", "TextIO", "Pattern", "Match", "overload",
+    "no_type_check", "OrderedDict", "DefaultDict", "Deque", "ContextManager",
+    "AsyncContextManager", "NewType", "ParamSpec", "Concatenate", "Unpack",
+    "TypedDict", "NamedTuple", "Protocol", "Annotated", "Self", "Never",
+    "NoReturn", "Required", "NotRequired", "Type", "Text", "Hashable", "Sized",
+    "Collection", "Container", "Generator", "AbstractSet", "MutableSet",
+    "Reversible", "SupportsInt", "SupportsFloat", "SupportsBytes",
+    "SupportsComplex", "SupportsIndex", "SupportsAbs", "SupportsRound",
+    "TypeAlias",
+})
+
+
+def _is_type_checking_test(node: ast.expr) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id == "TYPE_CHECKING"
+    if isinstance(node, ast.Attribute):
+        return node.attr == "TYPE_CHECKING"
+    return False
+
 _PATH_CLASS_KEYS = frozenset({
     ("pathlib", "Path"),
     ("pathlib", "PurePath"),
@@ -2668,6 +2696,11 @@ def _render_statement(
         return [f"{prefix}return {rendered}."]
 
     if isinstance(statement, ast.If):
+        if isinstance(statement.test, ast.Name) and statement.test.id == "TYPE_CHECKING":
+            return []
+        if (isinstance(statement.test, ast.Attribute)
+                and statement.test.attr == "TYPE_CHECKING"):
+            return []
         condition_result = _render_condition_with_prelude(
             statement=statement,
             expression=statement.test,
@@ -3275,6 +3308,10 @@ def _render_expression(
     if isinstance(expression, ast.Name):
         if expression.id in _CLASS_NAMES:
             return None
+        if expression.id == "TYPE_CHECKING":
+            return "false"
+        if expression.id in _TYPING_ONLY_NAMES or expression.id in _TYPING_CAST_NAMES:
+            return None
         if expression.id == "__name__":
             return "modulename"
         if expression.id == "__file__":
@@ -3606,6 +3643,17 @@ def _render_expression(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
+            if function_id == "cast" or function_id in _TYPING_CAST_NAMES:
+                if expression.keywords or len(expression.args) != 2:
+                    return None
+                rendered_cast = _render_expression(
+                    expression.args[1], local_function_signatures
+                )
+                if rendered_cast is None or _has_nesting_hazard(rendered_cast):
+                    return None
+                return rendered_cast
+            if function_id in _TYPING_ONLY_NAMES:
+                return None
             if function_id in {"list", "dict", "set", "frozenset"} and not expression.args and not expression.keywords:
                 if function_id == "list":
                     return "[]"
@@ -4940,6 +4988,16 @@ def _render_expression_with_prelude(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
+            if function_id == "cast" or function_id in _TYPING_CAST_NAMES:
+                if expression.keywords or len(expression.args) != 2:
+                    return None
+                return _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[1],
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+            if function_id in _TYPING_ONLY_NAMES:
+                return None
             if function_id in {"list", "dict", "set"} and not expression.args and not expression.keywords:
                 if function_id == "list":
                     return [], "[]"
@@ -6311,13 +6369,23 @@ def _collect_imported_libraries(
     used_names = _runtime_used_names(tree)
     _MODULE_ALIASES.clear()
     _FROM_IMPORTS.clear()
+    _TYPING_ONLY_NAMES.clear()
+    _TYPING_CAST_NAMES.clear()
     effective_root: Path | None = None
     if project_root is not None:
         effective_root = Path(project_root)
     elif source_path is not None:
         effective_root = _infer_project_root(source_path)
+    type_checking_imports: set[int] = set()
+    for candidate in ast.walk(tree):
+        if isinstance(candidate, ast.If) and _is_type_checking_test(candidate.test):
+            for guarded in ast.walk(candidate):
+                if isinstance(guarded, (ast.Import, ast.ImportFrom)):
+                    type_checking_imports.add(id(guarded))
     import_nodes = [
-        node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
+        node for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        and id(node) not in type_checking_imports
     ]
     import_nodes.sort(key=lambda node: (node.lineno, node.col_offset))
     for statement in import_nodes:
@@ -6393,6 +6461,31 @@ def _collect_imported_libraries(
                 statement,
                 f"Imported names are not translated: {statement.module}.",
             )
+            continue
+        if statement.module == "typing":
+            if any(alias.name == "*" for alias in statement.names):
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    f"Unsupported import module: {statement.module}.",
+                )
+                continue
+            for alias in statement.names:
+                local_name = alias.asname or alias.name
+                if alias.name == "TYPE_CHECKING":
+                    continue
+                if alias.name == "cast":
+                    _TYPING_CAST_NAMES.add(local_name)
+                    continue
+                if alias.name in _TYPING_ANNOTATION_NAMES:
+                    _TYPING_ONLY_NAMES.add(local_name)
+                    continue
+                if local_name in used_names:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        f"Imported names are not translated: {statement.module}.",
+                    )
             continue
         if effective_root is not None and source_path is not None:
             project_dotted = _project_import_dotted(statement, source_path, effective_root)
