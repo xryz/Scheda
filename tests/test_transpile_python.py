@@ -1732,3 +1732,22 @@ def test_transpile_python_source_lowers_stderr_printing_and_stream_writes() -> N
     assert 'Call write error text using "err".' in result.cleartext
     assert 'Call write output text using "out".' in result.cleartext
     assert 'Print "msg".' in result.cleartext
+
+
+def test_transpile_python_source_lowers_dynamic_dict_keys() -> None:
+    from cleartext.compiler import compile_source
+
+    result = transpile_python_source(
+        "def label(is_error, text):\n"
+        "    return {'error' if is_error else 'output': text, 'truncated': True}\n",
+        verify=True,
+    )
+
+    assert result.unsupported == ()
+    assert "Set __ct_key_2_11_1 to __ct_val_2_12." in result.cleartext
+    assert "map put using __ct_map_2_11 and __ct_key_2_11_1 and __ct_el_2_11_0" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
+    label = namespace["label"]
+    assert label(True, "x") == {"error": "x", "truncated": True}
+    assert label(False, "x") == {"output": "x", "truncated": True}

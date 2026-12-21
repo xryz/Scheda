@@ -2177,7 +2177,11 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 return True
         if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
             return True
-        if isinstance(node, ast.Dict) and any(key is None for key in node.keys):
+        if isinstance(node, ast.Dict) and any(
+            key is None
+            or not (isinstance(key, ast.Constant) and isinstance(key.value, str))
+            for key in node.keys
+        ):
             return True
         if isinstance(node, (ast.List, ast.Tuple, ast.Set)) and any(
             isinstance(element, ast.Starred) for element in node.elts
@@ -2848,7 +2852,11 @@ def _render_expression_with_prelude(
         return None
     if isinstance(expression, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
         prelude: list[str] = []
-        if isinstance(expression, ast.Dict) and any(key is None for key in expression.keys):
+        if isinstance(expression, ast.Dict) and any(
+            key is None
+            or not (isinstance(key, ast.Constant) and isinstance(key.value, str))
+            for key in expression.keys
+        ):
             acc = f"__ct_map_{line}_{col}"
             prelude.append(f"{prefix}Set {acc} to {{}}.")
             index = 0
@@ -2870,10 +2878,28 @@ def _render_expression_with_prelude(
                     )
                     continue
                 rendered_key = _render_map_key(key)
-                if rendered_key is None:
+                if rendered_key is not None:
+                    prelude.append(
+                        f"{prefix}Set {acc} to map with using {acc} and "
+                        f"{rendered_key} and {el_temp}."
+                    )
+                    continue
+                if isinstance(key, ast.Tuple) or (
+                    isinstance(key, ast.Constant) and not isinstance(key.value, str)
+                ):
                     return None
+                lowered_key = _render_expression_with_prelude(
+                    statement=statement, expression=key, prefix=prefix, indent=indent,
+                    in_function=in_function, local_function_signatures=local_function_signatures,
+                )
+                if lowered_key is None:
+                    return None
+                key_prelude, key_text = lowered_key
+                prelude.extend(key_prelude)
+                key_temp = f"__ct_key_{line}_{col}_{index}"
+                prelude.append(f"{prefix}Set {key_temp} to {key_text}.")
                 prelude.append(
-                    f"{prefix}Set {acc} to map with using {acc} and {rendered_key} and {el_temp}."
+                    f"{prefix}Set {acc} to map put using {acc} and {key_temp} and {el_temp}."
                 )
             return prelude, acc
         if isinstance(expression, (ast.List, ast.Tuple, ast.Set)) and any(
