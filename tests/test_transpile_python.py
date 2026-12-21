@@ -2366,6 +2366,57 @@ def test_transpile_python_source_checks_local_classes_and_closes_over_locals() -
     assert namespace["run"]() == [True, True, True, "B", None]
 
 
+def test_transpile_python_source_lowers_path_parts_bytes_dict_spread_and_sys_values() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import os\n"
+        "import shutil\n"
+        "import sys\n"
+        "import tempfile\n"
+        "import types\n"
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def build(base, extra):\n"
+        "    combined = dict(base, **extra, extra_key=3)\n"
+        "    ns = types.SimpleNamespace(**combined)\n"
+        "    ns2 = types.SimpleNamespace(**extra, other=7)\n"
+        "    return [combined[\"a\"], combined[\"b\"], combined[\"extra_key\"],\n"
+        "            ns.a, ns.b, ns2.other]\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    before = os.getcwd()\n"
+        "    parts = Path(\"/a/b/c.txt\").parts\n"
+        "    absolute = Path(\"/a/b\").is_absolute()\n"
+        "    with tempfile.TemporaryDirectory() as d:\n"
+        "        target = Path(d) / \"x.bin\"\n"
+        "        target.write_bytes(b\"hi\")\n"
+        "        back = target.read_bytes()\n"
+        "        os.chdir(d)\n"
+        "        os.chdir(before)\n"
+        "    return [build({\"a\": 1}, {\"b\": 2}), len(parts), parts[-1], absolute,\n"
+        "            len(sys.version) > 0, len(sys.prefix) > 0, len(sys.base_prefix) > 0,\n"
+        "            len(back)]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "path parts using" in result.cleartext
+    assert "path is absolute using" in result.cleartext
+    assert "write bytes to file using" in result.cleartext
+    assert "read file as bytes using" in result.cleartext
+    assert "map merge all using" in result.cleartext
+    assert "new simple namespace options using" in result.cleartext
+    assert "change directory using" in result.cleartext
+    assert "python version line." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [[1, 2, 3, 1, 2, 7], 4, "c.txt", True, True, True, True, 2]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

@@ -5653,3 +5653,80 @@ symbol_name = "stdlib.is_instance_of"
 parameter_types = ["unknown", "string"]
 return_type = "boolean"
 python_expression = '_ct_isinstance_of({arg0}, {arg1})'
+
+[[functions]]
+source_name = "path parts"
+category = "module story"
+concepts = ["path segments"]
+keywords = ["path", "parts"]
+examples = ['Set parts to path parts using p.']
+symbol_name = "stdlib.path_parts"
+parameter_types = ["unknown"]
+return_type = "iterable[string]"
+python_expression = '[str(part) for part in pathlib.Path({arg0}).parts]'
+
+[[functions]]
+source_name = "change directory"
+category = "module story"
+concepts = ["process working directory"]
+keywords = ["os", "chdir"]
+examples = ['Call change directory using path.']
+symbol_name = "stdlib.change_directory"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = '(os.chdir({arg0}) or True)'
+
+[[functions]]
+source_name = "copy file object"
+category = "module story"
+concepts = ["copy from file object"]
+keywords = ["shutil", "copyfileobj"]
+examples = ['Call copy file object using source and target.']
+symbol_name = "stdlib.copy_file_object"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = '(shutil.copyfileobj({arg0}, {arg1}) or True)'
+
+[[functions]]
+source_name = "python version line"
+category = "module story"
+concepts = ["interpreter version banner"]
+keywords = ["sys", "version"]
+examples = ['Set line to python version line.']
+symbol_name = "stdlib.python_version_line"
+parameter_types = []
+return_type = "string"
+python_expression = 'sys.version'
+
+[[functions]]
+source_name = "python prefix"
+category = "module story"
+concepts = ["python installation prefix"]
+keywords = ["sys", "prefix"]
+examples = ['Set path to python prefix.']
+symbol_name = "stdlib.python_prefix"
+parameter_types = []
+return_type = "string"
+python_expression = 'sys.prefix'
+
+[[functions]]
+source_name = "base python prefix"
+category = "module story"
+concepts = ["base python installation prefix"]
+keywords = ["sys", "base_prefix"]
+examples = ['Set path to base python prefix.']
+symbol_name = "stdlib.base_python_prefix"
+parameter_types = []
+return_type = "string"
+python_expression = 'sys.base_prefix'
+
+[[functions]]
+source_name = "map merge all"
+category = "module story"
+concepts = ["merge several maps in order"]
+keywords = ["dict", "merge", "maps", "spread"]
+examples = ["Set combined to map merge all using [first, second]."]
+symbol_name = "stdlib.map_merge_all"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '{key: value for source in {arg0} for key, value in dict(source).items()}'

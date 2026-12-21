@@ -180,6 +180,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("signal", "signal"), ("signal", "getsignal"), ("signal", "raise_signal"),
     ("signal", "alarm"),
     ("fcntl", "flock"), ("fcntl", "ioctl"), ("fcntl", "fcntl"),
+    ("os", "chdir"), ("shutil", "copyfileobj"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -226,6 +227,9 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("argparse", "ArgumentDefaultsHelpFormatter"): "argument defaults help formatter",
     ("argparse", "SUPPRESS"): "suppress default",
     ("argparse", "REMAINDER"): "remainder option",
+    ("sys", "version"): "python version line",
+    ("sys", "prefix"): "python prefix",
+    ("sys", "base_prefix"): "base python prefix",
     ("types", "FunctionType"): "function type",
     ("types", "MethodType"): "method type",
     ("types", "BuiltinFunctionType"): "builtin function type",
@@ -517,6 +521,10 @@ def _module_call_shape(
         return "new bounded semaphore", arguments
     if key == ("threading", "Thread") and count == 5:
         return "new thread", arguments
+    if key == ("os", "chdir") and count == 1:
+        return "change directory", arguments
+    if key == ("shutil", "copyfileobj") and count in (2, 3):
+        return "copy file object", arguments
     if key == ("types", "SimpleNamespace") and count == 0:
         return "new simple namespace", []
     if key == ("types", "MappingProxyType") and count == 1:
@@ -967,6 +975,7 @@ _PATH_ATTRIBUTE_HELPERS: dict[str, str] = {
     "name": "path name",
     "parent": "path parent",
     "parents": "path parents",
+    "parts": "path parts",
     "stem": "path stem",
     "suffix": "path suffix",
 }
@@ -1141,6 +1150,14 @@ def _path_method_call_text(
         return f"path is file using {receiver_text}"
     if attribute == "is_dir" and not positional_texts and not keywords:
         return f"path is directory using {receiver_text}"
+    if attribute == "is_absolute" and not positional_texts and not keywords:
+        return f"path is absolute using {receiver_text}"
+    if attribute == "read_bytes" and not positional_texts and not keywords:
+        return f"read file as bytes using {receiver_text}"
+    if attribute == "write_bytes" and len(positional_texts) == 1 and not keywords:
+        return "write bytes to file using " + _join_call_arguments(
+            [receiver_text, positional_texts[0]]
+        )
     if attribute == "resolve" and not positional_texts and not keywords:
         return f"real path using {receiver_text}"
     if (attribute == "resolve" and not positional_texts and len(keywords) == 1
@@ -5336,6 +5353,32 @@ def _render_expression(
                     rendered_url_value,
                     "{" + ", ".join(urllib_entries) + "}",
                 ])
+        if (module_parts == ("types", "SimpleNamespace")
+                and not expression.args
+                and any(keyword.arg is None for keyword in expression.keywords)):
+            namespace_chunks: list[str] = []
+            namespace_pending: list[str] = []
+            for namespace_keyword in expression.keywords:
+                rendered_namespace = _render_expression(
+                    namespace_keyword.value, local_function_signatures
+                )
+                if (rendered_namespace is None
+                        or _has_nesting_hazard(rendered_namespace)):
+                    return None
+                if namespace_keyword.arg is None:
+                    if namespace_pending:
+                        namespace_chunks.append(
+                            "{" + ", ".join(namespace_pending) + "}"
+                        )
+                        namespace_pending = []
+                    namespace_chunks.append(rendered_namespace)
+                else:
+                    namespace_pending.append(
+                        f"{json.dumps(namespace_keyword.arg)}: {rendered_namespace}"
+                    )
+            if namespace_pending:
+                namespace_chunks.append("{" + ", ".join(namespace_pending) + "}")
+            return None
         if (module_parts in {
             ("os", "makedirs"), ("json", "dump"), ("os", "walk"),
             ("dataclasses", "replace"),
@@ -5668,6 +5711,41 @@ def _render_expression(
                         or _has_nesting_hazard(rendered_value)):
                     return None
                 return _join_isinstance_helpers(helpers, rendered_value)
+            if (function_id == "dict" and len(expression.args) <= 1
+                    and expression.keywords
+                    and any(keyword.arg is None for keyword in expression.keywords)):
+                if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                    return None
+                dict_chunks: list[str] = []
+                if expression.args:
+                    rendered_base = _render_expression(
+                        expression.args[0], local_function_signatures
+                    )
+                    if rendered_base is None or _has_nesting_hazard(rendered_base):
+                        return None
+                    dict_chunks.append(rendered_base)
+                dict_pending: list[str] = []
+                for dict_keyword in expression.keywords:
+                    rendered_dict_value = _render_expression(
+                        dict_keyword.value, local_function_signatures
+                    )
+                    if (rendered_dict_value is None
+                            or _has_nesting_hazard(rendered_dict_value)):
+                        return None
+                    if dict_keyword.arg is None:
+                        if dict_pending:
+                            dict_chunks.append("{" + ", ".join(dict_pending) + "}")
+                            dict_pending = []
+                        dict_chunks.append(rendered_dict_value)
+                    else:
+                        dict_pending.append(
+                            f"{json.dumps(dict_keyword.arg)}: {rendered_dict_value}"
+                        )
+                if dict_pending:
+                    dict_chunks.append("{" + ", ".join(dict_pending) + "}")
+                if not dict_chunks:
+                    return "{}"
+                return "map merge all using [" + ", ".join(dict_chunks) + "]"
             if function_id == "dict" and not expression.args and expression.keywords:
                 dict_entries: list[str] = []
                 for keyword in expression.keywords:
@@ -7545,6 +7623,52 @@ def _render_expression_with_prelude(
                     url_value_text,
                     "{" + ", ".join(urllib_entries) + "}",
                 ])
+        if (module_parts == ("types", "SimpleNamespace")
+                and not expression.args
+                and any(keyword.arg is None for keyword in expression.keywords)):
+            ns_prelude: list[str] = []
+            ns_chunks: list[str] = []
+            ns_pending: list[str] = []
+            ns_index = 0
+            for ns_keyword in expression.keywords:
+                lowered_ns = _render_expression_with_prelude(
+                    statement=statement, expression=ns_keyword.value,
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_ns is None:
+                    return None
+                ns_vprelude, ns_text = lowered_ns
+                ns_prelude.extend(ns_vprelude)
+                ns_temp = f"__ct_arg_{line}_{col}_ns{ns_index}"
+                ns_index += 1
+                ns_prelude.append(f"{prefix}Set {ns_temp} to {ns_text}.")
+                if ns_keyword.arg is None:
+                    if ns_pending:
+                        pending_ns_temp = f"__ct_arg_{line}_{col}_nsl{ns_index}"
+                        ns_prelude.append(
+                            f"{prefix}Set {pending_ns_temp} to "
+                            + "{" + ", ".join(ns_pending) + "}."
+                        )
+                        ns_chunks.append(pending_ns_temp)
+                        ns_pending = []
+                    ns_chunks.append(ns_temp)
+                else:
+                    ns_pending.append(f"{json.dumps(ns_keyword.arg)}: {ns_temp}")
+            if ns_pending:
+                pending_ns_temp = f"__ct_arg_{line}_{col}_nsf"
+                ns_prelude.append(
+                    f"{prefix}Set {pending_ns_temp} to "
+                    + "{" + ", ".join(ns_pending) + "}."
+                )
+                ns_chunks.append(pending_ns_temp)
+            merged_ns = f"__ct_arg_{line}_{col}_nsm"
+            ns_prelude.append(
+                f"{prefix}Set {merged_ns} to map merge all using ["
+                + ", ".join(ns_chunks) + "]."
+            )
+            prelude.extend(ns_prelude)
+            return prelude, f"new simple namespace options using {merged_ns}"
         if (module_parts in {
             ("os", "makedirs"), ("json", "dump"), ("os", "walk"),
             ("dataclasses", "replace"),
@@ -7971,6 +8095,64 @@ def _render_expression_with_prelude(
                     json.dumps(function_id),
                     "[" + ", ".join(error_argument_temps) + "]",
                 ])
+            if (function_id == "dict" and len(expression.args) <= 1
+                    and expression.keywords
+                    and any(keyword.arg is None for keyword in expression.keywords)):
+                if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                    return None
+                spread_dict_prelude: list[str] = []
+                spread_dict_chunks: list[str] = []
+                if expression.args:
+                    lowered_base = _render_expression_with_prelude(
+                        statement=statement, expression=expression.args[0],
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_base is None:
+                        return None
+                    base_prelude, base_text = lowered_base
+                    spread_dict_prelude.extend(base_prelude)
+                    base_temp = f"__ct_map_{line}_{col}_base"
+                    spread_dict_prelude.append(f"{prefix}Set {base_temp} to {base_text}.")
+                    spread_dict_chunks.append(base_temp)
+                spread_pending: list[str] = []
+                spread_index = 0
+                for spread_keyword in expression.keywords:
+                    lowered_spread = _render_expression_with_prelude(
+                        statement=statement, expression=spread_keyword.value,
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_spread is None:
+                        return None
+                    spread_prelude, spread_text = lowered_spread
+                    spread_dict_prelude.extend(spread_prelude)
+                    spread_temp = f"__ct_map_{line}_{col}_{spread_index}"
+                    spread_index += 1
+                    spread_dict_prelude.append(f"{prefix}Set {spread_temp} to {spread_text}.")
+                    if spread_keyword.arg is None:
+                        if spread_pending:
+                            pending_temp = f"__ct_map_{line}_{col}_lit{spread_index}"
+                            spread_dict_prelude.append(
+                                f"{prefix}Set {pending_temp} to "
+                                + "{" + ", ".join(spread_pending) + "}."
+                            )
+                            spread_dict_chunks.append(pending_temp)
+                            spread_pending = []
+                        spread_dict_chunks.append(spread_temp)
+                    else:
+                        spread_pending.append(
+                            f"{json.dumps(spread_keyword.arg)}: {spread_temp}"
+                        )
+                if spread_pending:
+                    pending_temp = f"__ct_map_{line}_{col}_last"
+                    spread_dict_prelude.append(
+                        f"{prefix}Set {pending_temp} to "
+                        + "{" + ", ".join(spread_pending) + "}."
+                    )
+                    spread_dict_chunks.append(pending_temp)
+                prelude.extend(spread_dict_prelude)
+                return prelude, "map merge all using [" + ", ".join(spread_dict_chunks) + "]"
             if (function_id == "dict" and len(expression.args) <= 1
                     and expression.keywords
                     and all(keyword.arg is not None for keyword in expression.keywords)
