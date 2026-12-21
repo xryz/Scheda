@@ -2582,6 +2582,45 @@ def test_transpile_python_source_lowers_importlib_and_inspect_surface() -> None:
     assert namespace["run"]() == [1, "x", True, "y", True, True, True, [False, True, True, False]]
 
 
+def test_transpile_python_source_lowers_parameter_empty_link_waitpid_and_logging_handlers() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import inspect\n"
+        "import logging.handlers\n"
+        "import os\n"
+        "import tempfile\n"
+        "from pathlib import Path\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    marker = inspect.Parameter.empty\n"
+        "    with tempfile.TemporaryDirectory() as d:\n"
+        "        source = Path(d) / \"a\"\n"
+        "        target = Path(d) / \"b\"\n"
+        "        source.write_text(\"x\")\n"
+        "        linked = os.link(source, target)\n"
+        "        handler = logging.handlers.RotatingFileHandler(target)\n"
+        "        try:\n"
+        "            pid, status = os.waitpid(-1, os.WNOHANG)\n"
+        "        except Exception:\n"
+        "            pid, status = 0, 0\n"
+        "    return [marker is not None, linked, isinstance(pid, int), status in (0, -1), handler is not None]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "parameter empty." in result.cleartext
+    assert "link path using" in result.cleartext
+    assert "wait process using" in result.cleartext
+    assert "no hang flag." in result.cleartext
+    assert "new rotating file handler using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [True, True, True, True, True]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"

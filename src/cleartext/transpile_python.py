@@ -191,6 +191,9 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("inspect", "isawaitable"), ("inspect", "iscoroutinefunction"),
     ("inspect", "iscoroutine"), ("inspect", "isfunction"), ("inspect", "isclass"),
     ("inspect", "ismodule"), ("inspect", "getattr_static"),
+    ("os", "link"), ("os", "waitpid"),
+    ("logging.handlers", "RotatingFileHandler"),
+    ("logging.handlers", "QueueHandler"), ("logging.handlers", "QueueListener"),
 })
 
 _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
@@ -217,6 +220,7 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("os", "R_OK"): "read access mode",
     ("os", "W_OK"): "write access mode",
     ("os", "F_OK"): "exists access mode",
+    ("os", "WNOHANG"): "no hang flag",
     ("socket", "AF_INET"): "inet family",
     ("socket", "AF_INET6"): "inet6 family",
     ("socket", "AF_UNIX"): "unix family",
@@ -238,6 +242,7 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("argparse", "SUPPRESS"): "suppress default",
     ("argparse", "REMAINDER"): "remainder option",
     ("inspect", "Parameter"): "parameter class",
+    ("inspect.Parameter", "empty"): "parameter empty",
     ("inspect.Parameter", "POSITIONAL_ONLY"): "positional only parameter kind",
     ("inspect.Parameter", "POSITIONAL_OR_KEYWORD"): "positional or keyword parameter kind",
     ("inspect.Parameter", "VAR_POSITIONAL"): "var positional parameter kind",
@@ -541,6 +546,16 @@ def _module_call_shape(
         return "new bounded semaphore", arguments
     if key == ("threading", "Thread") and count == 5:
         return "new thread", arguments
+    if key == ("os", "link") and count == 2:
+        return "link path", arguments
+    if key == ("os", "waitpid") and count == 2:
+        return "wait process", arguments
+    if key == ("logging.handlers", "RotatingFileHandler") and count == 1:
+        return "new rotating file handler", arguments
+    if key == ("logging.handlers", "QueueHandler") and count == 1:
+        return "new queue log handler", arguments
+    if key == ("logging.handlers", "QueueListener") and count == 2:
+        return "new queue log listener", arguments
     if key == ("importlib", "import_module") and count == 1:
         return "import module", arguments
     if key == ("importlib", "import_module") and count == 2:
@@ -5583,6 +5598,7 @@ def _render_expression(
                   ("importlib.util", "spec_from_file_location"),
                   ("importlib.metadata", "entry_points"),
                   ("inspect", "signature"),
+                  ("logging.handlers", "RotatingFileHandler"),
               }
               and bool(expression.keywords))
             or (module_parts is not None
@@ -5609,6 +5625,7 @@ def _render_expression(
                 ("importlib.util", "spec_from_file_location"): "module spec from file options",
                 ("importlib.metadata", "entry_points"): "import entry points options",
                 ("inspect", "signature"): "callable signature options",
+                ("logging.handlers", "RotatingFileHandler"): "new rotating file handler options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,
@@ -5616,6 +5633,7 @@ def _render_expression(
                 ("inspect", "Parameter"): 2,
                 ("importlib.util", "spec_from_file_location"): 2,
                 ("inspect", "signature"): 1,
+                ("logging.handlers", "RotatingFileHandler"): 1,
             }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -7928,6 +7946,7 @@ def _render_expression_with_prelude(
                   ("importlib.util", "spec_from_file_location"),
                   ("importlib.metadata", "entry_points"),
                   ("inspect", "signature"),
+                  ("logging.handlers", "RotatingFileHandler"),
               }
               and bool(expression.keywords))
             or (module_parts is not None
@@ -7954,6 +7973,7 @@ def _render_expression_with_prelude(
                 ("importlib.util", "spec_from_file_location"): "module spec from file options",
                 ("importlib.metadata", "entry_points"): "import entry points options",
                 ("inspect", "signature"): "callable signature options",
+                ("logging.handlers", "RotatingFileHandler"): "new rotating file handler options",
             }[module_parts]
             required_count = {
                 ("json", "dump"): 2, ("os", "makedirs"): 1,
@@ -7961,6 +7981,7 @@ def _render_expression_with_prelude(
                 ("inspect", "Parameter"): 2,
                 ("importlib.util", "spec_from_file_location"): 2,
                 ("inspect", "signature"): 1,
+                ("logging.handlers", "RotatingFileHandler"): 1,
             }.get(module_parts, 0)
             if (len(expression.args) != required_count
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
