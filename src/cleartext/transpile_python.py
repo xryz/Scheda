@@ -4760,19 +4760,17 @@ def _render_statement(
             lines.extend(final_body_lines)
             return lines
         if statement.finalbody and len(statement.handlers) == 1:
-            if statement.orelse:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Try-else blocks are not supported in the ClearText subset.",
-                )
-                return None
             synthetic_inner = ast.Try(
                 body=_inject_finally_exits(
                     copy.deepcopy(statement.body), statement.finalbody, [0]
                 ),
                 handlers=copy.deepcopy(statement.handlers),
-                orelse=[],
+                orelse=(
+                    _inject_finally_exits(
+                        copy.deepcopy(statement.orelse), statement.finalbody, [0]
+                    )
+                    if statement.orelse else []
+                ),
                 finalbody=[],
             )
             ast.copy_location(synthetic_inner, statement)
