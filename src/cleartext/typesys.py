@@ -92,7 +92,7 @@ OBJECT_LIKE_TYPE_NAMES = {
 STRING_LIKE_TYPE_NAMES = {"string", "path", "dashboard_html"}
 ITERABLE_DECLARED_TYPE_RE = re.compile(r"iterable\[(.+)\]\Z")
 _DECLARED_CLASS_NAMES: set[str] = set()
-_DECLARED_CLASS_BASES: dict[str, str | None] = {}
+_DECLARED_CLASS_BASES: dict[str, tuple[str, ...]] = {}
 
 
 @dataclass(frozen=True)
@@ -154,8 +154,13 @@ class TypeChecker:
             self._class_defs[statement.name] = statement
         _DECLARED_CLASS_NAMES.update(self._class_defs)
         for class_name, class_def in self._class_defs.items():
-            base_name = class_def.base
-            if base_name is not None:
+            base_entries = list(class_def.bases) if class_def.bases else (
+                [class_def.base] if class_def.base is not None
+                else ([class_def.base_expression] if class_def.base_expression is not None else [])
+            )
+            base_names = [entry for entry in base_entries if isinstance(entry, str)]
+            base_expressions = [entry for entry in base_entries if not isinstance(entry, str)]
+            for base_name in base_names:
                 if base_name == class_name:
                     raise type_error(
                         f"Class `{class_name}` cannot inherit from itself.",
@@ -171,10 +176,11 @@ class TypeChecker:
                         f"Base class `{base_name}` must be declared before `{class_name}`.",
                         class_def.span,
                     )
-            _DECLARED_CLASS_BASES[class_name] = base_name
-            inherited_fields = (
-                dict(self._class_fields[base_name]) if base_name is not None else {}
-            )
+            _DECLARED_CLASS_BASES[class_name] = tuple(base_names)
+            inherited_fields: dict[str, str] = {}
+            for base_name in base_names:
+                for inherited_name, inherited_type in self._class_fields[base_name].items():
+                    inherited_fields.setdefault(inherited_name, inherited_type)
             field_types: dict[str, str] = {}
             for field in class_def.fields:
                 self._validate_declared_type(field.type_name, field.span)
@@ -184,9 +190,14 @@ class TypeChecker:
                         field.span,
                     )
                 if field.name in inherited_fields:
+                    owner_base = next(
+                        (base_name for base_name in base_names
+                         if field.name in self._class_fields[base_name]),
+                        base_names[0] if base_names else None,
+                    )
                     raise type_error(
                         f"Field `{field.name}` in class `{class_name}` is already "
-                        f"declared in base class `{base_name}`.",
+                        f"declared in base class `{owner_base}`.",
                         field.span,
                     )
                 field_types[field.name] = field.type_name
@@ -205,8 +216,8 @@ class TypeChecker:
                     required_parameter_count=len(constructor_expects),
                     return_type=class_name,
                 )
-            elif base_name is not None:
-                base_constructor = self._class_constructors[base_name]
+            elif base_names:
+                base_constructor = self._class_constructors[base_names[0]]
                 self._class_constructors[class_name] = FunctionSignature(
                     name=class_name,
                     symbol_name=class_def.python_name,
@@ -215,7 +226,7 @@ class TypeChecker:
                     required_parameter_count=base_constructor.required_parameter_count,
                     return_type=class_name,
                 )
-            elif class_def.base_expression is not None:
+            elif base_expressions:
                 self._class_constructors[class_name] = FunctionSignature(
                     name=class_name,
                     symbol_name=class_def.python_name,
@@ -234,9 +245,13 @@ class TypeChecker:
                     required_parameter_count=0,
                     return_type=class_name,
                 )
-            inherited_methods = (
-                dict(self._class_methods[base_name]) if base_name is not None else {}
-            )
+            inherited_methods: dict[str, FunctionSignature] = {}
+            inherited_method_base: dict[str, str] = {}
+            for base_name in base_names:
+                for inherited_name, inherited_signature in self._class_methods[base_name].items():
+                    if inherited_name not in inherited_methods:
+                        inherited_methods[inherited_name] = inherited_signature
+                        inherited_method_base[inherited_name] = base_name
             methods: dict[str, FunctionSignature] = {}
             for method in [*class_def.methods, *class_def.class_methods]:
                 if method.name in methods:
@@ -257,7 +272,7 @@ class TypeChecker:
                         and list(inherited_method.parameter_types) != method_types):
                     raise type_error(
                         f"Method `{method.name}` in class `{class_name}` must match "
-                        f"the signature of `{base_name}.{method.name}`.",
+                        f"the signature of `{inherited_method_base.get(method.name, base_names[0] if base_names else base_name)}.{method.name}`.",
                         method.span,
                     )
                 methods[method.name] = FunctionSignature(
@@ -434,16 +449,22 @@ class TypeChecker:
             self._check_expression(statement.expression, env, functions)
             return None
         if isinstance(statement, nodes.BaseCallStatement):
-            base_name = getattr(self, "_current_class_base", None)
-            if base_name is None:
+            base_names = list(getattr(self, "_current_class_bases", []) or [])
+            if not base_names:
                 raise type_error(
                     "Base class calls require a class with a base class.",
                     statement.span,
                 )
+            base_name = base_names[0]
             if statement.method_name is None:
                 signature = self._class_constructors[base_name]
             else:
-                signature = self._class_methods[base_name].get(statement.method_name)
+                signature = next(
+                    (self._class_methods[candidate].get(statement.method_name)
+                     for candidate in base_names
+                     if statement.method_name in self._class_methods[candidate]),
+                    None,
+                )
                 if signature is None:
                     raise type_error(
                         f"`{base_name}` has no method `{statement.method_name}`.",
@@ -461,14 +482,21 @@ class TypeChecker:
                 self._ensure_assignable(expected_type, actual_type, argument.span)
             return None
         if isinstance(statement, nodes.ClassDef):
-            if statement.base_expression is not None:
-                self._check_expression(statement.base_expression, env, functions)
+            class_entries = list(statement.bases) if statement.bases else (
+                [statement.base] if statement.base is not None
+                else ([statement.base_expression] if statement.base_expression is not None else [])
+            )
+            for base_entry in class_entries:
+                if not isinstance(base_entry, str):
+                    self._check_expression(base_entry, env, functions)
             for field in statement.fields:
                 if field.default is not None:
                     default_type = self._check_expression(field.default, env, functions)
                     self._ensure_assignable(field.type_name, default_type, field.default.span)
-            previous_base = getattr(self, "_current_class_base", None)
-            self._current_class_base = statement.base
+            previous_base = getattr(self, "_current_class_bases", None)
+            self._current_class_bases = [
+                entry for entry in class_entries if isinstance(entry, str)
+            ]
             try:
                 if statement.constructor is not None:
                     self._check_class_member(
@@ -516,7 +544,7 @@ class TypeChecker:
                             loaded_libraries,
                         )
             finally:
-                self._current_class_base = previous_base
+                self._current_class_bases = previous_base
             return None
         if isinstance(statement, nodes.FunctionDef):
             for decorator in statement.decorators:
@@ -1182,11 +1210,16 @@ def _is_assignable(expected: str, actual: str) -> bool:
     if expected in OBJECT_LIKE_TYPE_NAMES and actual in _DECLARED_CLASS_NAMES:
         return True
     if expected in _DECLARED_CLASS_NAMES and actual in _DECLARED_CLASS_NAMES:
-        current_base = _DECLARED_CLASS_BASES.get(actual)
-        while current_base is not None:
+        pending = list(_DECLARED_CLASS_BASES.get(actual, ()))
+        seen_bases: set[str] = set()
+        while pending:
+            current_base = pending.pop(0)
             if current_base == expected:
                 return True
-            current_base = _DECLARED_CLASS_BASES.get(current_base)
+            if current_base in seen_bases:
+                continue
+            seen_bases.add(current_base)
+            pending.extend(_DECLARED_CLASS_BASES.get(current_base, ()))
 
     expected_item = _iterable_item_type(expected)
     actual_item = _iterable_item_type(actual)

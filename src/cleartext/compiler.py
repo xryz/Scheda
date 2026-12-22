@@ -749,12 +749,23 @@ def _collect_type_name_identifiers(expects: list[nodes.Expect], names: set[str])
         names.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", expect.type_name))
 
 
+def _class_def_bases(class_def: nodes.ClassDef) -> list[object]:
+    if class_def.bases:
+        return list(class_def.bases)
+    if class_def.base is not None:
+        return [class_def.base]
+    if class_def.base_expression is not None:
+        return [class_def.base_expression]
+    return []
+
+
 def _collect_class_references(class_def: nodes.ClassDef) -> set[str]:
     referenced: set[str] = set()
-    if class_def.base is not None:
-        referenced.add(class_def.base)
-    if class_def.base_expression is not None:
-        _collect_called_names_in_expression(class_def.base_expression, referenced)
+    for base in _class_def_bases(class_def):
+        if isinstance(base, str):
+            referenced.add(base)
+        else:
+            _collect_called_names_in_expression(base, referenced)
     for field in class_def.fields:
         referenced.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", field.type_name))
         if field.default is not None:
@@ -1834,10 +1845,17 @@ class PythonBackend:
             body_indent = indent + 4
             body_prefix = " " * body_indent
             class_header = f"{prefix}class {statement.python_name}"
-            if statement.base is not None:
-                class_header += f"({statement.base})"
-            elif statement.base_expression is not None:
-                class_header += f"({self._compile_expression(statement.base_expression)})"
+            class_base_texts: list[str] = []
+            for base in (statement.bases or (
+                [statement.base] if statement.base is not None
+                else ([statement.base_expression] if statement.base_expression is not None else [])
+            )):
+                if isinstance(base, str):
+                    class_base_texts.append(base)
+                elif base is not None:
+                    class_base_texts.append(self._compile_expression(base))
+            if class_base_texts:
+                class_header += "(" + ", ".join(class_base_texts) + ")"
             lines = [f"{class_header}:"]
             emitted_any = False
             for field in statement.fields:
@@ -2145,10 +2163,14 @@ class PythonBackend:
                 for argument in statement.arguments
             )
         if isinstance(statement, ir.IRClass):
-            if (statement.base_expression is not None
-                    and self._expression_uses_interop_guard(
-                        statement.base_expression
-                    )):
+            if any(
+                not isinstance(base, str)
+                and self._expression_uses_interop_guard(base)
+                for base in (statement.bases or (
+                    [statement.base] if statement.base is not None
+                    else ([statement.base_expression] if statement.base_expression is not None else [])
+                ))
+            ):
                 return True
             if any(
                 field.default is not None
@@ -2545,8 +2567,9 @@ def _collect_statement_references(statement: nodes.Statement, referenced: set[st
         _collect_expression_references(statement.expression, referenced)
         return
     if isinstance(statement, nodes.ClassDef):
-        if statement.base_expression is not None:
-            _collect_expression_references(statement.base_expression, referenced)
+        for base in _class_def_bases(statement):
+            if not isinstance(base, str):
+                _collect_expression_references(base, referenced)
         for field in statement.fields:
             if field.default is not None:
                 _collect_expression_references(field.default, referenced)
@@ -2621,8 +2644,9 @@ def _collect_called_functions(statement: nodes.Statement, called: set[str]) -> N
         _collect_called_functions_in_expression(statement.expression, called)
         return
     if isinstance(statement, nodes.ClassDef):
-        if statement.base_expression is not None:
-            _collect_called_functions_in_expression(statement.base_expression, called)
+        for base in _class_def_bases(statement):
+            if not isinstance(base, str):
+                _collect_called_functions_in_expression(base, called)
         for field in statement.fields:
             if field.default is not None:
                 _collect_called_functions_in_expression(field.default, called)

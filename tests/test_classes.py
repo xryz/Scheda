@@ -506,3 +506,35 @@ To run:
     box = next(statement for statement in program.statements
                if getattr(statement, "name", None) == "Box")
     assert box.base_expression is not None
+
+
+def test_multiple_inheritance_parses_compiles_and_runs() -> None:
+    from cleartext.compiler import compile_source
+    from cleartext.parser import parse_source
+
+    source = (
+        "using core.\n"
+        "Class Base:\n"
+        "  To run:\n"
+        "    return 1.\n"
+        "  To name:\n"
+        "    return \"base\".\n"
+        "Class Other:\n"
+        "  To walk:\n"
+        "    return 3.\n"
+        "Class Child from Base, Other:\n"
+        "  To run:\n"
+        "    return 2.\n"
+        "To main:\n"
+        "  Set child to Child.\n"
+        "  return [method run on child, method walk on child, method name on child].\n"
+    )
+    program = parse_source(source)
+    child = next(
+        statement for statement in program.statements
+        if getattr(statement, "name", None) == "Child" and hasattr(statement, "bases")
+    )
+    assert child.bases == ["Base", "Other"]
+    namespace: dict[str, object] = {}
+    exec(compile_source(source), namespace)
+    assert namespace["main"]() == [2, 3, "base"]

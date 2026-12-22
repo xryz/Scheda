@@ -1897,9 +1897,12 @@ def test_transpile_python_source_refuses_decorated_classes_and_multiple_bases() 
         "    def run(self):\n"
         "        return 2\n"
     )
-    assert any(
-        "Multiple inheritance" in pattern.message for pattern in multiple.unsupported
-    )
+    assert multiple.unsupported == ()
+    assert "Class Child from Base, Other:" in multiple.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(multiple.cleartext), namespace)
+    assert namespace["Child"]().run() == 2
+    assert namespace["Child"]().walk() == 1
 
 
 def test_transpile_python_source_lowers_inheritance_and_super_calls() -> None:

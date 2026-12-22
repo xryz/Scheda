@@ -256,15 +256,51 @@ class Parser:
         base_text = match.group(2)
         base_name = None
         base_expression = None
+        bases: list[object] = []
         if base_text is not None:
             base_text = base_text.strip()
-            if _IDENTIFIER_RE.fullmatch(base_text):
-                base_name = base_text
-            else:
-                base_expression = self._parse_expression(
-                    base_text,
-                    self._span_for(line, base_text),
+            parts: list[str] = []
+            depth = 0
+            quote: str | None = None
+            current: list[str] = []
+            for character in base_text:
+                if quote is not None:
+                    current.append(character)
+                    if character == quote:
+                        quote = None
+                    continue
+                if character in {"'", '"'}:
+                    quote = character
+                    current.append(character)
+                elif character in "([{":
+                    depth += 1
+                    current.append(character)
+                elif character in ")]}":
+                    depth -= 1
+                    current.append(character)
+                elif character == "," and depth == 0:
+                    parts.append("".join(current).strip())
+                    current = []
+                else:
+                    current.append(character)
+            parts.append("".join(current).strip())
+            if any(not part for part in parts):
+                raise syntax_error(
+                    "Expected base class names or expressions separated by commas.",
+                    line.span,
                 )
+            for part in parts:
+                if _IDENTIFIER_RE.fullmatch(part):
+                    bases.append(part)
+                else:
+                    bases.append(self._parse_expression(
+                        part,
+                        self._span_for(line, part),
+                    ))
+            if bases and isinstance(bases[0], str):
+                base_name = bases[0]
+            elif bases:
+                base_expression = bases[0]
         if self._at_end() or self._peek().indent <= indent:
             body_indent: int | None = None
         else:
@@ -409,6 +445,7 @@ class Parser:
             properties=properties,
             class_methods=class_methods,
             base_expression=base_expression,
+            bases=bases,
             span=line.span,
         )
 

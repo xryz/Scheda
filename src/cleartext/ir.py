@@ -90,6 +90,7 @@ class IRClass(IRNode):
     properties: list[IRFunction] = field(default_factory=list)
     class_methods: list[IRFunction] = field(default_factory=list)
     base_expression: IRExpression | None = None
+    bases: list[str | IRExpression] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -569,6 +570,15 @@ class IRLowerer:
                 self._lower_class_member(statement, method, method.python_name)
                 for method in statement.class_methods
             ]
+            class_bases: list[str | IRExpression] = []
+            for base in (statement.bases or (
+                [statement.base] if statement.base is not None
+                else ([statement.base_expression] if statement.base_expression is not None else [])
+            )):
+                if isinstance(base, str):
+                    class_bases.append(base)
+                elif base is not None:
+                    class_bases.append(self._lower_expression(base))
             return IRClass(
                 name=statement.name,
                 python_name=statement.python_name,
@@ -580,6 +590,7 @@ class IRLowerer:
                     self._lower_expression(statement.base_expression)
                     if statement.base_expression is not None else None
                 ),
+                bases=class_bases,
                 properties=properties,
                 class_methods=class_methods,
                 span=statement.span,

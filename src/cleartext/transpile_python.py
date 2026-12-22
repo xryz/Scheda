@@ -3535,13 +3535,9 @@ def _render_class_statement(
     base_name: str | None = None
     base_expression_text: str | None = None
     exception_base_name: str | None = None
-    if len(statement.bases) > 1:
-        _add_unsupported(
-            unsupported,
-            statement,
-            "Multiple inheritance is not supported in transpile subset.",
-        )
-        return None
+    base_names: list[str] = []
+    base_expression_texts: list[str] = []
+    ordered_base_texts: list[str] = []
     for base in statement.bases:
         if isinstance(base, ast.Name) and base.id == "object":
             continue
@@ -3556,7 +3552,8 @@ def _render_class_statement(
         if (isinstance(base, ast.Name)
                 and (base.id in _CLASS_LINES
                      or base.id in _PROJECT_IMPORTED_CLASS_NAMES)):
-            base_name = base.id
+            base_names.append(base.id)
+            ordered_base_texts.append(base.id)
             continue
         rendered_base = _render_class_base_expression(
             base, local_function_signatures
@@ -3570,8 +3567,12 @@ def _render_class_statement(
                 message = "Class base expression is not in the supported Python subset."
             _add_unsupported(unsupported, statement, message)
             return None
-        base_expression_text = rendered_base
-        break
+        base_expression_texts.append(rendered_base)
+        ordered_base_texts.append(rendered_base)
+    if base_names:
+        base_name = base_names[0]
+    if base_expression_texts:
+        base_expression_text = base_expression_texts[0]
     if exception_base_name is not None:
         for child in statement.body:
             if isinstance(child, ast.FunctionDef) and child.name == "message":
@@ -3583,8 +3584,8 @@ def _render_class_statement(
                 )
                 return None
     if dataclass_mode and (
-        (base_name is not None and base_name not in _DATACLASS_FIELDS)
-        or (base_name is None and base_expression_text is not None)
+        any(name not in _DATACLASS_FIELDS for name in base_names)
+        or (not base_names and base_expression_texts)
     ):
         _add_unsupported(
             unsupported,
@@ -3592,20 +3593,20 @@ def _render_class_statement(
             "Dataclass inheritance is not supported in transpile subset.",
         )
         return None
-    if base_name is not None:
-        if base_name in _CLASS_LINES:
-            if _CLASS_LINES[base_name] > statement.lineno:
+    for checked_base_name in base_names:
+        if checked_base_name in _CLASS_LINES:
+            if _CLASS_LINES[checked_base_name] > statement.lineno:
                 _add_unsupported(
                     unsupported,
                     statement,
-                    f"Class base `{base_name}` must be defined before `{statement.name}`.",
+                    f"Class base `{checked_base_name}` must be defined before `{statement.name}`.",
                 )
                 return None
-        elif base_name not in _PROJECT_IMPORTED_CLASS_NAMES:
+        elif checked_base_name not in _PROJECT_IMPORTED_CLASS_NAMES:
             _add_unsupported(
                 unsupported,
                 statement,
-                f"Class base `{base_name}` is not defined in this module.",
+                f"Class base `{checked_base_name}` is not defined in this module.",
             )
             return None
 
@@ -3797,10 +3798,8 @@ def _render_class_statement(
     if synthetic_exception and "message" not in field_order:
         field_order.insert(0, "message")
     class_header = f"{prefix}Class {statement.name}"
-    if base_name is not None:
-        class_header += f" from {base_name}"
-    elif base_expression_text is not None:
-        class_header += f" from {base_expression_text}"
+    if ordered_base_texts:
+        class_header += " from " + ", ".join(ordered_base_texts)
     lines = [f"{class_header}:"]
     field_prelude_lines: list[str] = []
     member_prefix = prefix + "  "
@@ -3902,12 +3901,14 @@ def _render_class_statement(
                 )
     global _RENDERING_EXCEPTION_CLASS, _RENDERING_CLASS_METHODS, _RENDERING_CLASS_FIELDS
     own_class_methods = {member.name for member in members} | class_method_members
-    if base_name is not None and base_name in _CLASS_MEMBER_METHODS:
-        own_class_methods |= _CLASS_MEMBER_METHODS[base_name]
+    for checked_base_name in base_names:
+        if checked_base_name in _CLASS_MEMBER_METHODS:
+            own_class_methods |= _CLASS_MEMBER_METHODS[checked_base_name]
     _CLASS_MEMBER_METHODS[statement.name] = own_class_methods
     own_class_fields = set(field_order) | set(property_members)
-    if base_name is not None and base_name in _CLASS_MEMBER_FIELDS:
-        own_class_fields |= _CLASS_MEMBER_FIELDS[base_name]
+    for checked_base_name in base_names:
+        if checked_base_name in _CLASS_MEMBER_FIELDS:
+            own_class_fields |= _CLASS_MEMBER_FIELDS[checked_base_name]
     _CLASS_MEMBER_FIELDS[statement.name] = own_class_fields
     global _RENDERING_CLASS_NAME
     previous_class_name = _RENDERING_CLASS_NAME
