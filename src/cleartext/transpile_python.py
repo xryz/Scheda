@@ -2185,6 +2185,7 @@ def transpile_python_source(
     _build_module_files: bool = True,
 ) -> TranspileResult:
     tree = ast.parse(source)
+    _hoist_class_body_constructs(tree)
     source_path_obj = Path(source_path) if source_path is not None else None
     project_root_obj = (
         Path(project_root)
@@ -3771,8 +3772,10 @@ def _render_class_statement(
     for child in statement.body:
         if isinstance(child, ast.Pass):
             continue
-        if (isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant)
-                and isinstance(child.value.value, str)):
+        if isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant):
+            continue
+        if (isinstance(child, ast.Delete)
+                and all(isinstance(target, ast.Name) for target in child.targets)):
             continue
         if (isinstance(child, ast.Assign)
                 and len(child.targets) == 1
@@ -5042,6 +5045,78 @@ def _inject_for_else_break_flags(statements: list[ast.stmt], flag_name: str) -> 
                     handler.body = _inject_for_else_break_flags(handler.body, flag_name)
         rewritten.append(child)
     return rewritten
+
+
+def _hoist_class_body_constructs(tree: ast.Module) -> None:
+    hoisted_imports: list[ast.stmt] = []
+
+    def apply_import_mappings(body: list[ast.stmt], mappings: list[dict[str, str]]) -> None:
+        if not mappings:
+            return
+        combined: dict[str, str] = {}
+        for mapping in mappings:
+            combined.update(mapping)
+        for statement in body:
+            for child in ast.walk(statement):
+                if isinstance(child, ast.Name) and child.id in combined:
+                    child.id = combined[child.id]
+
+    def process_class(node: ast.ClassDef) -> list[ast.stmt]:
+        before: list[ast.stmt] = []
+        new_body: list[ast.stmt] = []
+        mappings: list[dict[str, str]] = []
+        for child in node.body:
+            if isinstance(child, ast.ClassDef):
+                before.extend(process_class(child))
+                before.append(child)
+                alias_assignment = ast.Assign(
+                    targets=[ast.Name(id=child.name, ctx=ast.Store())],
+                    value=ast.Name(id=child.name, ctx=ast.Load()),
+                )
+                ast.copy_location(alias_assignment, child)
+                ast.fix_missing_locations(alias_assignment)
+                new_body.append(alias_assignment)
+                continue
+            if isinstance(child, (ast.Import, ast.ImportFrom)):
+                mapping: dict[str, str] = {}
+                new_aliases: list[ast.alias] = []
+                for index, alias in enumerate(child.names):
+                    if alias.name == "*":
+                        new_aliases.append(alias)
+                        continue
+                    if isinstance(child, ast.Import):
+                        original_name = alias.asname or alias.name.split(".")[0]
+                    else:
+                        original_name = alias.asname or alias.name
+                    if original_name in mapping:
+                        unique_name = mapping[original_name]
+                    else:
+                        clean_name = "".join(
+                            character if character.isalnum() or character == "_" else "_"
+                            for character in original_name
+                        ).lstrip("_") or "name"
+                        unique_name = (
+                            f"__ct_class_import_{child.lineno}_{index}_{clean_name}"
+                        )
+                        mapping[original_name] = unique_name
+                    new_aliases.append(ast.alias(name=alias.name, asname=unique_name))
+                child.names = new_aliases
+                mappings.append(mapping)
+                hoisted_imports.append(child)
+                continue
+            new_body.append(child)
+        node.body = new_body
+        apply_import_mappings(node.body, mappings)
+        if not node.body:
+            node.body.append(ast.Pass())
+        return before
+
+    rewritten_top: list[ast.stmt] = []
+    for statement in tree.body:
+        if isinstance(statement, ast.ClassDef):
+            rewritten_top.extend(process_class(statement))
+        rewritten_top.append(statement)
+    tree.body = [*hoisted_imports, *rewritten_top]
 
 
 def _render_expression_statement_fallback(

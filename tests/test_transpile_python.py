@@ -6351,3 +6351,29 @@ def test_transpile_python_source_lowers_dynamic_kwargs_method_statements() -> No
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [{"extra": 2}, 4, [None, ["x", "y"]]]
+
+
+def test_transpile_python_source_hoists_class_body_imports_and_nested_classes() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Outer:\n"
+        "    from math import pi as _pi\n"
+        "    PI = _pi\n"
+        "    class Inner:\n"
+        "        def value(self):\n"
+        "            return 2\n"
+        "    class Empty: ...\n"
+        "    def run(self):\n"
+        "        del PI\n"
+        "        return [self.PI > 3, self.Inner().value(), Outer.Inner().value()]\n"
+        "def run():\n"
+        "    return Outer().run()\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Class Inner:" in result.cleartext
+    assert "Field PI as unknown, default pi constant." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [True, 2, 2]
