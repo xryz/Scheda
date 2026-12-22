@@ -6767,3 +6767,29 @@ def test_transpile_python_source_lowers_general_raise_expressions() -> None:
         assert "seed" in str(error)
     else:
         raise AssertionError("expected RuntimeError")
+
+
+def test_transpile_python_source_lowers_bare_raise_outside_handler() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def reraiser():\n"
+        "    raise\n"
+        "def outer():\n"
+        "    try:\n"
+        "        1 / 0\n"
+        "    except ZeroDivisionError:\n"
+        "        reraiser()\n"
+        "    return \"no\"\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Set __ct_raise_2 to reraise current error." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    try:
+        namespace["outer"]()
+    except RuntimeError as error:
+        assert "division by zero" in str(error)
+    else:
+        raise AssertionError("expected RuntimeError")

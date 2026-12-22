@@ -327,6 +327,10 @@ def _ct_raise_exception(value):
     raise ValueError(str(value))
 
 
+def _ct_reraise():
+    raise
+
+
 def _ct_resolved_path(value, strict):
     return str(pathlib.Path(value).resolve(strict=strict))
 
@@ -4448,6 +4452,17 @@ return_type = "unknown"
 python_expression = '_ct_builtin_error({arg0}, {arg1})'
 
 # --- Python module story (2026-12-21): os.walk/lstat/fspath, json options map, sys.path, resolve strict, replace all ---
+
+[[functions]]
+source_name = "reraise current error"
+category = "module story"
+concepts = ["re-raise the active exception"]
+keywords = ["raise", "reraise", "error"]
+examples = ["Set never to reraise current error."]
+symbol_name = "stdlib.reraise_current_error"
+parameter_types = []
+return_type = "unknown"
+python_expression = "_ct_reraise()"
 
 [[functions]]
 source_name = "raise error value"

@@ -2605,6 +2605,8 @@ def transpile_python_source(
             ))
         or (isinstance(name_node, ast.Name)
             and name_node.id == "StopAsyncIteration")
+        or (isinstance(name_node, ast.Raise)
+            and name_node.exc is None)
         or (isinstance(name_node, ast.Name)
             and isinstance(name_node.ctx, ast.Load)
             and name_node.id in _CLASS_NAMES)
@@ -7929,14 +7931,12 @@ def _render_statement(
             )
         if statement.exc is None:
             handler_error = _HANDLER_ERROR_NAME
-            if handler_error is None:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Bare raise is not supported in the ClearText subset.",
-                )
-                return None
             temp = f"__ct_raise_{statement.lineno}"
+            if handler_error is None:
+                return [
+                    *cause_lines,
+                    f"{prefix}Set {temp} to reraise current error.",
+                ]
             message_temp = f"__ct_raise_msg_{statement.lineno}"
             return [
                 *cause_lines,
