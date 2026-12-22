@@ -4462,14 +4462,150 @@ def _render_simple_target_assignment(
     value_text: str,
     prefix: str,
     local_function_signatures: dict[str, LocalFunctionSignature],
+    statement: ast.stmt | None = None,
+    indent: int = 0,
+    in_function: bool = False,
+    counter: list[int] | None = None,
 ) -> list[str] | None:
+    if counter is None:
+        counter = [0]
+    line = getattr(target, "lineno", 0)
+
+    def next_temp() -> str:
+        counter[0] += 1
+        return f"__ct_target_{line}_{counter[0]}"
+
+    def resolve_base(expr: ast.expr, lines: list[str]) -> str | None:
+        if isinstance(expr, ast.Name):
+            return expr.id
+        if isinstance(expr, ast.Attribute):
+            if _imported_module_path(expr) is not None:
+                rendered = _render_expression(expr, local_function_signatures)
+                if rendered is not None and not _has_nesting_hazard(rendered):
+                    temp = next_temp()
+                    lines.append(f"{prefix}Set {temp} to {rendered}.")
+                    return temp
+            base = resolve_base(expr.value, lines)
+            if base is None:
+                return None
+            temp = next_temp()
+            lines.append(f"{prefix}Set {temp} to property {expr.attr} on {base}.")
+            return temp
+        if isinstance(expr, ast.Subscript):
+            base = resolve_base(expr.value, lines)
+            if base is None:
+                return None
+            if isinstance(expr.slice, ast.Constant) and isinstance(expr.slice.value, str):
+                key = json.dumps(expr.slice.value, ensure_ascii=False)
+                temp = next_temp()
+                lines.append(f"{prefix}Set {temp} to {base}[{key}].")
+                return temp
+            if isinstance(expr.slice, ast.Slice):
+                return None
+            if statement is not None:
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=expr.slice, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                index_prelude, rendered_index = lowered
+                lines.extend(index_prelude)
+            else:
+                rendered_index = _render_expression(
+                    expr.slice, local_function_signatures
+                )
+                if rendered_index is None or _has_nesting_hazard(rendered_index):
+                    return None
+            if _has_nesting_hazard(rendered_index) or " " in rendered_index:
+                index_temp = next_temp()
+                lines.append(f"{prefix}Set {index_temp} to {rendered_index}.")
+                rendered_index = index_temp
+            temp = next_temp()
+            lines.append(
+                f"{prefix}Set {temp} to item at using {base} and {rendered_index}."
+            )
+            return temp
+        if isinstance(expr, ast.Call):
+            if statement is not None:
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=expr, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                call_prelude, call_text = lowered
+                lines.extend(call_prelude)
+            else:
+                call_text = _render_expression(expr, local_function_signatures)
+                if call_text is None:
+                    return None
+            temp = next_temp()
+            lines.append(f"{prefix}Set {temp} to {call_text}.")
+            return temp
+        return None
+
     if isinstance(target, ast.Name):
         return [f"{prefix}Set {target.id} to {value_text}."]
-    if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name):
-        return [
-            f"{prefix}Set property {target.attr} on {target.value.id} to {value_text}."
-        ]
-    if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+    if isinstance(target, ast.Attribute):
+        if isinstance(target.value, ast.Name):
+            return [
+                f"{prefix}Set property {target.attr} on {target.value.id} to {value_text}."
+            ]
+        base_lines: list[str] = []
+        base = resolve_base(target.value, base_lines)
+        if base is None:
+            return None
+        base_lines.append(
+            f"{prefix}Set property {target.attr} on {base} to {value_text}."
+        )
+        return base_lines
+    if isinstance(target, ast.Subscript):
+        if not isinstance(target.value, ast.Name):
+            base_lines: list[str] = []
+            base = resolve_base(target.value, base_lines)
+            if base is None:
+                return None
+            if isinstance(target.slice, ast.Slice):
+                if (target.slice.lower is None and target.slice.upper is None
+                        and target.slice.step is None):
+                    base_lines.append(
+                        f"{prefix}Call replace all entries using {base}, {value_text}."
+                    )
+                    return base_lines
+                return None
+            if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
+                key = json.dumps(target.slice.value, ensure_ascii=False)
+                base_lines.append(
+                    f"{prefix}Call put entry using {base}, {key}, and {value_text}."
+                )
+                return base_lines
+            if statement is not None:
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=target.slice, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                index_prelude, rendered_index = lowered
+                base_lines.extend(index_prelude)
+            else:
+                rendered_index = _render_expression(
+                    target.slice, local_function_signatures
+                )
+                if rendered_index is None or _has_nesting_hazard(rendered_index):
+                    return None
+            if _has_nesting_hazard(rendered_index) or " " in rendered_index:
+                index_temp = next_temp()
+                base_lines.append(f"{prefix}Set {index_temp} to {rendered_index}.")
+                rendered_index = index_temp
+            base_lines.append(
+                f"{prefix}Call put entry using {base}, {rendered_index}, and {value_text}."
+            )
+            return base_lines
         collection_name = target.value.id
         if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
             key = json.dumps(target.slice.value, ensure_ascii=False)
@@ -4478,15 +4614,36 @@ def _render_simple_target_assignment(
                 f"and {key} and {value_text}."
             ]
         rendered_index = _render_expression(target.slice, local_function_signatures)
-        if rendered_index is None or _has_nesting_hazard(rendered_index):
-            return None
+        if (rendered_index is None
+                or _has_nesting_hazard(rendered_index)
+                or " " in rendered_index):
+            if statement is not None:
+                lowered_index = _lower_subscript_index_expression(
+                    statement=statement, index_node=target.slice, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    prelude=[],
+                )
+                if lowered_index is None:
+                    return None
+                index_prelude, rendered_index = lowered_index
+            else:
+                if rendered_index is None or _has_nesting_hazard(rendered_index):
+                    return None
+                index_prelude = []
+                if " " in rendered_index:
+                    index_temp = next_temp()
+                    index_prelude.append(f"{prefix}Set {index_temp} to {rendered_index}.")
+                    rendered_index = index_temp
+        else:
+            index_prelude = []
         put_helper = _subscript_put_helper(target.slice)
         return [
+            *index_prelude,
             f"{prefix}Set {collection_name} to {put_helper} using {collection_name} "
-            f"and {rendered_index} and {value_text}."
+            f"and {rendered_index} and {value_text}.",
         ]
     return None
-
 
 
 def _render_for_target_bindings(
@@ -4498,6 +4655,9 @@ def _render_for_target_bindings(
     col: int,
     counter: list[int],
     local_function_signatures: dict[str, LocalFunctionSignature],
+    statement: ast.stmt | None = None,
+    indent: int = 0,
+    in_function: bool = False,
 ) -> list[str] | None:
     def new_temp(kind: str) -> str:
         counter[0] += 1
@@ -4512,6 +4672,10 @@ def _render_for_target_bindings(
             value_text=temp,
             prefix=prefix,
             local_function_signatures=local_function_signatures,
+            statement=statement,
+            indent=indent,
+            in_function=in_function,
+            counter=counter,
         )
         if assigned is None:
             return None
@@ -4594,6 +4758,9 @@ def _render_for_target_bindings(
                 col=col,
                 counter=counter,
                 local_function_signatures=local_function_signatures,
+                statement=statement,
+                indent=indent,
+                in_function=in_function,
             )
             if nested is None:
                 return None
@@ -4719,13 +4886,10 @@ def _render_statement(
             statement.targets[0], (ast.Tuple, ast.List)
         ):
             elements = statement.targets[0].elts
-            if any(not _is_simple_assignment_target(element) for element in elements):
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Only flat tuple/list assignment targets of simple names are supported.",
-                )
-                return None
+            nested_target = any(
+                isinstance(element, (ast.Starred, ast.Tuple, ast.List))
+                for element in elements
+            )
             expression = _render_expression(statement.value, local_function_signatures)
             prelude: list[str] = []
             if expression is None:
@@ -4744,6 +4908,28 @@ def _render_statement(
                 prelude, expression = lowered
             temp = f"__ct_unpack_{statement.lineno}"
             lines = [*prelude, f"{prefix}Set {temp} to {expression}."]
+            if nested_target:
+                unpack_lines = _render_for_target_bindings(
+                    target=statement.targets[0],
+                    value_text=temp,
+                    prefix=prefix,
+                    line=statement.lineno,
+                    col=statement.col_offset,
+                    counter=[0],
+                    local_function_signatures=local_function_signatures,
+                    statement=statement,
+                    indent=indent,
+                    in_function=in_function,
+                )
+                if unpack_lines is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Only flat tuple/list assignment targets of simple names are supported.",
+                    )
+                    return None
+                lines.extend(unpack_lines)
+                return lines
             for index, element in enumerate(elements):
                 if isinstance(element, ast.Name):
                     lines.append(
@@ -4759,6 +4945,9 @@ def _render_statement(
                     value_text=value_temp,
                     prefix=prefix,
                     local_function_signatures=local_function_signatures,
+                    statement=statement,
+                    indent=indent,
+                    in_function=in_function,
                 )
                 if element_lines is None:
                     _add_unsupported(
@@ -4939,13 +5128,6 @@ def _render_statement(
                 f"and {rendered_index} and {expression}.",
             ]
         if len(statement.targets) > 1:
-            if not all(_is_simple_assignment_target(target) for target in statement.targets):
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Multiple assignment targets must all be simple names.",
-                )
-                return None
             expression = _render_expression(statement.value, local_function_signatures)
             prelude: list[str] = []
             if expression is None:
@@ -4964,6 +5146,7 @@ def _render_statement(
                 prelude, expression = lowered
             temp = f"__ct_unpack_{statement.lineno}"
             lines = [*prelude, f"{prefix}Set {temp} to {expression}."]
+            counter = [0]
             for target in statement.targets:
                 if isinstance(target, ast.Name):
                     lines.append(f"{prefix}Set {target.id} to {temp}.")
@@ -4973,7 +5156,24 @@ def _render_statement(
                     value_text=temp,
                     prefix=prefix,
                     local_function_signatures=local_function_signatures,
+                    statement=statement,
+                    indent=indent,
+                    in_function=in_function,
+                    counter=counter,
                 )
+                if target_lines is None:
+                    target_lines = _render_for_target_bindings(
+                        target=target,
+                        value_text=temp,
+                        prefix=prefix,
+                        line=statement.lineno,
+                        col=statement.col_offset,
+                        counter=counter,
+                        local_function_signatures=local_function_signatures,
+                        statement=statement,
+                        indent=indent,
+                        in_function=in_function,
+                    )
                 if target_lines is None:
                     _add_unsupported(
                         unsupported,
@@ -5796,6 +5996,9 @@ def _render_statement(
                 col=statement.col_offset,
                 counter=[0],
                 local_function_signatures=local_function_signatures,
+                statement=statement,
+                indent=indent,
+                in_function=in_function,
             )
             if unpack_lines is None:
                 _add_unsupported(

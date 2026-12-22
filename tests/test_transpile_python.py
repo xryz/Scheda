@@ -6014,3 +6014,33 @@ def test_transpile_python_source_lowers_with_tuple_bindings() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [[1, 2, 3], [4, [5, 6]]]
+
+
+def test_transpile_python_source_lowers_nested_and_multiple_assignment_targets() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Store:\n"
+        "    def __init__(self):\n"
+        "        self.xs = {}\n"
+        "        self.ys = {}\n"
+        "    def set_both(self, key, value):\n"
+        "        self.xs[key] = self.ys[key] = value\n"
+        "        return [self.xs, self.ys]\n"
+        "def run():\n"
+        "    (a, b), (c, d) = (1, 2), (3, 4)\n"
+        "    head, *rest = [5, 6, 7]\n"
+        "    owners = {}\n"
+        "    entry = owners[a + b] = (a, b)\n"
+        "    store = Store()\n"
+        "    return [a, b, c, d, head, rest, entry, owners, store.set_both(\"k\", 9)]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    result_value = namespace["run"]()
+    assert result_value[:7] == [1, 2, 3, 4, 5, [6, 7], (1, 2)]
+    assert result_value[7] == {3: (1, 2)}
+    assert result_value[8] == [{"k": 9}, {"k": 9}]
