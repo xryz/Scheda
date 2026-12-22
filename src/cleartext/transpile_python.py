@@ -13747,29 +13747,50 @@ def _render_expression_with_prelude(
                     return None
             signature = _lookup_call_signature(local_function_signatures, function_id, expression)
             if signature is not None and not expression.keywords:
-                rendered_args = _apply_local_function_defaults(
+                rendered_args = _apply_local_function_defaults_with_prelude(
                     signature=signature,
                     rendered_args=rendered_args,
                     local_function_signatures=local_function_signatures,
+                    statement=statement,
+                    prefix=prefix,
+                    indent=indent,
+                    in_function=in_function,
+                    prelude=prelude,
+                    line=line,
+                    col=col,
                 )
                 if rendered_args is None:
                     return None
-                rendered_args = _apply_local_keyword_defaults(
+                rendered_args = _apply_local_keyword_defaults_with_prelude(
                     signature=signature,
                     rendered_args=rendered_args,
                     provided_names=set(),
                     local_function_signatures=local_function_signatures,
+                    statement=statement,
+                    prefix=prefix,
+                    indent=indent,
+                    in_function=in_function,
+                    prelude=prelude,
+                    line=line,
+                    col=col,
                 )
                 if rendered_args is None:
                     return None
             if signature is not None and expanded_keywords:
-                keyword_expanded = _apply_local_keyword_defaults(
+                keyword_expanded = _apply_local_keyword_defaults_with_prelude(
                     signature=signature,
                     rendered_args=rendered_args,
                     provided_names={
                         keyword.arg for keyword in expanded_keywords if keyword.arg
                     },
                     local_function_signatures=local_function_signatures,
+                    statement=statement,
+                    prefix=prefix,
+                    indent=indent,
+                    in_function=in_function,
+                    prelude=prelude,
+                    line=line,
+                    col=col,
                 )
                 if keyword_expanded is None:
                     return None
@@ -16671,6 +16692,87 @@ def _apply_local_function_defaults(
         if rendered_default is None:
             return None
         expanded.append(rendered_default)
+    return expanded
+
+
+def _apply_local_function_defaults_with_prelude(
+    *,
+    signature: LocalFunctionSignature,
+    rendered_args: list[str],
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    statement: ast.stmt,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    prelude: list[str],
+    line: int,
+    col: int,
+) -> list[str] | None:
+    positional_count = signature.positional_parameter_count
+    if len(rendered_args) >= positional_count:
+        return rendered_args
+    if len(rendered_args) < signature.required_positional_count:
+        return rendered_args
+    expanded = list(rendered_args)
+    for index in range(len(rendered_args), positional_count):
+        default_index = index - signature.required_positional_count
+        if default_index < 0 or default_index >= len(signature.default_values):
+            return None
+        lowered_default = _render_expression_with_prelude(
+            statement=statement,
+            expression=signature.default_values[default_index],
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_default is None:
+            return None
+        default_prelude, default_text = lowered_default
+        prelude.extend(default_prelude)
+        default_temp = f"__ct_arg_{line}_{col}_d{index}"
+        prelude.append(f"{prefix}Set {default_temp} to {default_text}.")
+        expanded.append(default_temp)
+    return expanded
+
+
+def _apply_local_keyword_defaults_with_prelude(
+    *,
+    signature: LocalFunctionSignature,
+    rendered_args: list[str],
+    provided_names: set[str],
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    statement: ast.stmt,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    prelude: list[str],
+    line: int,
+    col: int,
+) -> list[str] | None:
+    expanded = list(rendered_args)
+    if signature.positional_parameter_count and (
+        len(expanded) < signature.required_positional_count
+    ):
+        return expanded
+    for name, default in signature.keyword_defaults:
+        if name in provided_names:
+            continue
+        lowered_default = _render_expression_with_prelude(
+            statement=statement,
+            expression=default,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_default is None:
+            return None
+        default_prelude, default_text = lowered_default
+        prelude.extend(default_prelude)
+        default_temp = f"__ct_arg_{line}_{col}_k{name}"
+        prelude.append(f"{prefix}Set {default_temp} to {default_text}.")
+        expanded.append(f"{name} as {default_temp}")
     return expanded
 
 

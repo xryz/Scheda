@@ -6883,3 +6883,27 @@ def test_transpile_python_source_lowers_globals_without_module_assignment() -> N
     exec(compile_source(result.cleartext), namespace)
     namespace["setit"]()
     assert namespace["read"]() == 5
+
+
+def test_transpile_python_source_lowers_dataclass_lambda_default_factories() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from dataclasses import dataclass, field\n"
+        "@dataclass(frozen=True)\n"
+        "class Cfg:\n"
+        "    y: bool = True\n"
+        "    z: frozenset = field(default_factory=lambda: frozenset([\"a\"]))\n"
+        "class C:\n"
+        "    def __init__(self, config=None):\n"
+        "        self.config = config or Cfg()\n"
+        "def run():\n"
+        "    c = C()\n"
+        "    return sorted(c.config.z)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "invoke callback options using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["a"]
