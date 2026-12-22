@@ -5518,3 +5518,47 @@ def test_transpile_python_source_lowers_multi_handler_try() -> None:
     assert namespace["run"]("ok") == "ok:else"
     assert namespace["run_finally"]("zero") == "zero:fin"
     assert namespace["run_finally"]("ok") == "ok:fin"
+
+
+def test_transpile_python_source_lowers_external_class_bases() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from typing import NamedTuple\n"
+        "\n"
+        "class Label(str):\n"
+        "    def shouted(self):\n"
+        "        return self.upper()\n"
+        "\n"
+        "class Pair(NamedTuple):\n"
+        "    left: int\n"
+        "    right: int\n"
+        "\n"
+        "def run():\n"
+        "    return Label(\"hi\").shouted()\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert 'Class Label from class value using "str":' in result.cleartext
+    assert (
+        'Class Pair from module attribute using "typing" and "NamedTuple":'
+        in result.cleartext
+    )
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == "HI"
+
+    pydantic_result = transpile_python_source(
+        "from pydantic import BaseModel\n"
+        "\n"
+        "class Row(BaseModel):\n"
+        "    value: int = 1\n",
+        verify=True,
+    )
+    assert pydantic_result.unsupported == ()
+    assert (
+        'Class Row from module attribute using "pydantic" and "BaseModel":'
+        in pydantic_result.cleartext
+    )

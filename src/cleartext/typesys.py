@@ -103,6 +103,7 @@ class FunctionSignature:
     parameter_types: list[str]
     required_parameter_count: int
     return_type: str
+    accepts_any_arguments: bool = False
 
 
 @dataclass(frozen=True)
@@ -213,6 +214,16 @@ class TypeChecker:
                     parameter_types=list(base_constructor.parameter_types),
                     required_parameter_count=base_constructor.required_parameter_count,
                     return_type=class_name,
+                )
+            elif class_def.base_expression is not None:
+                self._class_constructors[class_name] = FunctionSignature(
+                    name=class_name,
+                    symbol_name=class_def.python_name,
+                    parameter_names=[],
+                    parameter_types=[],
+                    required_parameter_count=0,
+                    return_type=class_name,
+                    accepts_any_arguments=True,
                 )
             else:
                 self._class_constructors[class_name] = FunctionSignature(
@@ -450,6 +461,8 @@ class TypeChecker:
                 self._ensure_assignable(expected_type, actual_type, argument.span)
             return None
         if isinstance(statement, nodes.ClassDef):
+            if statement.base_expression is not None:
+                self._check_expression(statement.base_expression, env, functions)
             for field in statement.fields:
                 if field.default is not None:
                     default_type = self._check_expression(field.default, env, functions)
@@ -923,7 +936,8 @@ class TypeChecker:
             actual_count = len(bound_arguments) + overflow_count
             min_count = signature.required_parameter_count
             max_count = len(signature.parameter_types)
-            if not (min_count <= actual_count <= max_count):
+            if (not signature.accepts_any_arguments
+                    and not (min_count <= actual_count <= max_count)):
                 if min_count == max_count:
                     expected_message = f"{max_count} argument(s)"
                 else:
@@ -1039,6 +1053,8 @@ class TypeChecker:
             "name",
             getattr(expression, "method_name", "call"),
         )
+        if signature.accepts_any_arguments:
+            return list(expression.arguments), 0
         total = len(signature.parameter_types)
         slots: list[nodes.Expression | None] = [None] * total
         overflow_count = 0

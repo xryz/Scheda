@@ -89,6 +89,7 @@ class IRClass(IRNode):
     base: str | None = None
     properties: list[IRFunction] = field(default_factory=list)
     class_methods: list[IRFunction] = field(default_factory=list)
+    base_expression: IRExpression | None = None
 
 
 @dataclass(frozen=True)
@@ -575,6 +576,10 @@ class IRLowerer:
                 constructor=constructor,
                 methods=methods,
                 base=statement.base,
+                base_expression=(
+                    self._lower_expression(statement.base_expression)
+                    if statement.base_expression is not None else None
+                ),
                 properties=properties,
                 class_methods=class_methods,
                 span=statement.span,

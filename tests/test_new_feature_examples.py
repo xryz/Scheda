@@ -16,6 +16,7 @@ EXAMPLES = (
     "examples/foundations/checked_byte.ct",
     "examples/foundations/try_otherwise_with_error.ct",
     "examples/foundations/try_multi_handler.ct",
+    "examples/foundations/class_external_base.ct",
     "examples/literals/reverse_collections_and_text.ct",
     "examples/interop/stdlib_new_interop.ct",
     "examples/literals/property_assignment.ct",
@@ -107,6 +108,7 @@ def test_examples_have_self_contained_main() -> None:
     expected = {
         "examples/foundations/repeat_while_break_continue.ct": "8\n",
         "examples/foundations/checked_byte.ct": "20\n",
+        "examples/foundations/class_external_base.ct": "3\n",
         "examples/literals/reverse_collections_and_text.ct": "has=True\n",
         "examples/literals/property_assignment.ct": "demo\n",
     }

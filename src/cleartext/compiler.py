@@ -753,6 +753,8 @@ def _collect_class_references(class_def: nodes.ClassDef) -> set[str]:
     referenced: set[str] = set()
     if class_def.base is not None:
         referenced.add(class_def.base)
+    if class_def.base_expression is not None:
+        _collect_called_names_in_expression(class_def.base_expression, referenced)
     for field in class_def.fields:
         referenced.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", field.type_name))
         if field.default is not None:
@@ -1657,6 +1659,8 @@ class PythonBackend:
                 self._collect_expression_symbols(argument, used)
             return
         if isinstance(statement, ir.IRClass):
+            if statement.base_expression is not None:
+                self._collect_expression_symbols(statement.base_expression, used)
             for field in statement.fields:
                 if field.default is not None:
                     self._collect_expression_symbols(field.default, used)
@@ -1832,6 +1836,8 @@ class PythonBackend:
             class_header = f"{prefix}class {statement.python_name}"
             if statement.base is not None:
                 class_header += f"({statement.base})"
+            elif statement.base_expression is not None:
+                class_header += f"({self._compile_expression(statement.base_expression)})"
             lines = [f"{class_header}:"]
             emitted_any = False
             for field in statement.fields:
@@ -2139,6 +2145,11 @@ class PythonBackend:
                 for argument in statement.arguments
             )
         if isinstance(statement, ir.IRClass):
+            if (statement.base_expression is not None
+                    and self._expression_uses_interop_guard(
+                        statement.base_expression
+                    )):
+                return True
             if any(
                 field.default is not None
                 and self._expression_uses_interop_guard(field.default)
@@ -2534,6 +2545,8 @@ def _collect_statement_references(statement: nodes.Statement, referenced: set[st
         _collect_expression_references(statement.expression, referenced)
         return
     if isinstance(statement, nodes.ClassDef):
+        if statement.base_expression is not None:
+            _collect_expression_references(statement.base_expression, referenced)
         for field in statement.fields:
             if field.default is not None:
                 _collect_expression_references(field.default, referenced)
@@ -2608,6 +2621,8 @@ def _collect_called_functions(statement: nodes.Statement, called: set[str]) -> N
         _collect_called_functions_in_expression(statement.expression, called)
         return
     if isinstance(statement, nodes.ClassDef):
+        if statement.base_expression is not None:
+            _collect_called_functions_in_expression(statement.base_expression, called)
         for field in statement.fields:
             if field.default is not None:
                 _collect_called_functions_in_expression(field.default, called)

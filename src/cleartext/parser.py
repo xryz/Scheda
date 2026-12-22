@@ -244,7 +244,7 @@ class Parser:
     def _parse_class(self, indent: int) -> nodes.ClassDef:
         line = self._advance()
         match = re.fullmatch(
-            r"Class ([A-Za-z_][A-Za-z0-9_]*)(?: from ([A-Za-z_][A-Za-z0-9_]*))?:",
+            r"Class ([A-Za-z_][A-Za-z0-9_]*)(?: from (.+))?:",
             line.text,
         )
         if not match:
@@ -253,7 +253,18 @@ class Parser:
                 line.span,
             )
         name = match.group(1)
-        base_name = match.group(2)
+        base_text = match.group(2)
+        base_name = None
+        base_expression = None
+        if base_text is not None:
+            base_text = base_text.strip()
+            if _IDENTIFIER_RE.fullmatch(base_text):
+                base_name = base_text
+            else:
+                base_expression = self._parse_expression(
+                    base_text,
+                    self._span_for(line, base_text),
+                )
         if self._at_end() or self._peek().indent <= indent:
             body_indent: int | None = None
         else:
@@ -397,6 +408,7 @@ class Parser:
             base=base_name,
             properties=properties,
             class_methods=class_methods,
+            base_expression=base_expression,
             span=line.span,
         )
 

@@ -72,7 +72,7 @@ _DYNAMIC_MODULES: frozenset[str] = frozenset({
     "tiktoken", "jwt", "playwright", "ruamel", "fire", "uvicorn",
     "slack_sdk", "packaging", "boto3", "httpcore", "cryptography",
     "truststore", "http", "unittest", "curses", "plistlib", "wave", "site",
-    "gc", "zlib", "faulthandler", "email",
+    "gc", "zlib", "faulthandler", "email", "pydantic", "enum",
 })
 
 
@@ -108,7 +108,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "tiktoken", "jwt", "playwright", "ruamel", "fire", "uvicorn",
     "slack_sdk", "packaging", "boto3", "httpcore", "cryptography",
     "truststore", "http", "unittest", "curses", "plistlib", "wave", "site",
-    "gc", "zlib", "faulthandler", "email",
+    "gc", "zlib", "faulthandler", "email", "pydantic", "enum",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
     "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil", "httpx",
@@ -2473,6 +2473,8 @@ def transpile_python_source(
             and isinstance(name_node.func, ast.Attribute)
             and isinstance(name_node.func.value, ast.Name)
             and name_node.func.value.id == "self")
+        or (isinstance(name_node, ast.ClassDef)
+            and _class_requires_stdlib_base(name_node))
         for name_node in ast.walk(tree)
     )
     if _needs_bytes_literals(tree) or uses_stdlib_value:
@@ -3228,6 +3230,64 @@ def _render_super_call_statement(
     return lines
 
 
+def _class_requires_stdlib_base(class_def: ast.ClassDef) -> bool:
+    for base in class_def.bases:
+        if isinstance(base, ast.Name):
+            if base.id in {"object", "ABC"} or base.id in _BUILTIN_EXCEPTION_BASES:
+                continue
+            if base.id in _CLASS_LINES or base.id in _PROJECT_IMPORTED_CLASS_NAMES:
+                continue
+            return True
+        if isinstance(base, ast.Attribute) and base.attr in {"ABC", "ABCMeta"}:
+            continue
+        return True
+    return False
+
+
+_BUILTIN_CLASS_BASES = frozenset({
+    "str", "bytes", "bytearray", "dict", "list", "tuple", "set",
+    "frozenset", "int", "float", "complex", "bool", "range", "type",
+    "object", "memoryview",
+})
+
+
+def _render_class_base_expression(
+    base: ast.expr,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
+    if isinstance(base, ast.Subscript):
+        return _render_class_base_expression(base.value, local_function_signatures)
+    if isinstance(base, ast.Name):
+        if base.id in _BUILTIN_CLASS_BASES:
+            return "class value using " + json.dumps(base.id)
+        if base.id in _TYPING_ONLY_NAMES:
+            return (
+                'module attribute using "typing" and ' + json.dumps(base.id)
+            )
+        rendered = _render_expression(base, local_function_signatures)
+        if rendered is not None and rendered != base.id:
+            return rendered
+        if (base.id in _IMPORTED_MODULE_NAMES
+                and base.id not in _ASSIGNED_NAMES
+                and base.id not in _PARAMETER_NAMES):
+            return "class value using " + json.dumps(base.id)
+        return None
+    if isinstance(base, ast.Attribute):
+        rendered = _render_expression(base, local_function_signatures)
+        if rendered is not None and rendered != base.id:
+            return rendered
+        dotted = _dotted_name_parts(base)
+        if dotted is not None and len(dotted) >= 2:
+            return (
+                "module attribute using "
+                + json.dumps(".".join(dotted[:-1]))
+                + " and "
+                + json.dumps(dotted[-1])
+            )
+        return None
+    return None
+
+
 def _render_class_statement(
     *,
     statement: ast.ClassDef,
@@ -3281,6 +3341,7 @@ def _render_class_statement(
         )
         return None
     base_name: str | None = None
+    base_expression_text: str | None = None
     exception_base_name: str | None = None
     if len(statement.bases) > 1:
         _add_unsupported(
@@ -3300,15 +3361,25 @@ def _render_class_statement(
         if isinstance(base, ast.Name) and base.id in _BUILTIN_EXCEPTION_BASES:
             exception_base_name = base.id
             continue
-        if isinstance(base, ast.Name):
+        if (isinstance(base, ast.Name)
+                and (base.id in _CLASS_LINES
+                     or base.id in _PROJECT_IMPORTED_CLASS_NAMES)):
             base_name = base.id
             continue
-        _add_unsupported(
-            unsupported,
-            statement,
-            "Class base expression is not in the supported Python subset.",
+        rendered_base = _render_class_base_expression(
+            base, local_function_signatures
         )
-        return None
+        if rendered_base is None:
+            if isinstance(base, ast.Name):
+                message = (
+                    f"Class base `{base.id}` is not defined in this module."
+                )
+            else:
+                message = "Class base expression is not in the supported Python subset."
+            _add_unsupported(unsupported, statement, message)
+            return None
+        base_expression_text = rendered_base
+        break
     if exception_base_name is not None:
         for child in statement.body:
             if isinstance(child, ast.FunctionDef) and child.name == "message":
@@ -3319,7 +3390,10 @@ def _render_class_statement(
                     "supported in transpile subset.",
                 )
                 return None
-    if dataclass_mode and base_name is not None and base_name not in _DATACLASS_FIELDS:
+    if dataclass_mode and (
+        (base_name is not None and base_name not in _DATACLASS_FIELDS)
+        or (base_name is None and base_expression_text is not None)
+    ):
         _add_unsupported(
             unsupported,
             statement,
@@ -3539,6 +3613,8 @@ def _render_class_statement(
     class_header = f"{prefix}Class {statement.name}"
     if base_name is not None:
         class_header += f" from {base_name}"
+    elif base_expression_text is not None:
+        class_header += f" from {base_expression_text}"
     lines = [f"{class_header}:"]
     member_prefix = prefix + "  "
     for field_name in field_order:

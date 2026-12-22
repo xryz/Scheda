@@ -1,0 +1,13 @@
+using core.
+using io.
+using stdlib.
+
+# Class inheritance from an external/base expression value.
+Class Box from class value using "dict":
+  To size:
+    return 3.
+
+To main:
+  Set box to Box.
+  Set size to method size on box.
+  Show size.

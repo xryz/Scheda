@@ -92,6 +92,7 @@ class ClassDef(Node):
     base: str | None = None
     properties: list[FunctionDef] = field(default_factory=list)
     class_methods: list[FunctionDef] = field(default_factory=list)
+    base_expression: Expression | None = None
 
 
 @dataclass(frozen=True)

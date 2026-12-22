@@ -485,3 +485,24 @@ def test_class_method_parser_and_compiler() -> None:
     assert "@classmethod" in compiled
     namespace = _run(CLASS_METHOD_CLASS)
     assert namespace["run"]() == "maker"
+
+
+def test_class_external_base_expression_parses_and_runs() -> None:
+    source = """using core.
+using stdlib.
+
+Class Box from class value using "dict":
+  To size:
+    return 3.
+
+To run:
+  Set box to Box.
+  return method size on box.
+"""
+
+    namespace = _run(source)
+    assert namespace["run"]() == 3
+    program = parse_source(source)
+    box = next(statement for statement in program.statements
+               if getattr(statement, "name", None) == "Box")
+    assert box.base_expression is not None
