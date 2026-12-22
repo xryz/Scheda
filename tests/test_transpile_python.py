@@ -6471,3 +6471,56 @@ def test_transpile_python_source_lowers_dynamic_exception_type_expressions() -> 
     assert namespace["run"]("zero", ()) == "third"
     assert namespace["run"]("ok", ()) == "ok"
     assert namespace["single"]((ValueError,)) == 1
+
+
+def test_transpile_python_source_resolves_namespace_packages_and_sibling_modules(
+    tmp_path: Path,
+) -> None:
+    from cleartext.compiler import compile_file
+
+    releases = tmp_path / "scripts" / "releases"
+    releases.mkdir(parents=True)
+    (releases / "a.py").write_text("def value():\n    return 3\n", encoding="utf-8")
+    main_path = releases / "main.py"
+    source = "from scripts.releases import a\ndef run():\n    return a.value()\n"
+    main_path.write_text(source, encoding="utf-8")
+    result = transpile_python_source(
+        source, source_path=main_path, project_root=tmp_path, verify=True
+    )
+    assert result.unsupported == ()
+    project = tmp_path / "nsbuilt"
+    for module in result.modules:
+        target = project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    entry_path = project / "scripts" / "releases" / "main.ct"
+    entry_path.parent.mkdir(parents=True, exist_ok=True)
+    entry_path.write_text(result.cleartext, encoding="utf-8")
+    namespace: dict[str, object] = {}
+    exec(compile(compile_file(entry_path, module_root=project), "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == 3
+
+    tool_dir = tmp_path / "tool"
+    tool_dir.mkdir()
+    (tool_dir / "_common.py").write_text("def add(x):\n    return x + 1\n", encoding="utf-8")
+    sibling_main = tool_dir / "main.py"
+    sibling_source = "from _common import add\ndef run():\n    return add(4)\n"
+    sibling_main.write_text(sibling_source, encoding="utf-8")
+    sibling_result = transpile_python_source(
+        sibling_source, source_path=sibling_main, project_root=tmp_path, verify=True
+    )
+    assert sibling_result.unsupported == ()
+    sibling_project = tmp_path / "sibbuilt"
+    for module in sibling_result.modules:
+        target = sibling_project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    sibling_entry = sibling_project / "tool" / "main.ct"
+    sibling_entry.parent.mkdir(parents=True, exist_ok=True)
+    sibling_entry.write_text(sibling_result.cleartext, encoding="utf-8")
+    sibling_namespace: dict[str, object] = {}
+    exec(
+        compile(compile_file(sibling_entry, module_root=sibling_project), "<cleartext>", "exec"),
+        sibling_namespace,
+    )
+    assert sibling_namespace["run"]() == 5

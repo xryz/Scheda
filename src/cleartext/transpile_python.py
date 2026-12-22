@@ -14584,6 +14584,59 @@ def _resolve_project_module(root: Path, dotted: str) -> Path | None:
     return None
 
 
+def _sanitize_module_part(part: str) -> str:
+    cleaned = "".join(
+        character if (character.isalnum() or character == "_") else "_"
+        for character in part
+    )
+    if not cleaned or cleaned[0].isdigit():
+        cleaned = "_" + cleaned
+    return cleaned
+
+
+def _project_namespace_directory(root: Path, dotted: str) -> Path | None:
+    parts = dotted.split(".")
+    if not all(part.isidentifier() for part in parts):
+        return None
+    candidate = root.joinpath(*parts)
+    if candidate.is_dir():
+        return candidate
+    return None
+
+
+def _resolve_sibling_module(base_dir: Path, module_name: str) -> Path | None:
+    if not module_name or any(not part.isidentifier() for part in module_name.split(".")):
+        return None
+    parts = module_name.split(".")
+    candidate = base_dir.joinpath(*parts).with_suffix(".py")
+    if candidate.is_file():
+        return candidate
+    package_init = base_dir.joinpath(*parts) / "__init__.py"
+    if package_init.is_file():
+        return package_init
+    return None
+
+
+def _sibling_module_dotted(
+    module_name: str,
+    source_path: Path,
+    effective_root: Path | None,
+) -> str:
+    if not module_name or any(not part.isidentifier() for part in module_name.split(".")):
+        return ""
+    parts: list[str] = []
+    if effective_root is not None:
+        try:
+            relative_parent = source_path.parent.relative_to(effective_root)
+            parts.extend(_sanitize_module_part(part) for part in relative_parent.parts)
+        except ValueError:
+            parts.append(_sanitize_module_part(source_path.parent.name))
+    else:
+        parts.append(_sanitize_module_part(source_path.parent.name))
+    parts.extend(_sanitize_module_part(part) for part in module_name.split("."))
+    return ".".join(part for part in parts if part)
+
+
 def _project_import_dotted(
     statement: ast.ImportFrom,
     source_path: Path,
@@ -14873,6 +14926,26 @@ def _collect_imported_libraries(
                             _register_project_module(unsupported, alias.name, project_path)
                         _PROJECT_MODULE_BINDINGS[bound_name] = alias.name
                         continue
+                    if source_path is not None:
+                        sibling_path = _resolve_sibling_module(
+                            source_path.parent, alias.name
+                        )
+                        if sibling_path is not None:
+                            sibling_dotted = _sibling_module_dotted(
+                                alias.name, source_path, effective_root
+                            )
+                            if sibling_dotted:
+                                _register_project_module(
+                                    unsupported, sibling_dotted, sibling_path
+                                )
+                                _PROJECT_MODULE_BINDINGS[bound_name] = sibling_dotted
+                                sibling_bucket = _PROJECT_IMPORTED_NAMES.setdefault(
+                                    sibling_dotted, []
+                                )
+                                for attribute_name in _module_attribute_names(tree, bound_name):
+                                    if attribute_name not in sibling_bucket:
+                                        sibling_bucket.append(attribute_name)
+                                continue
                 if root in _TRANSLATED_MODULES:
                     imported.add("stdlib")
                     module_path = alias.name if alias.asname else root
@@ -15068,6 +15141,54 @@ def _collect_imported_libraries(
             project_dotted = _project_import_dotted(statement, source_path, effective_root)
             if project_dotted is not None:
                 project_path = _resolve_project_module(effective_root, project_dotted)
+                if (project_path is None
+                        and _project_namespace_directory(effective_root, project_dotted) is not None):
+                    if any(alias.name == "*" for alias in statement.names):
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            f"Wildcard import from module `{project_dotted}` is not supported in transpile subset.",
+                        )
+                        continue
+                    namespace_handled = True
+                    for alias in statement.names:
+                        sub_dotted = f"{project_dotted}.{alias.name}"
+                        sub_path = _resolve_project_module(effective_root, sub_dotted)
+                        if sub_path is None:
+                            namespace_handled = False
+                            break
+                        _register_project_module(unsupported, sub_dotted, sub_path)
+                        sub_binding = alias.asname or alias.name
+                        _PROJECT_MODULE_BINDINGS[sub_binding] = sub_dotted
+                        sub_bucket = _PROJECT_IMPORTED_NAMES.setdefault(sub_dotted, [])
+                        for attribute_name in _module_attribute_names(tree, sub_binding):
+                            if attribute_name not in sub_bucket:
+                                sub_bucket.append(attribute_name)
+                    if namespace_handled:
+                        continue
+                if project_path is None and source_path is not None and statement.module:
+                    sibling_path = _resolve_sibling_module(
+                        source_path.parent, statement.module
+                    )
+                    if sibling_path is not None:
+                        sibling_dotted = _sibling_module_dotted(
+                            statement.module, source_path, effective_root
+                        )
+                        if sibling_dotted:
+                            _register_project_module(
+                                unsupported, sibling_dotted, sibling_path
+                            )
+                            sibling_bucket = _PROJECT_IMPORTED_NAMES.setdefault(
+                                sibling_dotted, []
+                            )
+                            for alias in statement.names:
+                                if alias.name == "*":
+                                    continue
+                                if alias.name not in sibling_bucket:
+                                    sibling_bucket.append(alias.name)
+                                if alias.asname and alias.asname != alias.name:
+                                    _PROJECT_IMPORT_RENAMES[alias.asname] = alias.name
+                            continue
                 if project_path is not None:
                     if any(alias.name == "*" for alias in statement.names):
                         _add_unsupported(
