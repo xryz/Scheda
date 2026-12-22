@@ -2216,6 +2216,8 @@ def transpile_python_source(
                 for target in name_node.targets
             ))
         or (isinstance(name_node, ast.Name)
+            and name_node.id == "StopAsyncIteration")
+        or (isinstance(name_node, ast.Name)
             and isinstance(name_node.ctx, ast.Load)
             and name_node.id in _CLASS_NAMES)
         or (isinstance(name_node, ast.Call)
@@ -2599,6 +2601,7 @@ _BUILTIN_EXCEPTION_BASES = frozenset({
     "NotADirectoryError", "KeyboardInterrupt", "SystemExit", "BufferError",
     "FloatingPointError", "MemoryError", "ReferenceError", "SyntaxError",
     "IndentationError", "TabError", "SystemError", "RecursionError",
+    "StopAsyncIteration", "ExceptionGroup", "BaseExceptionGroup",
 })
 
 
@@ -3017,6 +3020,7 @@ def _render_class_statement(
     static_members: set[str] = set()
     property_members: set[str] = set()
     class_method_members: set[str] = set()
+    async_members: set[str] = set()
 
     members: list[ast.FunctionDef] = []
     properties: list[ast.FunctionDef] = []
@@ -3086,7 +3090,7 @@ def _render_class_statement(
             if child.value is not None:
                 defaults[target_name] = child.value
             continue
-        if isinstance(child, ast.FunctionDef):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
             property_child = False
             class_method_child = False
             if child.decorator_list:
@@ -3134,6 +3138,15 @@ def _render_class_statement(
                     continue
                 if static_child:
                     static_members.add(child.name)
+            if isinstance(child, ast.AsyncFunctionDef):
+                if property_child or class_method_child:
+                    _add_unsupported(
+                        unsupported,
+                        child,
+                        "Async class methods and properties are not supported in transpile subset.",
+                    )
+                    return None
+                async_members.add(child.name)
             members.append(child)
             continue
         _add_unsupported(
@@ -3296,6 +3309,8 @@ def _render_class_statement(
             lines.append(f"{member_prefix}Class method {member.name}:")
         elif member is constructor:
             lines.append(f"{member_prefix}When created:")
+        elif member.name in async_members:
+            lines.append(f"{member_prefix}Async to {member.name}:")
         else:
             lines.append(f"{member_prefix}To {member.name}:")
         if member.name not in property_members:
@@ -4323,6 +4338,24 @@ def _render_statement(
                     return None
                 return fallback_lines
             return [f"{prefix}{print_line}"]
+        if isinstance(statement.value, ast.Await):
+            lowered_await = _render_expression_with_prelude(
+                statement=statement,
+                expression=statement.value,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_await is not None:
+                await_prelude, await_text = lowered_await
+                return [*await_prelude, f"{prefix}Call {await_text}."]
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Call expression statement is not in the supported Python subset.",
+            )
+            return None
         if isinstance(statement.value, ast.Call):
             append_call = statement.value
             if (isinstance(append_call.func, ast.Attribute)
@@ -4409,7 +4442,7 @@ def _render_statement(
         )
         return None
 
-    if isinstance(statement, ast.FunctionDef):
+    if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
         if statement.decorator_list:
             skip_overload = False
             decorators_supported = True
@@ -4433,7 +4466,8 @@ def _render_statement(
                 )
                 return None
         function_name = _cleartext_function_name(statement.name)
-        lines: list[str] = [f"{prefix}To {function_name}:"]
+        function_keyword = "Async to" if isinstance(statement, ast.AsyncFunctionDef) else "To"
+        lines: list[str] = [f"{prefix}{function_keyword} {function_name}:"]
         for argument in [*statement.args.posonlyargs, *statement.args.args]:
             lines.append(f"{prefix}  expect {argument.arg} as unknown.")
         if statement.args.vararg is not None:
@@ -4586,7 +4620,8 @@ def _render_statement(
             lines.extend(else_lines)
         return lines
 
-    if isinstance(statement, ast.For):
+    if isinstance(statement, (ast.For, ast.AsyncFor)):
+        async_for_prefix = "Async repeat" if isinstance(statement, ast.AsyncFor) else "Repeat"
         unpack_names: list[str] | None = None
         if isinstance(statement.target, ast.Name):
             loop_target = statement.target.id
@@ -4626,7 +4661,7 @@ def _render_statement(
             loop_prelude, collection = lowered_iter
         lines = [
             *loop_prelude,
-            f"{prefix}Repeat for each {loop_target} in {collection}:",
+            f"{prefix}{async_for_prefix} for each {loop_target} in {collection}:",
         ]
         body_lines: list[str] = []
         if unpack_names is not None:
@@ -4948,7 +4983,8 @@ def _render_statement(
             lines.extend(else_lines)
         return lines
 
-    if isinstance(statement, ast.With):
+    if isinstance(statement, (ast.With, ast.AsyncWith)):
+        async_with = isinstance(statement, ast.AsyncWith)
         if not statement.items:
             _add_unsupported(
                 unsupported,
@@ -4957,7 +4993,8 @@ def _render_statement(
             )
             return None
         first_item = statement.items[0]
-        if (len(statement.items) == 1
+        if (not async_with
+                and len(statement.items) == 1
                 and first_item.optional_vars is None
                 and isinstance(first_item.context_expr, ast.Call)
                 and _module_call_parts(first_item.context_expr) == ("contextlib", "suppress")):
@@ -5003,7 +5040,8 @@ def _render_statement(
             suppress_lines.append(f"{prefix}Otherwise:")
             suppress_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno}_caught to 0.")
             return suppress_lines
-        if (len(statement.items) == 1
+        if (not async_with
+                and len(statement.items) == 1
                 and isinstance(first_item.optional_vars, ast.Name)
                 and isinstance(first_item.context_expr, ast.Call)
                 and _module_call_parts(first_item.context_expr) == ("os", "scandir")
@@ -5087,7 +5125,8 @@ def _render_statement(
                 )
                 return None
             lines.extend(manager_lines)
-            lines.append(f"{'  ' * nested_indent}With {manager} as {binding}:")
+            with_keyword = "Async with" if async_with else "With"
+            lines.append(f"{'  ' * nested_indent}{with_keyword} {manager} as {binding}:")
             nested_indent += 1
         body_lines: list[str] = []
         for child in statement.body:
@@ -5212,6 +5251,16 @@ def _render_statement(
         exc = statement.exc
         if isinstance(exc, ast.Name):
             temp = f"__ct_raise_{statement.lineno}"
+            if exc.id == "StopAsyncIteration":
+                return [
+                    *cause_lines,
+                    f"{prefix}Set {temp} to stop async iteration.",
+                ]
+            if exc.id in _BUILTIN_EXCEPTION_BASES:
+                return [
+                    *cause_lines,
+                    f"{prefix}Set {temp} to halt using {json.dumps(exc.id)}.",
+                ]
             message_temp = f"__ct_raise_msg_{statement.lineno}"
             return [
                 *cause_lines,
@@ -5682,6 +5731,11 @@ def _render_expression(
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> str | None:
     if expression is None:
+        return None
+    if isinstance(expression, ast.Await):
+        inner = _render_expression(expression.value, local_function_signatures)
+        if inner is not None and not _has_nesting_hazard(inner) and not _has_binary_word_operator(inner):
+            return f"await value {inner}"
         return None
     if isinstance(expression, ast.Lambda):
         arguments = expression.args
@@ -7784,6 +7838,18 @@ def _render_expression_with_prelude(
     rendered = _render_expression(expression, local_function_signatures)
     if rendered is not None:
         return [], rendered
+    if isinstance(expression, ast.Await):
+        lowered_inner = _render_expression_with_prelude(
+            statement=statement, expression=expression.value, prefix=prefix,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_inner is None:
+            return None
+        inner_prelude, inner_text = lowered_inner
+        inner_temp = f"__ct_await_{getattr(expression, 'lineno', 1)}_{getattr(expression, 'col_offset', 0)}"
+        prelude = [*inner_prelude, f"{prefix}Set {inner_temp} to {inner_text}."]
+        return prelude, f"await value {inner_temp}"
     line = getattr(expression, "lineno", getattr(statement, "lineno", 1))
     col = getattr(expression, "col_offset", 0)
     temp = f"__ct_val_{line}_{col}"

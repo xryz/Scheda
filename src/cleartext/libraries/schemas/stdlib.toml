@@ -233,6 +233,10 @@ def _ct_errno(name):
     return getattr(errno, name)
 
 
+def _ct_stop_async_iteration():
+    raise StopAsyncIteration
+
+
 def _ct_class_value(name):
     import sys
     frame = sys._getframe(1)
@@ -7088,3 +7092,14 @@ symbol_name = "stdlib.class_value"
 parameter_types = ["string"]
 return_type = "unknown"
 python_expression = "_ct_class_value({arg0})"
+
+[[functions]]
+source_name = "stop async iteration"
+category = "module story"
+concepts = ["python StopAsyncIteration"]
+keywords = ["async", "iteration", "stop"]
+examples = ["Set never to stop async iteration."]
+symbol_name = "stdlib.stop_async_iteration"
+parameter_types = []
+return_type = "unknown"
+python_expression = "_ct_stop_async_iteration()"

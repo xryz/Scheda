@@ -92,7 +92,7 @@ class Parser:
             return self._parse_base_call(self._advance())
         if line.text.startswith("Call "):
             return self._parse_call(self._advance())
-        if line.text.startswith("To "):
+        if line.text.startswith("To ") or line.text.startswith("Async to "):
             return self._parse_function(indent)
         if line.text.startswith("Class "):
             return self._parse_class(indent)
@@ -104,9 +104,9 @@ class Parser:
             return self._parse_if(indent)
         if line.text == "Try:":
             return self._parse_try(indent)
-        if line.text.startswith("With "):
+        if line.text.startswith("With ") or line.text.startswith("Async with "):
             return self._parse_with(indent)
-        if line.text.startswith("Repeat for each "):
+        if line.text.startswith("Repeat for each ") or line.text.startswith("Async repeat for each "):
             return self._parse_repeat(indent)
         if line.text.startswith("Repeat while "):
             return self._parse_while(indent)
@@ -247,7 +247,7 @@ class Parser:
                         member_line.span,
                     )
                 constructor = self._parse_when_created(self._advance())
-            elif member_line.text.startswith("To "):
+            elif member_line.text.startswith("To ") or member_line.text.startswith("Async to "):
                 methods.append(self._parse_method(self._advance()))
             elif member_line.text.startswith("Class method "):
                 class_method_line = self._advance()
@@ -333,20 +333,23 @@ class Parser:
         return self._parse_class_callable(line, "created", "__init__")
 
     def _parse_method(self, line: LexedLine) -> nodes.FunctionDef:
-        match = re.fullmatch(r"To ([A-Za-z_][A-Za-z0-9_]*):", line.text)
+        is_async = line.text.startswith("Async to ")
+        match = re.fullmatch(r"(?:Async to|To) ([A-Za-z_][A-Za-z0-9_]*):", line.text)
         if not match:
             raise syntax_error(
-                "Expected `To method_name:`. Method names must be one word.",
+                "Expected `To method_name:` or `Async to method_name:`. Method names must be one word.",
                 line.span,
             )
         method_name = match.group(1)
-        return self._parse_class_callable(line, method_name, method_name)
+        return self._parse_class_callable(line, method_name, method_name, is_async=is_async)
 
     def _parse_class_callable(
         self,
         line: LexedLine,
         name: str,
         python_name: str,
+        *,
+        is_async: bool = False,
     ) -> nodes.FunctionDef:
         body_indent = self._require_child_indent(line.indent, line)
         expects: list[nodes.Expect] = []
@@ -367,6 +370,7 @@ class Parser:
             python_name=python_name,
             expects=expects,
             body=body,
+            is_async=is_async,
             span=line.span,
         )
 
@@ -527,9 +531,10 @@ class Parser:
 
     def _parse_function(self, indent: int) -> nodes.FunctionDef:
         line = self._advance()
-        match = re.fullmatch(r"To (.+):", line.text)
+        is_async = line.text.startswith("Async to ")
+        match = re.fullmatch(r"(?:Async to|To) (.+):", line.text)
         if not match:
-            raise syntax_error("Expected `To function name:`.", line.span)
+            raise syntax_error("Expected `To function name:` or `Async to function name:`.", line.span)
         name = match.group(1)
         if not _FUNCTION_NAME_RE.fullmatch(name):
             raise syntax_error(
@@ -552,6 +557,7 @@ class Parser:
             python_name=_python_name(name),
             expects=expects,
             body=body,
+            is_async=is_async,
             span=line.span,
         )
 
@@ -610,7 +616,11 @@ class Parser:
 
     def _parse_repeat(self, indent: int) -> nodes.RepeatStatement:
         line = self._advance()
-        match = re.fullmatch(r"Repeat for each ([A-Za-z_][A-Za-z0-9_]*) in (.+):", line.text)
+        is_async = line.text.startswith("Async repeat for each ")
+        match = re.fullmatch(
+            r"(?:Async repeat|Repeat) for each ([A-Za-z_][A-Za-z0-9_]*) in (.+):",
+            line.text,
+        )
         if not match:
             raise syntax_error("Expected `Repeat for each item in collection:`.", line.span)
         body_indent = self._require_child_indent(indent, line)
@@ -627,6 +637,7 @@ class Parser:
                 self._span_for(line, collection_text),
             ),
             body=body,
+            is_async=is_async,
             span=line.span,
         )
 
@@ -679,7 +690,10 @@ class Parser:
 
     def _parse_with(self, indent: int) -> nodes.WithStatement:
         line = self._advance()
-        match = re.fullmatch(r"With (.+) as ([A-Za-z_][A-Za-z0-9_]*):", line.text)
+        is_async = line.text.startswith("Async with ")
+        match = re.fullmatch(
+            r"(?:Async with|With) (.+) as ([A-Za-z_][A-Za-z0-9_]*):", line.text
+        )
         if not match:
             raise syntax_error("Expected `With expression as name:`.", line.span)
         body_indent = self._require_child_indent(indent, line)
@@ -693,6 +707,7 @@ class Parser:
             ),
             binding_name=binding_name,
             body=body,
+            is_async=is_async,
             span=line.span,
         )
 
@@ -791,6 +806,15 @@ class Parser:
                     ),
                     span=span,
                 )
+        if text.startswith("await value "):
+            inner_text = text[len("await value "):]
+            return nodes.AwaitExpression(
+                expression=self._parse_expression(
+                    inner_text,
+                    _offset_span(span, len("await value ")),
+                ),
+                span=span,
+            )
         property_match = re.fullmatch(r"property ([A-Za-z_][A-Za-z0-9_]*) on (.+)", text)
         if property_match:
             property_name = property_match.group(1)

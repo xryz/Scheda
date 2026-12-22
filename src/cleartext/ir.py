@@ -68,6 +68,7 @@ class IRFunction(IRNode):
     function_id: str
     parameters: list[IRParameter]
     body: list[IRStatement]
+    is_async: bool = False
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,7 @@ class IRRepeat(IRNode):
     item_name: str
     collection: IRExpression
     body: list[IRStatement]
+    is_async: bool = False
 
 
 @dataclass(frozen=True)
@@ -144,6 +146,7 @@ class IRWith(IRNode):
     manager: IRExpression
     binding_name: str
     body: list[IRStatement]
+    is_async: bool = False
 
 
 IRStatement = Union[
@@ -259,6 +262,12 @@ class IRCall(IRNode):
     arguments: list[IRExpression]
 
 
+@dataclass(frozen=True)
+class IRAwait(IRNode):
+    expression: IRExpression
+    resolved_type: str = "unknown"
+
+
 IRExpression = Union[
     IRString,
     IRInteger,
@@ -273,6 +282,7 @@ IRExpression = Union[
     IRPropertyAccess,
     IRMethodCall,
     IRCall,
+    IRAwait,
 ]
 
 
@@ -416,6 +426,7 @@ class IRLowerer:
             function_id=f"local:{class_def.python_name}.{symbol_name}",
             parameters=parameters,
             body=lowered_body,
+            is_async=member.is_async,
             span=member.span,
             node_id=self._new_node_id("function", member.span),
         )
@@ -474,6 +485,7 @@ class IRLowerer:
                 function_id=f"local:{statement.python_name}",
                 parameters=parameters,
                 body=lowered_body,
+                is_async=statement.is_async,
                 span=statement.span,
                 node_id=self._new_node_id("function", statement.span),
             )
@@ -571,6 +583,7 @@ class IRLowerer:
                 item_name=statement.item_name,
                 collection=self._lower_expression(statement.collection),
                 body=[self._lower_statement(child) for child in statement.body],
+                is_async=statement.is_async,
                 span=statement.span,
                 node_id=self._new_node_id("repeat", statement.span),
             )
@@ -589,6 +602,7 @@ class IRLowerer:
                 manager=self._lower_expression(statement.manager),
                 binding_name=statement.binding_name,
                 body=[self._lower_statement(child) for child in statement.body],
+                is_async=statement.is_async,
                 span=statement.span,
                 node_id=self._new_node_id("with", statement.span),
             )
@@ -660,6 +674,13 @@ class IRLowerer:
                 resolved_type=self._resolved_type(expression, "object"),
                 span=expression.span,
                 node_id=self._new_node_id("function_reference", expression.span),
+            )
+        if isinstance(expression, ast.AwaitExpression):
+            return IRAwait(
+                expression=self._lower_expression(expression.expression),
+                resolved_type=self._resolved_type(expression, "unknown"),
+                span=expression.span,
+                node_id=self._new_node_id("await", expression.span),
             )
         if isinstance(expression, ast.BinaryExpression):
             return IRBinary(

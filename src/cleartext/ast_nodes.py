@@ -71,6 +71,7 @@ class FunctionDef(Node):
     python_name: str
     expects: list[Expect]
     body: list[Statement]
+    is_async: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,6 +118,7 @@ class RepeatStatement(Node):
     item_name: str
     collection: Expression
     body: list[Statement]
+    is_async: bool = False
 
 
 @dataclass(frozen=True)
@@ -147,6 +149,7 @@ class WithStatement(Node):
     manager: Expression
     binding_name: str
     body: list[Statement]
+    is_async: bool = False
 
 
 Statement = Union[
@@ -244,6 +247,11 @@ class FunctionCall(Node):
     argument_names: list[str | None] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class AwaitExpression(Node):
+    expression: Expression
+
+
 Expression = Union[
     StringLiteral,
     IntegerLiteral,
@@ -258,4 +266,5 @@ Expression = Union[
     PropertyAccess,
     MethodCall,
     FunctionCall,
+    AwaitExpression,
 ]

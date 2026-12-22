@@ -1484,6 +1484,8 @@ class PythonBackend:
         "def _cleartext_interop_guard(label, thunk):",
         "    try:",
         "        return thunk()",
+        "    except (StopIteration, StopAsyncIteration):",
+        "        raise",
         "    except Exception as exc:",
         "        raise RuntimeError(",
         "            f\"ClearText interop call failed ({label}): {exc}\"",
@@ -1669,6 +1671,9 @@ class PythonBackend:
             for arg in expression.arguments:
                 self._collect_expression_symbols(arg, used)
             return
+        if isinstance(expression, ir.IRAwait):
+            self._collect_expression_symbols(expression.expression, used)
+            return
         if isinstance(expression, ir.IRBinary):
             self._collect_expression_symbols(expression.left, used)
             self._collect_expression_symbols(expression.right, used)
@@ -1745,6 +1750,7 @@ class PythonBackend:
                 indent=indent,
                 label=statement.symbol_name,
                 span=statement.span,
+                is_async=statement.is_async,
             )
         if isinstance(statement, ir.IRSetProperty):
             target_text = self._compile_expression(statement.target)
@@ -1801,6 +1807,7 @@ class PythonBackend:
                         indent=body_indent,
                         label=f"{statement.python_name}.{def_name}",
                         span=member.span,
+                        is_async=member.is_async,
                     )
                 )
                 emitted_any = True
@@ -1815,8 +1822,9 @@ class PythonBackend:
                 lines.extend(self._compile_block(statement.otherwise_body, indent + 4))
             return lines
         if isinstance(statement, ir.IRRepeat):
+            for_prefix = "async for" if statement.is_async else "for"
             lines = [
-                f"{prefix}for {statement.item_name} in "
+                f"{prefix}{for_prefix} {statement.item_name} in "
                 f"{self._compile_expression(statement.collection)}:"
             ]
             lines.extend(self._compile_block(statement.body, indent + 4))
@@ -1842,8 +1850,9 @@ class PythonBackend:
             lines.extend(self._compile_block(statement.otherwise_body, indent + 4))
             return lines
         if isinstance(statement, ir.IRWith):
+            with_prefix = "async with" if statement.is_async else "with"
             lines = [
-                f"{prefix}with {self._compile_expression(statement.manager)} as "
+                f"{prefix}{with_prefix} {self._compile_expression(statement.manager)} as "
                 f"{statement.binding_name}:"
             ]
             lines.extend(self._compile_block(statement.body, indent + 4))
@@ -1859,6 +1868,7 @@ class PythonBackend:
         indent: int,
         label: str,
         span: SourceSpan,
+        is_async: bool = False,
     ) -> list[str]:
         prefix = " " * indent
         saved_state = (self._byte_vars, self._current_function, self._returns_byte)
@@ -1869,7 +1879,8 @@ class PythonBackend:
         self._current_function = label
         self._returns_byte = self._body_returns_byte(body)
         parameters_text = ", ".join(parameter.name for parameter in parameters)
-        lines = [f"{prefix}def {def_name}({parameters_text}):"]
+        def_prefix = "async def" if is_async else "def"
+        lines = [f"{prefix}{def_prefix} {def_name}({parameters_text}):"]
         lines.append(f"{prefix}    try:")
         for parameter in parameters:
             if parameter.type_name == "byte":
@@ -1881,6 +1892,10 @@ class PythonBackend:
         for child in body:
             lines.extend(self._compile_statement(child, indent + 8))
         lines.append(f"{prefix}    except Exception as __ct_exc:")
+        lines.append(
+            f"{prefix}        if isinstance(__ct_exc, (StopIteration, StopAsyncIteration)):"
+        )
+        lines.append(f"{prefix}            raise")
         lines.append(
             f"{prefix}        if isinstance(__ct_exc, RuntimeError) and "
             f"str(__ct_exc).startswith(\"ClearText runtime error\"):"
@@ -1931,6 +1946,8 @@ class PythonBackend:
                 return rendered
             args = ", ".join(self._compile_expression(arg) for arg in expression.arguments)
             return f"{expression.symbol_name}({args})"
+        if isinstance(expression, ir.IRAwait):
+            return f"await ({self._compile_expression(expression.expression)})"
         if isinstance(expression, ir.IRBinary):
             left = self._compile_expression(expression.left)
             right = self._compile_expression(expression.right)
@@ -2065,6 +2082,8 @@ class PythonBackend:
             if self._should_wrap_interop_call(expression):
                 return True
             return any(self._expression_uses_interop_guard(arg) for arg in expression.arguments)
+        if isinstance(expression, ir.IRAwait):
+            return self._expression_uses_interop_guard(expression.expression)
         if isinstance(expression, ir.IRBinary):
             return (
                 self._expression_uses_interop_guard(expression.left)

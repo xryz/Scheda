@@ -25,8 +25,9 @@ def test_transpile_python_source_supported_subset() -> None:
 
 def test_transpile_python_source_reports_unsupported() -> None:
     result = transpile_python_source(
-        "async def work():\n"
-        "    return 1\n"
+        "match value:\n"
+        "    case 1:\n"
+        "        pass\n"
     )
 
     assert result.unsupported
@@ -82,8 +83,9 @@ def test_cli_transpile_python_json_reports_unsupported_when_partial_disallowed(
 ) -> None:
     source_path = tmp_path / "input.py"
     source_path.write_text(
-        "async def work():\n"
-        "    return 1\n",
+        "match value:\n"
+        "    case 1:\n"
+        "        pass\n",
         encoding="utf-8",
     )
 
@@ -3400,6 +3402,80 @@ def test_transpile_python_source_lowers_extended_augmented_assignments() -> None
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [2, 3, 8, 5, 4]
+
+
+def test_transpile_python_source_lowers_async_functions_and_await() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import asyncio\n"
+        "\n"
+        "\n"
+        "async def child(x):\n"
+        "    await asyncio.sleep(0)\n"
+        "    return x + 1\n"
+        "\n"
+        "\n"
+        "async def main():\n"
+        "    a = await child(1)\n"
+        "    b = await child(a)\n"
+        "    return b\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return asyncio.run(main())\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Async to child:" in result.cleartext
+    assert "await value " in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == 3
+
+
+def test_transpile_python_source_lowers_async_with_async_for_and_methods() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import asyncio\n"
+        "\n"
+        "\n"
+        "class Counter:\n"
+        "    def __init__(self):\n"
+        "        self.n = 0\n"
+        "    def __aiter__(self):\n"
+        "        return self\n"
+        "    async def __anext__(self):\n"
+        "        self.n += 1\n"
+        "        if self.n > 2:\n"
+        "            raise StopAsyncIteration\n"
+        "        return self.n\n"
+        "\n"
+        "\n"
+        "async def main():\n"
+        "    total = 0\n"
+        "    async with asyncio.Lock():\n"
+        "        async for value in Counter():\n"
+        "            total += value\n"
+        "    return total\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return asyncio.run(main())\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Async with " in result.cleartext
+    assert "Async repeat for each value" in result.cleartext
+    assert "Async to __anext__:" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == 3
 
 
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:

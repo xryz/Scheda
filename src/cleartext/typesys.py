@@ -566,13 +566,18 @@ class TypeChecker:
             )
         if isinstance(statement, nodes.RepeatStatement):
             collection_type = self._check_expression(statement.collection, env, functions)
-            if collection_type != "unknown" and not _is_iterable(collection_type):
+            if (not statement.is_async
+                    and collection_type != "unknown"
+                    and not _is_iterable(collection_type)):
                 raise type_error(
                     "`Repeat` requires a loop source with an explicit iterable contract.",
                     statement.collection.span,
                 )
             loop_env = env.copy()
-            loop_env[statement.item_name] = _iterable_item_type(collection_type) or "unknown"
+            loop_env[statement.item_name] = (
+                "unknown" if statement.is_async
+                else (_iterable_item_type(collection_type) or "unknown")
+            )
             return_types: list[str] = []
             for child in statement.body:
                 current_return = self._check_statement(
@@ -645,7 +650,8 @@ class TypeChecker:
             )
         if isinstance(statement, nodes.WithStatement):
             manager_type = self._check_expression(statement.manager, env, functions)
-            if manager_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+            if (not statement.is_async
+                    and manager_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}):
                 raise type_error(
                     "`With` requires an object context manager value.",
                     statement.manager.span,
@@ -810,6 +816,9 @@ class TypeChecker:
                             expression,
                             self._check_expression(item, env, functions),
                         )
+            return self._remember_expression_type(expression, "unknown")
+        if isinstance(expression, nodes.AwaitExpression):
+            self._check_expression(expression.expression, env, functions)
             return self._remember_expression_type(expression, "unknown")
         if isinstance(expression, nodes.PropertyAccess):
             collection_type = self._check_expression(expression.collection, env, functions)
