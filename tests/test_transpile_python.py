@@ -6200,3 +6200,54 @@ def test_transpile_python_source_lowers_for_else_blocks() -> None:
     assert namespace["outer_stop"](["ab", "cd"]) == "clean"
     assert namespace["outer_stop"](["ab", "stop"]) == "broken"
     assert namespace["empty_else"]([1]) == 4
+
+
+def test_transpile_python_source_lowers_super_calls_with_keywords_and_stars() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Animal:\n"
+        "    def __init__(self, name, **kwargs):\n"
+        "        self.name = name\n"
+        "        self.extra = kwargs\n"
+        "    def speak(self, prefix=\"\", **kwargs):\n"
+        "        return prefix + self.name\n"
+        "class Dog(Animal):\n"
+        "    def __init__(self, name, *args, **kwargs):\n"
+        "        super().__init__(name, friendly=True, **kwargs)\n"
+        "        self.args = args\n"
+        "    def speak(self, prefix=\"\", **kwargs):\n"
+        "        return super().speak(prefix=\"dog:\")\n"
+        "def run():\n"
+        "    d = Dog(\"Rex\", \"a\", \"b\", mood=\"good\")\n"
+        "    return [d.speak(), d.name, d.extra, list(d.args)]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "call base method value using self, \"Dog\", \"__init__\"" in result.cleartext
+    assert "map merge all using [" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [
+        "dog:Rex", "Rex", {"friendly": True, "mood": "good"}, ["a", "b"]
+    ]
+
+
+def test_transpile_python_source_lowers_super_starred_exception_arguments() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class CatalogError(Exception):\n"
+        "    def __init__(self, *args, failure_class=None):\n"
+        "        super().__init__(*args)\n"
+        "        self.failure_class = failure_class\n"
+        "def run():\n"
+        "    e = CatalogError(\"boom\", failure_class=\"x\")\n"
+        "    return [str(e), e.failure_class]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "first error argument using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["boom", "x"]

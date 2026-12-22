@@ -3388,6 +3388,103 @@ def _render_super_method_call_prelude(
     ]
 
 
+def _render_super_helper_statement(
+    *,
+    statement: ast.Expr,
+    call: ast.Call,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    if _RENDERING_CLASS_NAME is None:
+        return None
+    assert isinstance(call.func, ast.Attribute)
+    line = statement.lineno
+    col = statement.col_offset
+    lines: list[str] = []
+    args_temp = f"__ct_super_args_{line}_{col}"
+
+    def lower_value(node: ast.expr, temp_name: str) -> str | None:
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=node, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        lowered_prelude, lowered_text = lowered
+        lines.extend(lowered_prelude)
+        lines.append(f"{prefix}Set {temp_name} to {lowered_text}.")
+        return temp_name
+
+    has_starred = any(isinstance(argument, ast.Starred) for argument in call.args)
+    if not has_starred:
+        items: list[str] = []
+        for index, argument in enumerate(call.args):
+            temp_name = lower_value(argument, f"__ct_super_arg_{line}_{col}_{index}")
+            if temp_name is None:
+                return None
+            items.append(temp_name)
+        lines.append(f"{prefix}Set {args_temp} to [" + ", ".join(items) + "].")
+    else:
+        lines.append(f"{prefix}Set {args_temp} to [].")
+        for index, argument in enumerate(call.args):
+            if isinstance(argument, ast.Starred):
+                star_temp = lower_value(
+                    argument.value, f"__ct_super_star_{line}_{col}_{index}"
+                )
+                if star_temp is None:
+                    return None
+                lines.append(
+                    f"{prefix}Set {args_temp} to list joined using {args_temp} and {star_temp}."
+                )
+            else:
+                item_temp = lower_value(
+                    argument, f"__ct_super_arg_{line}_{col}_{index}"
+                )
+                if item_temp is None:
+                    return None
+                lines.append(
+                    f"{prefix}Set {args_temp} to list with using {args_temp} and {item_temp}."
+                )
+
+    kwargs_temp = f"__ct_super_kwargs_{line}_{col}"
+    explicit_entries: list[str] = []
+    mapping_parts: list[str] = []
+    for index, keyword in enumerate(call.keywords):
+        value_temp = lower_value(
+            keyword.value, f"__ct_super_kw_{line}_{col}_{index}"
+        )
+        if value_temp is None:
+            return None
+        if keyword.arg is None:
+            mapping_parts.append(value_temp)
+        else:
+            explicit_entries.append(f"{json.dumps(keyword.arg)}: {value_temp}")
+    if explicit_entries:
+        explicit_temp = f"__ct_super_kwm_{line}_{col}"
+        lines.append(
+            f"{prefix}Set {explicit_temp} to {{" + ", ".join(explicit_entries) + "}."
+        )
+        mapping_parts.insert(0, explicit_temp)
+    if not mapping_parts:
+        lines.append(f"{prefix}Set {kwargs_temp} to {{}}.")
+    elif len(mapping_parts) == 1:
+        lines.append(f"{prefix}Set {kwargs_temp} to {mapping_parts[0]}.")
+    else:
+        lines.append(
+            f"{prefix}Set {kwargs_temp} to map merge all using ["
+            + ", ".join(mapping_parts)
+            + "]."
+        )
+    lines.append(
+        f"{prefix}Set __ct_super_call_{line}_{col} to call base method value using "
+        f"self, {json.dumps(_RENDERING_CLASS_NAME)}, {json.dumps(call.func.attr)}, "
+        f"{args_temp}, {kwargs_temp}."
+    )
+    return lines
+
+
 def _render_super_call_statement(
     *,
     statement: ast.Expr,
@@ -3397,10 +3494,34 @@ def _render_super_call_statement(
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> list[str] | None:
-    if call.keywords:
-        return None
     assert isinstance(call.func, ast.Attribute)
     method_name = call.func.attr
+    if call.keywords or any(isinstance(argument, ast.Starred) for argument in call.args):
+        if _RENDERING_EXCEPTION_CLASS:
+            if (method_name == "__init__" and not call.keywords
+                    and len(call.args) == 1
+                    and isinstance(call.args[0], ast.Starred)):
+                lowered_star = _render_expression_with_prelude(
+                    statement=statement, expression=call.args[0].value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_star is None:
+                    return None
+                star_lines, star_text = lowered_star
+                list_temp = f"__ct_super_exc_list_{statement.lineno}"
+                message_temp = f"__ct_super_exc_msg_{statement.lineno}"
+                return [
+                    *star_lines,
+                    f"{prefix}Set {list_temp} to list from using {star_text}.",
+                    f"{prefix}Set {message_temp} to first error argument using {list_temp}.",
+                    f"{prefix}Set property message on self to {message_temp}.",
+                ]
+            return None
+        return _render_super_helper_statement(
+            statement=statement, call=call, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+        )
     lines: list[str] = []
     argument_texts: list[str] = []
     for index, argument in enumerate(call.args):
