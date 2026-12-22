@@ -3624,7 +3624,9 @@ def test_transpile_python_source_resolves_package_submodule_imports(tmp_path: Pa
     assert namespace["run"]() == 4
 
 
-def test_transpile_python_source_refuses_module_used_as_value(tmp_path: Path) -> None:
+def test_transpile_python_source_lowers_module_used_as_value(tmp_path: Path) -> None:
+    from cleartext.compiler import compile_file
+
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
     )
@@ -3634,16 +3636,26 @@ def test_transpile_python_source_refuses_module_used_as_value(tmp_path: Path) ->
         "\n"
         "\n"
         "def run():\n"
-        "    return util_alias\n"
+        "    mod = util_alias\n"
+        "    return [mod.helper(4), mod.__name__]\n"
     )
     entry.write_text(source, encoding="utf-8")
     result = transpile_python_source(
-        source, source_path=entry, project_root=tmp_path
+        source, source_path=entry, project_root=tmp_path, verify=True
     )
-    assert any(
-        "Project module used as a value" in pattern.message
-        for pattern in result.unsupported
-    )
+    assert result.unsupported == ()
+    assert "__ct_module_util_namespace__" in result.cleartext
+    project = tmp_path / "built"
+    for module in result.modules:
+        target = project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    built_entry = project / "main.ct"
+    built_entry.write_text(result.cleartext, encoding="utf-8")
+    python = compile_file(built_entry, module_root=project)
+    namespace: dict[str, object] = {}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == [4, "util"]
 
 
 def test_transpile_python_source_lowers_exception_subclasses() -> None:

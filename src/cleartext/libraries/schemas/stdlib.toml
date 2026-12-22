@@ -364,6 +364,13 @@ def _ct_module_call(module_name, attribute, arguments):
 def _ct_module_call_options(module_name, attribute, arguments, options):
     target = _ct_module_attribute(module_name, attribute)
     return target(*list(arguments), **dict(options))
+
+
+def _ct_module_namespace(module_name, attributes):
+    import types as _types
+    module = _types.ModuleType(str(module_name))
+    module.__dict__.update(dict(attributes))
+    return module
 """
 
 [[functions]]
@@ -7338,3 +7345,14 @@ symbol_name = "stdlib.invoke_module_attribute"
 parameter_types = ["string", "string", "unknown", "object"]
 return_type = "unknown"
 python_expression = "getattr(__import__({arg0}, fromlist=[{arg1}]), {arg1})(*{arg2}, **{arg3})"
+
+[[functions]]
+source_name = "module namespace"
+category = "module story"
+concepts = ["module object from exported names", "synthetic module namespace"]
+keywords = ["module", "namespace", "snapshot"]
+examples = ["Set mod to module namespace using \"pkg.util\" and exports."]
+symbol_name = "stdlib.module_namespace"
+parameter_types = ["string", "object"]
+return_type = "unknown"
+python_expression = "_ct_module_namespace({arg0}, {arg1})"

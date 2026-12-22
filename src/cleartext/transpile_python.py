@@ -1957,6 +1957,7 @@ _PROJECT_MODULE_USES: list[str] = []
 _PROJECT_MODULES: dict[str, Path] = {}
 _PROJECT_MODULE_BINDINGS: dict[str, str] = {}
 _PROJECT_IMPORT_RENAMES: dict[str, str] = {}
+_PROJECT_MODULE_VALUE_HELPERS: dict[str, str] = {}
 _PROJECT_LOCAL_RENAMES: dict[str, str] = {}
 _PROJECT_IMPORTED_NAMES: dict[str, list[str]] = {}
 _PROJECT_ROOT: Path | None = None
@@ -2502,9 +2503,21 @@ def transpile_python_source(
     modules: tuple[TranspileModule, ...] = ()
     if (_build_module_files and build_modules and _PROJECT_MODULE_USES
             and source_path_obj is not None):
+        entry_names: set[str] = set()
+        for top_node in tree.body:
+            if isinstance(top_node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                entry_names.add(top_node.name)
+            elif isinstance(top_node, ast.Assign):
+                for target_node in top_node.targets:
+                    if isinstance(target_node, ast.Name):
+                        entry_names.add(target_node.id)
+            elif (isinstance(top_node, ast.AnnAssign)
+                    and isinstance(top_node.target, ast.Name)):
+                entry_names.add(top_node.target.id)
         modules = _build_project_modules(
             project_root=project_root_obj,
             unsupported=unsupported,
+            entry_names=entry_names,
         )
     if verify and not unsupported:
         if modules:
@@ -2636,6 +2649,7 @@ def _cached_module_transpile(
     tuple[str, ...],
     dict[str, list[str]],
     dict[str, Path],
+    dict[str, str],
 ]:
     cache_key = (
         str(module_path.resolve()),
@@ -2659,19 +2673,82 @@ def _cached_module_transpile(
         tuple(_PROJECT_MODULE_USES),
         {name: list(values) for name, values in _PROJECT_IMPORTED_NAMES.items()},
         dict(_PROJECT_MODULES),
+        dict(_PROJECT_MODULE_VALUE_HELPERS),
     )
     _MODULE_TRANSPILE_CACHE[cache_key] = record
     return record
+
+
+def _module_namespace_helper_lines(
+    dotted: str,
+    path: Path,
+    helper_name: str,
+    names: list[str],
+) -> list[str]:
+    kinds = _module_kinds(path)
+    lines = [f"To {helper_name}:", "  Set ns to {}."]
+    class_index = 0
+    for name in names:
+        kind = kinds.get(name)
+        if kind is None:
+            continue
+        key = json.dumps(name)
+        if kind == "function":
+            value = f"callback {_cleartext_function_name(name)}"
+            lines.append(f"  Set ns to map put using ns and {key} and {value}.")
+        elif kind == "class":
+            temp = f"__ct_module_class_{class_index}"
+            class_index += 1
+            lines.append(
+                f"  Set {temp} to class value using {json.dumps(name)}."
+            )
+            lines.append(f"  Set ns to map put using ns and {key} and {temp}.")
+        elif kind == "value":
+            lines.append(f"  Set ns to map put using ns and {key} and {name}.")
+    lines.append(
+        f'  Set ns to map put using ns and "__name__" and {json.dumps(dotted)}.'
+    )
+    lines.append(
+        f'  Set ns to map put using ns and "__file__" and {json.dumps(str(path))}.'
+    )
+    lines.append(
+        f"  return module namespace using {json.dumps(dotted)} and ns."
+    )
+    return lines
+
+
+def _ensure_module_helper_usings(body_text: str) -> str:
+    lines = body_text.splitlines()
+    insert_index = 0
+    for index, line in enumerate(lines):
+        if line.startswith("using "):
+            insert_index = index + 1
+        elif line.strip():
+            break
+    needed: list[str] = []
+    for library in ("stdlib", "reverse"):
+        if f"using {library}." not in lines:
+            needed.append(f"using {library}.")
+    if not needed:
+        return body_text
+    lines[insert_index:insert_index] = needed
+    return "\n".join(lines)
 
 
 def _build_project_modules(
     *,
     project_root: Path | None,
     unsupported: list[UnsupportedPattern],
+    entry_names: set[str] | None = None,
 ) -> tuple[TranspileModule, ...]:
     requested: dict[str, list[str]] = {
         name: list(values) for name, values in _PROJECT_IMPORTED_NAMES.items()
     }
+    claimed_names: set[str] = set(entry_names or set())
+    all_requested_names: set[str] = {
+        name for values in requested.values() for name in values
+    }
+    value_helpers: dict[str, str] = dict(_PROJECT_MODULE_VALUE_HELPERS)
     module_paths: dict[str, Path] = dict(_PROJECT_MODULES)
     queue: list[str] = list(_PROJECT_MODULE_USES)
     seen: set[str] = set()
@@ -2693,6 +2770,7 @@ def _build_project_modules(
                 sub_uses,
                 sub_requested,
                 sub_paths,
+                sub_value_helpers,
             ) = _cached_module_transpile(module_path, project_root)
         except SyntaxError:
             unsupported.append(
@@ -2703,6 +2781,7 @@ def _build_project_modules(
             )
             continue
         module_paths.update(sub_paths)
+        value_helpers.update(sub_value_helpers)
         graph[dotted] = list(sub_uses)
         for sub_use in sub_uses:
             if sub_use not in seen and sub_use not in queue:
@@ -2731,11 +2810,45 @@ def _build_project_modules(
     for dotted in sorted(bodies):
         module_path = module_paths.get(dotted)
         body_text = bodies[dotted].rstrip("\n")
+        helper_name = value_helpers.get(dotted)
+        requested_names = [
+            name for name in requested.get(dotted, [])
+            if name != helper_name
+        ]
         export_lines = (
-            _module_export_lines(dotted, module_path, requested.get(dotted, []), unsupported)
+            _module_export_lines(dotted, module_path, requested_names, unsupported)
             if module_path is not None
             else []
         )
+        if helper_name is not None and module_path is not None:
+            module_kinds = _module_kinds(module_path)
+            explicit_names = set(requested_names)
+            namespace_names = []
+            for name in module_kinds:
+                if name == helper_name:
+                    continue
+                if (name in explicit_names
+                        or (name not in claimed_names
+                            and name not in all_requested_names)):
+                    namespace_names.append(name)
+            for namespace_name in namespace_names:
+                if namespace_name not in requested_names:
+                    requested_names.append(namespace_name)
+                claimed_names.add(namespace_name)
+                all_requested_names.add(namespace_name)
+            export_lines = (
+                _module_export_lines(
+                    dotted, module_path, requested_names, unsupported
+                )
+                if module_path is not None
+                else []
+            )
+            helper_lines = _module_namespace_helper_lines(
+                dotted, module_path, helper_name, namespace_names
+            )
+            body_text = _ensure_module_helper_usings(body_text)
+            body_text = body_text + "\n\n" + "\n".join(helper_lines)
+            export_lines.append(f"Export {helper_name}.")
         if export_lines:
             body_text = body_text + "\n\n" + "\n".join(export_lines)
         modules.append(
@@ -12465,6 +12578,7 @@ def _reset_project_state() -> None:
     _PROJECT_MODULES.clear()
     _PROJECT_MODULE_BINDINGS.clear()
     _PROJECT_IMPORT_RENAMES.clear()
+    _PROJECT_MODULE_VALUE_HELPERS.clear()
     _PROJECT_LOCAL_RENAMES.clear()
     _PROJECT_IMPORTED_NAMES.clear()
 
@@ -12615,6 +12729,11 @@ def _project_module_signatures(path: Path) -> dict[str, LocalFunctionSignature]:
     return signatures
 
 
+def _project_module_value_helper_name(dotted: str) -> str:
+    sanitized = "".join(character if character.isalnum() else "_" for character in dotted)
+    return f"__ct_module_{sanitized}_namespace__"
+
+
 def _rewrite_project_imports(
     tree: ast.Module,
     unsupported: list[UnsupportedPattern],
@@ -12680,12 +12799,14 @@ def _rewrite_project_imports(
 
         def visit_Name(self, node: ast.Name) -> ast.Name:
             if node.id in _PROJECT_MODULE_BINDINGS and isinstance(node.ctx, ast.Load):
-                _add_unsupported(
-                    unsupported,
-                    node,
-                    "Project module used as a value is not supported in transpile subset.",
-                )
-                return node
+                dotted = _PROJECT_MODULE_BINDINGS[node.id]
+                helper_name = _project_module_value_helper_name(dotted)
+                _PROJECT_MODULE_VALUE_HELPERS[dotted] = helper_name
+                bucket = _PROJECT_IMPORTED_NAMES.setdefault(dotted, [])
+                if helper_name not in bucket:
+                    bucket.append(helper_name)
+                replacement = ast.Name(id=helper_name, ctx=node.ctx)
+                return ast.copy_location(replacement, node)
             replacement_name = _PROJECT_IMPORT_RENAMES.get(node.id)
             if replacement_name is None:
                 return node
