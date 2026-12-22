@@ -7081,3 +7081,25 @@ def test_transpile_python_source_lowers_typed_iterables_and_generic_method_keywo
     class Args:
         num_iterations = 3
     assert namespace["use"](FakeLoop(), Args()) == [0, 1, 2]
+
+
+def test_transpile_python_source_lowers_positional_only_method_parameters() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Sink:\n"
+        "    def write(self, text, /):\n"
+        "        return text.upper()\n"
+        "    def join(self, a, b, /):\n"
+        "        return a + b\n"
+        "def run():\n"
+        "    s = Sink()\n"
+        "    return [s.write(\"x\"), s.join(\"a\", \"b\")]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "To write:" in result.cleartext
+    assert "  expect text as unknown." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["X", "ab"]

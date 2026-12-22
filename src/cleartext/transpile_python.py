@@ -4215,9 +4215,10 @@ def _render_class_statement(
             return None
     for class_method in class_methods:
         class_method_arguments = class_method.args
-        if (class_method_arguments.posonlyargs
-                or not class_method_arguments.args
-                or class_method_arguments.args[0].arg != "cls"):
+        class_method_positional = [
+            *class_method_arguments.posonlyargs, *class_method_arguments.args,
+        ]
+        if not class_method_positional or class_method_positional[0].arg != "cls":
             _add_unsupported(
                 unsupported,
                 class_method,
@@ -4226,16 +4227,10 @@ def _render_class_statement(
             return None
     for member in members:
         arguments = member.args
-        if arguments.posonlyargs:
-            _add_unsupported(
-                unsupported,
-                member,
-                "Positional-only method parameters are not supported in transpile subset.",
-            )
-            return None
         if member.name in static_members:
             continue
-        if not arguments.args or arguments.args[0].arg != "self":
+        positional_arguments = [*arguments.posonlyargs, *arguments.args]
+        if not positional_arguments or positional_arguments[0].arg != "self":
             _add_unsupported(
                 unsupported,
                 member,
@@ -4590,8 +4585,9 @@ def _render_class_statement(
         else:
             lines.append(f"{member_prefix}To {member.name}:")
         if member.name not in property_members:
+            member_positional = [*member.args.posonlyargs, *member.args.args]
             member_parameters = (
-                member.args.args if member.name in static_members else member.args.args[1:]
+                member_positional if member.name in static_members else member_positional[1:]
             )
             for argument in member_parameters:
                 lines.append(f"{member_prefix}  expect {argument.arg} as unknown.")
@@ -16583,13 +16579,16 @@ def _collect_class_signatures(
             if not isinstance(child, ast.FunctionDef):
                 continue
             arguments = child.args
-            if arguments.posonlyargs:
-                continue
             is_static_method = any(
                 _decorator_target_name(decorator) == "staticmethod"
                 for decorator in child.decorator_list
             )
-            parameters = arguments.args if is_static_method else arguments.args[1:]
+            positional_arguments = [*arguments.posonlyargs, *arguments.args]
+            parameters = (
+                positional_arguments
+                if is_static_method
+                else positional_arguments[1:]
+            )
             parameter_names = tuple(
                 argument.arg
                 for argument in [*parameters, *arguments.kwonlyargs]
