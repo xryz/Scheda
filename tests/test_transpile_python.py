@@ -6084,3 +6084,40 @@ def test_transpile_python_source_supports_sys_stdin_surface() -> None:
     assert buffer_result.unsupported == ()
     assert "read input bytes stream count" in buffer_result.cleartext
     assert "set standard stream" in buffer_result.cleartext
+
+
+def test_transpile_python_source_lowers_extended_print_arguments() -> None:
+    from cleartext.compiler import compile_source
+    import contextlib
+    import io
+
+    source = (
+        "import sys\n"
+        "def run():\n"
+        "    print(\"a\", end=\"\")\n"
+        "    print(\"b\", end=\"!\", flush=True)\n"
+        "    print(\"x\", \"y\", sep=\"\\n\")\n"
+        "    print(*[\"p\", \"q\"], sep=\"-\")\n"
+        "    print(*[\"r\"], end=\"\")\n"
+        "    print(\"err\", file=sys.stderr, end=\"?\")\n"
+        "def forwarded(*args, **kwargs):\n"
+        "    print(*args, **kwargs)\n"
+        "def emit(handle):\n"
+        "    print(\"s\", file=handle, end=\"\")\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Call write output text using" in result.cleartext
+    assert "Call write text to stream using" in result.cleartext
+    assert "Call print forwarded values using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        namespace["run"]()
+        namespace["forwarded"](["j", "k"], {"sep": "|", "end": "!"})
+    assert out.getvalue() == "ab!x\ny\np-q\nrj|k!"
+    assert err.getvalue() == "err?"
+    sink = io.StringIO()
+    namespace["emit"](sink)
+    assert sink.getvalue() == "s"

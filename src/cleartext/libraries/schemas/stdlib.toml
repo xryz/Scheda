@@ -1490,6 +1490,39 @@ return_type = "integer"
 python_expression = '(sys.stdout.write({arg0}) or 0)'
 
 [[functions]]
+source_name = "print forwarded values"
+category = "text"
+concepts = ["print with forwarded arguments and options"]
+keywords = ["print", "forwarded", "arguments", "options"]
+examples = ["Call print forwarded values using args and options."]
+symbol_name = "stdlib.print_forwarded_values"
+parameter_types = ["unknown", "unknown"]
+return_type = "integer"
+python_expression = '(print(*list({arg0}), **dict({arg1})) or 0)'
+
+[[functions]]
+source_name = "write text to stream"
+category = "text"
+concepts = ["write text to a stream object"]
+keywords = ["write", "stream", "text"]
+examples = ['Call write text to stream using handle and "hello".']
+symbol_name = "stdlib.write_text_to_stream"
+parameter_types = ["unknown", "string"]
+return_type = "integer"
+python_expression = '({arg0}.write({arg1}) or 0)'
+
+[[functions]]
+source_name = "flush stream"
+category = "text"
+concepts = ["flush a stream object"]
+keywords = ["flush", "stream", "output"]
+examples = ["Call flush stream using handle."]
+symbol_name = "stdlib.flush_stream"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = '({arg0}.flush() or True)'
+
+[[functions]]
 source_name = "sha256 of bytes"
 category = "hashing"
 concepts = ["sha256 digest of bytes"]

@@ -13523,10 +13523,20 @@ def _render_print_lines_with_prelude(
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> list[str] | None:
-    destination = None
+    destination: str | None = None
+    destination_is_stream = False
     error_output = False
     separator = " "
+    end_text = "\n"
+    flush_output = False
+    forwarded_kwargs: ast.expr | None = None
+    prelude: list[str] = []
     for keyword in call.keywords:
+        if keyword.arg is None:
+            if forwarded_kwargs is not None:
+                return None
+            forwarded_kwargs = keyword.value
+            continue
         if keyword.arg == "file":
             file_module_path = _imported_module_path(keyword.value)
             if file_module_path == "sys.stdout":
@@ -13541,71 +13551,257 @@ def _render_print_lines_with_prelude(
             if lowered_dest is None:
                 return None
             dest_prelude, dest_text = lowered_dest
-            if dest_prelude or dest_text not in {"console", "terminal", '"console"', '"terminal"'}:
+            prelude.extend(dest_prelude)
+            if dest_text in {"console", "terminal", '"console"', '"terminal"'}:
                 if dest_prelude:
                     return None
-                destination = dest_text
-            if destination in {'"console"', '"terminal"'}:
-                destination = None
+                continue
+            if _has_nesting_hazard(dest_text) or " " in dest_text:
+                dest_temp = f"__ct_print_dest_{statement.lineno}"
+                prelude.append(f"{prefix}Set {dest_temp} to {dest_text}.")
+                dest_text = dest_temp
+            destination = dest_text
+            destination_is_stream = True
         elif keyword.arg == "sep":
             if not (isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)):
                 return None
             separator = keyword.value.value
         elif keyword.arg == "end":
-            if not (isinstance(keyword.value, ast.Constant) and keyword.value.value == "\n"):
+            if not (isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)):
                 return None
+            end_text = keyword.value.value
         elif keyword.arg == "flush":
             if not (isinstance(keyword.value, ast.Constant)
                     and isinstance(keyword.value.value, bool)):
                 return None
+            flush_output = keyword.value.value
         else:
             return None
-    prelude: list[str] = []
-    temps: list[str] = []
-    for index, arg in enumerate(call.args):
-        lowered = _render_expression_with_prelude(
-            statement=statement, expression=arg, prefix=prefix, indent=indent,
-            in_function=in_function, local_function_signatures=local_function_signatures,
+    line = statement.lineno
+    if forwarded_kwargs is not None:
+        if len(call.keywords) > 1:
+            return None
+        args_temp = f"__ct_print_args_{line}"
+        has_starred = any(isinstance(argument, ast.Starred) for argument in call.args)
+        if has_starred:
+            prelude.append(f"{prefix}Set {args_temp} to [].")
+            for arg_index, argument in enumerate(call.args):
+                if isinstance(argument, ast.Starred):
+                    lowered_star = _render_expression_with_prelude(
+                        statement=statement, expression=argument.value, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_star is None:
+                        return None
+                    star_prelude, star_text = lowered_star
+                    prelude.extend(star_prelude)
+                    star_temp = f"__ct_print_star_{line}_{arg_index}"
+                    prelude.append(f"{prefix}Set {star_temp} to list from using {star_text}.")
+                    prelude.append(
+                        f"{prefix}Set {args_temp} to list joined using {args_temp} and {star_temp}."
+                    )
+                else:
+                    lowered_arg = _render_expression_with_prelude(
+                        statement=statement, expression=argument, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_arg is None:
+                        return None
+                    arg_prelude, arg_text = lowered_arg
+                    prelude.extend(arg_prelude)
+                    arg_temp = f"__ct_print_{line}_{arg_index}"
+                    prelude.append(f"{prefix}Set {arg_temp} to {arg_text}.")
+                    prelude.append(
+                        f"{prefix}Set {args_temp} to list with using {args_temp} and {arg_temp}."
+                    )
+        else:
+            arg_items: list[str] = []
+            for arg_index, argument in enumerate(call.args):
+                lowered_arg = _render_expression_with_prelude(
+                    statement=statement, expression=argument, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_arg is None:
+                    return None
+                arg_prelude, arg_text = lowered_arg
+                prelude.extend(arg_prelude)
+                arg_temp = f"__ct_print_{line}_{arg_index}"
+                prelude.append(f"{prefix}Set {arg_temp} to {arg_text}.")
+                arg_items.append(arg_temp)
+            prelude.append(
+                f"{prefix}Set {args_temp} to [" + ", ".join(arg_items) + "]."
+            )
+        lowered_kwargs = _render_expression_with_prelude(
+            statement=statement, expression=forwarded_kwargs, prefix=prefix,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
         )
-        if lowered is None:
+        if lowered_kwargs is None:
             return None
-        arg_prelude, arg_text = lowered
-        prelude.extend(arg_prelude)
-        temp = f"__ct_print_{statement.lineno}_{index}"
-        prelude.append(f"{prefix}Set {temp} to {arg_text}.")
-        temps.append(temp)
-    if not temps:
-        printed = '""'
-    elif len(temps) == 1:
-        printed = temps[0]
-    else:
-        if destination is not None:
-            return None
+        kwargs_prelude, kwargs_text = lowered_kwargs
+        prelude.extend(kwargs_prelude)
+        kwargs_temp = f"__ct_print_kwargs_{line}"
+        prelude.append(f"{prefix}Set {kwargs_temp} to {kwargs_text}.")
+        return [
+            *prelude,
+            f"{prefix}Call print forwarded values using {args_temp} and {kwargs_temp}.",
+        ]
+    temps: list[str] = []
+    has_starred_args = any(isinstance(argument, ast.Starred) for argument in call.args)
+    if has_starred_args:
+        parts_temp = f"__ct_print_parts_{line}"
+        prelude.append(f"{prefix}Set {parts_temp} to [].")
+        for arg_index, argument in enumerate(call.args):
+            if isinstance(argument, ast.Starred):
+                lowered_star = _render_expression_with_prelude(
+                    statement=statement, expression=argument.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_star is None:
+                    return None
+                star_prelude, star_text = lowered_star
+                prelude.extend(star_prelude)
+                star_temp = f"__ct_print_star_{line}_{arg_index}"
+                prelude.append(f"{prefix}Set {star_temp} to list from using {star_text}.")
+                item_temp = f"__ct_print_item_{line}_{arg_index}"
+                item_text_temp = f"__ct_print_text_{line}_{arg_index}"
+                prelude.append(f"{prefix}Repeat for each {item_temp} in {star_temp}:")
+                prelude.append(
+                    f"{prefix}  Set {item_text_temp} to text of using {item_temp}."
+                )
+                prelude.append(
+                    f"{prefix}  Set {parts_temp} to list with using {parts_temp} "
+                    f"and {item_text_temp}."
+                )
+            else:
+                lowered_arg = _render_expression_with_prelude(
+                    statement=statement, expression=argument, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_arg is None:
+                    return None
+                arg_prelude, arg_text = lowered_arg
+                prelude.extend(arg_prelude)
+                arg_temp = f"__ct_print_{line}_{arg_index}"
+                arg_text_temp = f"__ct_print_text_{line}_{arg_index}"
+                prelude.append(f"{prefix}Set {arg_temp} to {arg_text}.")
+                prelude.append(
+                    f"{prefix}Set {arg_text_temp} to text of using {arg_temp}."
+                )
+                prelude.append(
+                    f"{prefix}Set {parts_temp} to list with using {parts_temp} "
+                    f"and {arg_text_temp}."
+                )
         sep_literal = json.dumps(separator, ensure_ascii=False)
-        printed = (
+        printed = f"join text using {parts_temp} and {sep_literal}"
+    else:
+        for index, arg in enumerate(call.args):
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=arg, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            arg_prelude, arg_text = lowered
+            prelude.extend(arg_prelude)
+            temp = f"__ct_print_{line}_{index}"
+            prelude.append(f"{prefix}Set {temp} to {arg_text}.")
+            temps.append(temp)
+        if not temps:
+            printed = '""'
+        elif len(temps) == 1:
+            printed = temps[0]
+        else:
+            if destination is not None:
+                return None
+            sep_literal = json.dumps(separator, ensure_ascii=False)
+            printed = (
+                "join text using ["
+                + (f", {sep_literal}, ").join(f"text of using {temp}" for temp in temps)
+                + '] and ""'
+            )
+
+    def flush_lines() -> list[str]:
+        if not flush_output:
+            return []
+        if error_output:
+            return [f"{prefix}Call flush error text."]
+        if destination is None or not destination_is_stream:
+            return [f"{prefix}Call flush output text."]
+        return [f"{prefix}Call flush stream using {destination}."]
+
+    def message_with_end(value_text: str) -> str:
+        if end_text == "":
+            return value_text
+        end_literal = json.dumps(end_text, ensure_ascii=False)
+        return (
             "join text using ["
-            + (f", {sep_literal}, ").join(f"text of using {temp}" for temp in temps)
+            + value_text + ", " + end_literal
             + '] and ""'
         )
+
     if error_output:
         if destination is not None:
             return None
         lines = list(prelude)
-        message_text = printed
-        if _has_nesting_hazard(message_text):
-            message_temp = f"__ct_print_msg_{statement.lineno}"
-            lines.append(f"{prefix}Set {message_temp} to {message_text}.")
-            message_text = message_temp
-        error_temp = f"__ct_print_err_{statement.lineno}"
-        lines.append(
-            f'{prefix}Set {error_temp} to join text using '
-            f'[{message_text}, "\\n"] and "".'
-        )
+        if end_text == "\n":
+            message_text = printed
+            if _has_nesting_hazard(message_text):
+                message_temp = f"__ct_print_msg_{line}"
+                lines.append(f"{prefix}Set {message_temp} to {message_text}.")
+                message_text = message_temp
+            error_temp = f"__ct_print_err_{line}"
+            lines.append(
+                f'{prefix}Set {error_temp} to join text using '
+                f'[{message_text}, "\\n"] and "".'
+            )
+        else:
+            message_text = message_with_end(printed)
+            if _has_nesting_hazard(message_text):
+                message_temp = f"__ct_print_msg_{line}"
+                lines.append(f"{prefix}Set {message_temp} to {message_text}.")
+                message_text = message_temp
+            error_temp = f"__ct_print_err_{line}"
+            lines.append(f"{prefix}Set {error_temp} to {message_text}.")
         lines.append(f"{prefix}Call write error text using {error_temp}.")
+        lines.extend(flush_lines())
         return lines
     if destination is None:
-        return [*prelude, f"{prefix}Print {printed}."]
-    return [*prelude, f"{prefix}Show {printed} in {destination}."]
+        if end_text == "\n":
+            lines = [*prelude, f"{prefix}Print {printed}."]
+            lines.extend(flush_lines())
+            return lines
+        lines = list(prelude)
+        message_text = message_with_end(printed)
+        if _has_nesting_hazard(message_text):
+            message_temp = f"__ct_print_msg_{line}"
+            lines.append(f"{prefix}Set {message_temp} to {message_text}.")
+            message_text = message_temp
+        lines.append(f"{prefix}Call write output text using {message_text}.")
+        lines.extend(flush_lines())
+        return lines
+    if destination_is_stream:
+        lines = list(prelude)
+        message_text = message_with_end(printed)
+        if _has_nesting_hazard(message_text):
+            message_temp = f"__ct_print_msg_{line}"
+            lines.append(f"{prefix}Set {message_temp} to {message_text}.")
+            message_text = message_temp
+        lines.append(
+            f"{prefix}Call write text to stream using {destination} and {message_text}."
+        )
+        lines.extend(flush_lines())
+        return lines
+    if end_text != "\n":
+        return None
+    lines = [*prelude, f"{prefix}Show {printed} in {destination}."]
+    lines.extend(flush_lines())
+    return lines
 
 
 def _expand_call_spreads(
@@ -14753,6 +14949,59 @@ def _render_variadic_call_prelude(
     line: int,
     col: int,
 ) -> list[str] | None:
+    if (len(expression.args) == 1
+            and isinstance(expression.args[0], ast.Starred)
+            and not expression.keywords):
+        star_value = expression.args[0].value
+        star_prelude: list[str] = []
+        star_text = None
+        lowered_star = _render_expression_with_prelude(
+            statement=statement, expression=star_value, prefix=prefix,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_star is None:
+            return None
+        star_prelude, star_text = lowered_star
+        prelude.extend(star_prelude)
+        star_list_temp = f"__ct_arg_{line}_{col}_star"
+        prelude.append(f"{prefix}Set {star_list_temp} to list from using {star_text}.")
+        rendered_star: list[str] = []
+        fixed_count = signature.positional_parameter_count
+        for index in range(fixed_count):
+            fixed_temp = f"__ct_arg_{line}_{col}_stf{index}"
+            prelude.append(
+                f"{prefix}Set {fixed_temp} to item at using {star_list_temp} and {index}."
+            )
+            rendered_star.append(fixed_temp)
+        if signature.vararg_name is not None:
+            slice_temp = f"__ct_arg_{line}_{col}_sts"
+            prelude.append(
+                f"{prefix}Set {slice_temp} to slice of using {star_list_temp} "
+                f"and {fixed_count} and nil."
+            )
+            extra_temp = f"__ct_arg_{line}_{col}_stv"
+            prelude.append(
+                f"{prefix}Set {extra_temp} to list from using {slice_temp}."
+            )
+            rendered_star.append(extra_temp)
+        if signature.kwarg_name is not None:
+            rendered_star.append("{}")
+        kwonly_defaults = dict(signature.keyword_defaults)
+        for kwonly_name in signature.parameter_names[fixed_count:]:
+            if kwonly_name not in kwonly_defaults:
+                return None
+            kwonly_lowered = _render_expression_with_prelude(
+                statement=statement, expression=kwonly_defaults[kwonly_name],
+                prefix=prefix, indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if kwonly_lowered is None:
+                return None
+            kwonly_prelude, kwonly_text = kwonly_lowered
+            prelude.extend(kwonly_prelude)
+            rendered_star.append(f"{kwonly_name} as {kwonly_text}")
+        return rendered_star
     plan = _plan_variadic_call(expression, signature)
     if plan is None:
         return None
