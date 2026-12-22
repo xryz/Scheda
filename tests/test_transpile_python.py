@@ -5696,3 +5696,68 @@ def test_transpile_python_source_lowers_nested_starred_and_attr_for_targets() ->
         ("v", 7, 8),
         [3, 4],
     ]
+
+
+def test_transpile_python_source_lowers_nonlocal_cells() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def outer(start):\n"
+        "    x = start\n"
+        "    seen = []\n"
+        "    def bump(delta):\n"
+        "        nonlocal x\n"
+        "        x = x + delta\n"
+        "        seen.append(x)\n"
+        "        return x\n"
+        "    def total(dummy):\n"
+        "        return x + len(seen)\n"
+        "    return [bump(2), bump(3), total(0), x, seen]\n"
+        "\n"
+        "def outer_param(start):\n"
+        "    def bump(delta):\n"
+        "        nonlocal start\n"
+        "        start += delta\n"
+        "        return start\n"
+        "    return [bump(2), bump(3), start]\n"
+        "\n"
+        "def run():\n"
+        "    return [outer(10), outer_param(10)]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "using reverse." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [
+        [12, 15, 17, 15, [12, 15]],
+        [12, 15, 15],
+    ]
+
+
+def test_transpile_python_source_lowers_nonlocal_after_finally_copy() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def outer():\n"
+        "    try:\n"
+        "        x = 1\n"
+        "        def inner(delta):\n"
+        "            nonlocal x\n"
+        "            x += delta\n"
+        "            return x\n"
+        "        return inner(2)\n"
+        "    finally:\n"
+        "        pass\n"
+        "def run():\n"
+        "    return outer()\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == 3

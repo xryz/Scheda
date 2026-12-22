@@ -1946,6 +1946,8 @@ _PARAMETER_NAMES: set[str] = set()
 _CLASS_METHOD_NAMES: set[str] = set()
 _CELL_NAMES: set[str] = set()
 _ACTIVE_CELL_NAMES: set[str] = set()
+_LOCAL_CELL_OWNERS: dict[int, set[str]] = {}
+_LOCAL_CELL_ACTIVE: dict[int, set[str]] = {}
 _CLASS_MEMBER_METHODS: dict[str, set[str]] = {}
 _CLASS_MEMBER_FIELDS: dict[str, set[str]] = {}
 _RENDERING_CLASS_METHODS: set[str] = set()
@@ -2354,6 +2356,7 @@ def transpile_python_source(
     _SOCKET_NAMES.update(_collect_socket_names(tree))
     _CELL_NAMES.clear()
     _CELL_NAMES.update(_collect_global_cell_names(tree))
+    _analyze_local_nonlocal_cells(tree)
     _ACTIVE_CELL_NAMES.clear()
     _ACTIVE_CELL_NAMES.update(_CELL_NAMES)
     if _needs_reverse_library(tree):
@@ -3870,6 +3873,9 @@ def _render_class_statement(
         previous_member_cells = set(_ACTIVE_CELL_NAMES)
         _ACTIVE_CELL_NAMES.clear()
         _ACTIVE_CELL_NAMES.update(_function_active_cell_names(member))
+        body_lines.extend(
+            _nonlocal_cell_init_lines(member, member_prefix + "  ")
+        )
         try:
             for body_statement in member.body:
                 if isinstance(body_statement, ast.Pass):
@@ -4045,7 +4051,294 @@ def _function_active_cell_names(function_node: ast.FunctionDef | ast.AsyncFuncti
 
     walk_statements(function_node.body)
     local_assigned = assigned - declared_globals
-    return (declared_globals & _CELL_NAMES) | (_CELL_NAMES - local_assigned)
+    return (
+        (declared_globals & _CELL_NAMES)
+        | (_CELL_NAMES - local_assigned)
+        | _LOCAL_CELL_ACTIVE.get(_function_cell_key(function_node), set())
+    )
+
+
+def _collect_scope_block(
+    statements: list[ast.stmt],
+    bound: set[str],
+    nonlocals: set[str],
+    globals_declared: set[str],
+    nested_functions: list[ast.FunctionDef | ast.AsyncFunctionDef],
+    nested_classes: list[ast.ClassDef],
+) -> None:
+    def collect_expr_bindings(node: ast.AST) -> None:
+        for child in ast.walk(node):
+            if isinstance(child, ast.NamedExpr) and isinstance(child.target, ast.Name):
+                bound.add(child.target.id)
+            elif isinstance(child, (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef,
+                                    ast.ClassDef)):
+                continue
+
+    def visit_block(block: list[ast.stmt]) -> None:
+        for stmt in block:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                nested_functions.append(stmt)
+                continue
+            if isinstance(stmt, ast.ClassDef):
+                nested_classes.append(stmt)
+                continue
+            if isinstance(stmt, ast.Nonlocal):
+                nonlocals.update(stmt.names)
+                continue
+            if isinstance(stmt, ast.Global):
+                globals_declared.update(stmt.names)
+                continue
+            if isinstance(stmt, ast.Assign):
+                for target in stmt.targets:
+                    _collect_target_names(target, bound)
+                collect_expr_bindings(stmt.value)
+            elif isinstance(stmt, ast.AnnAssign):
+                _collect_target_names(stmt.target, bound)
+                if stmt.value is not None:
+                    collect_expr_bindings(stmt.value)
+            elif isinstance(stmt, ast.AugAssign):
+                _collect_target_names(stmt.target, bound)
+                collect_expr_bindings(stmt.value)
+            elif isinstance(stmt, ast.For):
+                _collect_target_names(stmt.target, bound)
+                collect_expr_bindings(stmt.iter)
+                visit_block(stmt.body)
+                visit_block(stmt.orelse)
+            elif isinstance(stmt, ast.AsyncFor):
+                _collect_target_names(stmt.target, bound)
+                collect_expr_bindings(stmt.iter)
+                visit_block(stmt.body)
+                visit_block(stmt.orelse)
+            elif isinstance(stmt, ast.While):
+                collect_expr_bindings(stmt.test)
+                visit_block(stmt.body)
+                visit_block(stmt.orelse)
+            elif isinstance(stmt, ast.If):
+                collect_expr_bindings(stmt.test)
+                visit_block(stmt.body)
+                visit_block(stmt.orelse)
+            elif isinstance(stmt, ast.Try):
+                visit_block(stmt.body)
+                for handler in stmt.handlers:
+                    if handler.name:
+                        bound.add(handler.name)
+                    visit_block(handler.body)
+                visit_block(stmt.orelse)
+                visit_block(stmt.finalbody)
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                for item in stmt.items:
+                    if item.optional_vars is not None:
+                        _collect_target_names(item.optional_vars, bound)
+                    collect_expr_bindings(item.context_expr)
+                visit_block(stmt.body)
+            elif isinstance(stmt, ast.Import):
+                for alias in stmt.names:
+                    bound.add(alias.asname or alias.name.split(".", 1)[0])
+            elif isinstance(stmt, ast.ImportFrom):
+                for alias in stmt.names:
+                    if alias.name != "*":
+                        bound.add(alias.asname or alias.name)
+            elif isinstance(stmt, ast.Expr):
+                collect_expr_bindings(stmt.value)
+
+    visit_block(statements)
+
+
+def _collect_mutated_captured_names(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> set[str]:
+    mutated: set[str] = set()
+    mutating_methods = {
+        "append", "extend", "insert", "pop", "remove", "sort", "reverse",
+        "clear", "add", "discard", "update", "setdefault", "popitem",
+    }
+
+    def walk(node_value: ast.AST) -> None:
+        if isinstance(node_value, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                    ast.ClassDef, ast.Lambda)):
+            return
+        if isinstance(node_value, ast.Call):
+            func = node_value.func
+            if (isinstance(func, ast.Attribute)
+                    and func.attr in mutating_methods
+                    and isinstance(func.value, ast.Name)):
+                mutated.add(func.value.id)
+        if isinstance(node_value, ast.Assign):
+            for target in node_value.targets:
+                if (isinstance(target, ast.Subscript)
+                        and isinstance(target.value, ast.Name)):
+                    mutated.add(target.value.id)
+        if (isinstance(node_value, ast.AugAssign)
+                and isinstance(node_value.target, ast.Subscript)
+                and isinstance(node_value.target.value, ast.Name)):
+            mutated.add(node_value.target.value.id)
+        if isinstance(node_value, ast.Delete):
+            for target in node_value.targets:
+                if (isinstance(target, ast.Subscript)
+                        and isinstance(target.value, ast.Name)):
+                    mutated.add(target.value.id)
+        for child in ast.iter_child_nodes(node_value):
+            walk(child)
+
+    for stmt in node.body:
+        walk(stmt)
+    return mutated
+
+
+def _function_cell_key(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> tuple[str, int, int]:
+    return (
+        getattr(node, "name", ""),
+        getattr(node, "lineno", 0),
+        getattr(node, "col_offset", 0),
+    )
+
+
+def _analyze_local_nonlocal_cells(tree: ast.Module) -> None:
+    _LOCAL_CELL_OWNERS.clear()
+    _LOCAL_CELL_ACTIVE.clear()
+    infos: dict[int, dict[str, object]] = {}
+    node_by_id: dict[int, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+
+    def analyze_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        bound: set[str] = set()
+        arguments = node.args
+        for argument in [
+            *arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs,
+        ]:
+            bound.add(argument.arg)
+        if arguments.vararg is not None:
+            bound.add(arguments.vararg.arg)
+        if arguments.kwarg is not None:
+            bound.add(arguments.kwarg.arg)
+        nonlocals: set[str] = set()
+        globals_declared: set[str] = set()
+        nested_functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+        nested_classes: list[ast.ClassDef] = []
+        _collect_scope_block(
+            node.body, bound, nonlocals, globals_declared,
+            nested_functions, nested_classes,
+        )
+        bound = (bound - nonlocals) - globals_declared
+        infos[id(node)] = {
+            "bound": bound, "nonlocals": nonlocals,
+            "functions": nested_functions, "classes": nested_classes,
+        }
+        node_by_id[id(node)] = node
+
+    def walk_class(cls: ast.ClassDef) -> None:
+        for stmt in cls.body:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                analyze_function(stmt)
+                walk_nested(stmt, [])
+            elif isinstance(stmt, ast.ClassDef):
+                walk_class(stmt)
+
+    def walk_nested(node: ast.FunctionDef | ast.AsyncFunctionDef,
+                    ancestors: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> None:
+        info = infos[id(node)]
+        stack = [*ancestors, node]
+        for name in info["nonlocals"]:
+            owner = None
+            for ancestor in reversed(ancestors):
+                if name in infos[id(ancestor)]["bound"]:
+                    owner = ancestor
+                    break
+            if owner is not None:
+                _LOCAL_CELL_OWNERS.setdefault(_function_cell_key(owner), set()).add(name)
+            elif not ancestors:
+                pass
+        bound_names = info["bound"]
+        for name in _collect_mutated_captured_names(node):
+            if name in bound_names:
+                continue
+            for ancestor in reversed(ancestors):
+                if name in infos[id(ancestor)]["bound"]:
+                    _LOCAL_CELL_OWNERS.setdefault(_function_cell_key(ancestor), set()).add(name)
+                    break
+        for child in info["functions"]:
+            analyze_function(child)
+            walk_nested(child, stack)
+        for cls in info["classes"]:
+            for stmt in cls.body:
+                if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    analyze_function(stmt)
+                    walk_nested(stmt, stack)
+                elif isinstance(stmt, ast.ClassDef):
+                    for inner in stmt.body:
+                        if isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            analyze_function(inner)
+                            walk_nested(inner, stack)
+
+    # module-level functions and classes
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            analyze_function(stmt)
+            walk_nested(stmt, [])
+        elif isinstance(stmt, ast.ClassDef):
+            for inner in stmt.body:
+                if isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    analyze_function(inner)
+                    walk_nested(inner, [])
+
+    def assign_active(node: ast.FunctionDef | ast.AsyncFunctionDef,
+                      inherited: set[str]) -> None:
+        info = infos.get(id(node))
+        if info is None:
+            return
+        own = _LOCAL_CELL_OWNERS.get(_function_cell_key(node), set())
+        bound = info["bound"]
+        nonlocals = info["nonlocals"]
+        shadow = bound - own - nonlocals
+        active = (inherited | own | nonlocals) - shadow
+        _LOCAL_CELL_ACTIVE[_function_cell_key(node)] = active
+        for child in info["functions"]:
+            assign_active(child, active)
+        for cls in info["classes"]:
+            for stmt in cls.body:
+                if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    assign_active(stmt, active)
+                elif isinstance(stmt, ast.ClassDef):
+                    for inner in stmt.body:
+                        if isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            assign_active(inner, active)
+
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            assign_active(stmt, set())
+        elif isinstance(stmt, ast.ClassDef):
+            for inner in stmt.body:
+                if isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    assign_active(inner, set())
+
+
+def _nonlocal_cell_init_lines(
+    function_node: ast.FunctionDef | ast.AsyncFunctionDef,
+    prefix: str,
+) -> list[str]:
+    owned = sorted(_LOCAL_CELL_OWNERS.get(_function_cell_key(function_node), set()))
+    if not owned:
+        return []
+    parameter_names = {
+        argument.arg
+        for argument in [
+            *function_node.args.posonlyargs,
+            *function_node.args.args,
+            *function_node.args.kwonlyargs,
+        ]
+    }
+    if function_node.args.vararg is not None:
+        parameter_names.add(function_node.args.vararg.arg)
+    if function_node.args.kwarg is not None:
+        parameter_names.add(function_node.args.kwarg.arg)
+    lines: list[str] = []
+    for name in owned:
+        if name in parameter_names:
+            lines.append(f"{prefix}Set {name} to [{name}].")
+        else:
+            lines.append(f"{prefix}Set {name} to [0].")
+    return lines
 
 
 def _render_name_assignment_lines(
@@ -5229,6 +5522,9 @@ def _render_statement(
         previous_cell_context = set(_ACTIVE_CELL_NAMES)
         _ACTIVE_CELL_NAMES.clear()
         _ACTIVE_CELL_NAMES.update(_function_active_cell_names(statement))
+        body_lines.extend(
+            _nonlocal_cell_init_lines(statement, prefix + "  ")
+        )
         try:
             for child in statement.body:
                 rendered_child = _render_statement(
@@ -6085,6 +6381,17 @@ def _render_statement(
 
     if isinstance(statement, ast.Pass):
         return []
+
+    if isinstance(statement, ast.Nonlocal):
+        if (statement.names
+                and all(name in _ACTIVE_CELL_NAMES for name in statement.names)):
+            return []
+        _add_unsupported(
+            unsupported,
+            statement,
+            "Unsupported statement type: Nonlocal.",
+        )
+        return None
 
     if isinstance(statement, ast.Global):
         if statement.names and all(name in _CELL_NAMES for name in statement.names):
@@ -8321,6 +8628,8 @@ def _needs_bytes_literals(tree: ast.Module) -> bool:
 
 
 def _needs_reverse_library(tree: ast.Module) -> bool:
+    if _LOCAL_CELL_OWNERS:
+        return True
     for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                 and node.func.id == "hasattr"):
