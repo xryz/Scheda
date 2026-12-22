@@ -6263,6 +6263,7 @@ def _render_statement(
 
     if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
         decorator_lines: list[str] = []
+        decorator_setup_lines: list[str] = []
         if statement.decorator_list:
             skip_overload = False
             custom_decorators = []
@@ -6277,21 +6278,38 @@ def _render_statement(
                 custom_decorators.append(decorator)
             if skip_overload:
                 return []
-            for decorator in custom_decorators:
+            for decorator_index, decorator in enumerate(custom_decorators):
                 rendered_decorator = _render_decorator_expression(
                     decorator, local_function_signatures
                 )
                 if rendered_decorator is None:
-                    _add_unsupported(
-                        unsupported,
-                        statement,
-                        "Function decorators are not supported in transpile subset.",
+                    lowered_decorator = _render_expression_with_prelude(
+                        statement=statement, expression=decorator, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
                     )
-                    return None
+                    if lowered_decorator is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "Function decorators are not supported in transpile subset.",
+                        )
+                        return None
+                    decorator_prelude, rendered_decorator = lowered_decorator
+                    decorator_setup_lines.extend(decorator_prelude)
+                    if _has_nesting_hazard(rendered_decorator):
+                        decorator_temp = (
+                            f"__ct_decorator_{statement.lineno}_{decorator_index}"
+                        )
+                        decorator_setup_lines.append(
+                            f"{prefix}Set {decorator_temp} to {rendered_decorator}."
+                        )
+                        rendered_decorator = decorator_temp
                 decorator_lines.append(f"{prefix}Decorate {rendered_decorator}.")
         function_name = _cleartext_function_name(statement.name)
         function_keyword = "Async to" if isinstance(statement, ast.AsyncFunctionDef) else "To"
         lines: list[str] = [
+            *decorator_setup_lines,
             *decorator_lines,
             f"{prefix}{function_keyword} {function_name}:",
         ]

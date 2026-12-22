@@ -6411,3 +6411,28 @@ def test_transpile_python_source_lowers_dataclass_inheritance_from_non_dataclass
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == ["one:ok", "re:x", True]
+
+
+def test_transpile_python_source_lowers_decorator_prelude_expressions() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def Condition(fn):\n"
+        "    return fn\n"
+        "def deco(tag, filter=None):\n"
+        "    def wrap(fn):\n"
+        "        return fn\n"
+        "    return wrap\n"
+        "def run(state):\n"
+        "    @deco(\"tab\", filter=Condition(lambda: state[\"x\"]))\n"
+        "    def handler(event):\n"
+        "        return event + 1\n"
+        "    return [handler(4), \"ok\"]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Decorate __ct_decorator_9_0." in result.cleartext
+    assert "Set __ct_decorator_9_0 to deco using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]({"x": True}) == [5, "ok"]
