@@ -5044,6 +5044,215 @@ def _inject_for_else_break_flags(statements: list[ast.stmt], flag_name: str) -> 
     return rewritten
 
 
+def _render_expression_statement_fallback(
+    *,
+    statement: ast.stmt,
+    expression: ast.expr,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    unsupported: list[UnsupportedPattern],
+) -> list[str] | None:
+    line = statement.lineno
+    col = statement.col_offset
+    if (isinstance(expression, (ast.Tuple, ast.List))
+            and not any(isinstance(element, ast.Starred) for element in expression.elts)):
+        lines: list[str] = []
+        for element in expression.elts:
+            if isinstance(element, ast.Constant):
+                continue
+            element_statement = ast.Expr(value=element)
+            ast.copy_location(element_statement, statement)
+            rendered_element = _render_statement(
+                statement=element_statement,
+                unsupported=unsupported,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if rendered_element is None:
+                return None
+            lines.extend(rendered_element)
+        return lines
+    if (isinstance(expression, (ast.ListComp, ast.SetComp, ast.GeneratorExp))
+            and len(expression.generators) == 1):
+        comprehension_generator = expression.generators[0]
+        if (not comprehension_generator.is_async
+                and not comprehension_generator.ifs
+                and isinstance(comprehension_generator.target, ast.Name)):
+            lowered_iterable = _render_expression_with_prelude(
+                statement=statement,
+                expression=comprehension_generator.iter,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_iterable is None:
+                return None
+            iterable_prelude, iterable_text = lowered_iterable
+            element_statement = ast.Expr(value=expression.elt)
+            ast.copy_location(element_statement, statement)
+            body_lines = _render_statement(
+                statement=element_statement,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if body_lines is None:
+                return None
+            if not body_lines:
+                body_lines.append(f"{prefix}  Set __ct_noop_{line}_comp to 0.")
+            return [
+                *iterable_prelude,
+                f"{prefix}Repeat for each {comprehension_generator.target.id} in {iterable_text}:",
+                *body_lines,
+            ]
+    if isinstance(expression, ast.IfExp):
+        condition_result = _render_condition_with_prelude(
+            statement=statement,
+            expression=expression.test,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if condition_result is None:
+            return None
+        condition_prelude, condition = condition_result
+        branch_prefix = prefix + "  "
+        then_lines: list[str] = []
+        else_lines: list[str] = []
+        for branch_expression, target in (
+            (expression.body, then_lines),
+            (expression.orelse, else_lines),
+        ):
+            branch_statement = ast.Expr(value=branch_expression)
+            ast.copy_location(branch_statement, statement)
+            rendered_branch = _render_statement(
+                statement=branch_statement,
+                unsupported=unsupported,
+                indent=indent + 1,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if rendered_branch is None:
+                return None
+            target.extend(rendered_branch)
+        if not then_lines:
+            then_lines.append(f"{branch_prefix}Set __ct_noop_{line}_then to 0.")
+        if not else_lines:
+            else_lines.append(f"{branch_prefix}Set __ct_noop_{line}_else to 0.")
+        return [
+            *condition_prelude,
+            f"{prefix}If {condition}:",
+            *then_lines,
+            f"{prefix}Otherwise:",
+            *else_lines,
+        ]
+    if isinstance(expression, ast.BoolOp):
+        counter = [0]
+
+        def next_temp() -> str:
+            counter[0] += 1
+            return f"__ct_bool_{line}_{col}_{counter[0]}"
+
+        def render_value(
+            value_expression: ast.expr,
+            value_prefix: str,
+            value_indent: int,
+        ) -> tuple[list[str], str] | None:
+            if isinstance(value_expression, ast.BoolOp):
+                return render_boolop_value(value_expression, value_prefix, value_indent)
+            lowered = _render_expression_with_prelude(
+                statement=statement,
+                expression=value_expression,
+                prefix=value_prefix,
+                indent=value_indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            value_prelude, value_text = lowered
+            temp = next_temp()
+            return [*value_prelude, f"{value_prefix}Set {temp} to {value_text}."], temp
+
+        def render_boolop_value(
+            boolop: ast.BoolOp,
+            boolop_prefix: str,
+            boolop_indent: int,
+        ) -> tuple[list[str], str] | None:
+            is_or = isinstance(boolop.op, ast.Or)
+            result_temp = next_temp()
+            first_render = render_value(boolop.values[0], boolop_prefix, boolop_indent)
+            if first_render is None:
+                return None
+            first_lines, first_temp = first_render
+            lines = [*first_lines, f"{boolop_prefix}Set {result_temp} to {first_temp}."]
+            for value_expression in boolop.values[1:]:
+                condition_result = _render_condition_with_prelude(
+                    statement=statement,
+                    expression=ast.Name(id=result_temp, ctx=ast.Load()),
+                    prefix=boolop_prefix,
+                    indent=boolop_indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if condition_result is None:
+                    return None
+                condition_prelude, condition = condition_result
+                branch_prefix = boolop_prefix + "  "
+                next_render = render_value(
+                    value_expression, branch_prefix, boolop_indent + 1
+                )
+                if next_render is None:
+                    return None
+                next_lines, next_temp_name = next_render
+                assigned = f"{branch_prefix}Set {result_temp} to {next_temp_name}."
+                noop = f"{branch_prefix}Set __ct_noop_{line}_{counter[0]} to 0."
+                if is_or:
+                    lines.extend([
+                        *condition_prelude,
+                        f"{boolop_prefix}If {condition}:",
+                        noop,
+                        f"{boolop_prefix}Otherwise:",
+                        *next_lines,
+                        assigned,
+                    ])
+                else:
+                    lines.extend([
+                        *condition_prelude,
+                        f"{boolop_prefix}If {condition}:",
+                        *next_lines,
+                        assigned,
+                        f"{boolop_prefix}Otherwise:",
+                        noop,
+                    ])
+            return lines, result_temp
+
+        rendered_boolop = render_boolop_value(expression, prefix, indent)
+        if rendered_boolop is None:
+            return None
+        boolop_lines, _ = rendered_boolop
+        return boolop_lines
+    lowered = _render_expression_with_prelude(
+        statement=statement,
+        expression=expression,
+        prefix=prefix,
+        indent=indent,
+        in_function=in_function,
+        local_function_signatures=local_function_signatures,
+    )
+    if lowered is None:
+        return None
+    prelude, text = lowered
+    temp = f"__ct_stmt_{line}_{col}"
+    return [*prelude, f"{prefix}Set {temp} to {text}."]
+
+
 def _render_statement(
     *,
     statement: ast.stmt,
@@ -5930,6 +6139,14 @@ def _render_statement(
                 if lowered is not None:
                     prelude, rendered = lowered
                     return [*prelude, f"{prefix}Call {rendered}."]
+                fallback_lines = _render_expression_statement_fallback(
+                    statement=statement, expression=statement.value, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    unsupported=unsupported,
+                )
+                if fallback_lines is not None:
+                    return fallback_lines
                 _add_unsupported(
                     unsupported,
                     statement,
@@ -5938,6 +6155,13 @@ def _render_statement(
                 return None
             return [f"{prefix}Call {rendered}."]
 
+        fallback_lines = _render_expression_statement_fallback(
+            statement=statement, expression=statement.value, prefix=prefix, indent=indent,
+            in_function=in_function, local_function_signatures=local_function_signatures,
+            unsupported=unsupported,
+        )
+        if fallback_lines is not None:
+            return fallback_lines
         _add_unsupported(
             unsupported,
             statement,
@@ -12675,6 +12899,21 @@ def _render_expression_with_prelude(
                     prelude=prelude, line=line, col=col,
                 )
                 if variadic_method_texts is None:
+                    if any(
+                        isinstance(argument, ast.Starred)
+                        and not isinstance(argument.value, (ast.List, ast.Tuple))
+                        for argument in expression.args
+                    ) or any(keyword.arg is None for keyword in expression.keywords):
+                        dynamic_method_call = _render_dynamic_method_call_prelude(
+                            statement=statement, expression=expression,
+                            recv_temp=recv_temp, prefix=prefix, indent=indent,
+                            in_function=in_function,
+                            local_function_signatures=local_function_signatures,
+                            prelude=prelude, line=line, col=col,
+                        )
+                        if dynamic_method_call is None:
+                            return None
+                        return prelude, dynamic_method_call
                     return None
                 if not variadic_method_texts:
                     return prelude, f"method {expression.func.attr} on {recv_temp}"

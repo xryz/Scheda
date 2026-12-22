@@ -94,14 +94,12 @@ def _ct_call_base_method(instance, class_name, method_name, args, kwargs):
     kw_map = dict(kwargs)
     try:
         signature = inspect.signature(handler)
-        signature.bind(*arg_list, **kw_map)
+    except Exception:
         return handler(*arg_list, **kw_map)
+    try:
+        signature.bind(*arg_list, **kw_map)
     except TypeError as first_error:
-        try:
-            signature = inspect.signature(handler)
-            parameters = list(signature.parameters.values())
-        except Exception:
-            raise first_error
+        parameters = list(signature.parameters.values())
         if any(parameter.kind in (
             inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD
         ) for parameter in parameters):
@@ -143,6 +141,7 @@ def _ct_call_base_method(instance, class_name, method_name, args, kwargs):
                 else:
                     return handler(*values)
         raise first_error
+    return handler(*arg_list, **kw_map)
 
 
 def _ct_call_with_keyword_map(callback, names, has_kwarg, mapping):
@@ -275,7 +274,59 @@ def _ct_call_method(receiver, name, arguments):
 
 
 def _ct_call_method_with_options(receiver, name, arguments, options):
-    return getattr(receiver, name)(*list(arguments), **dict(options))
+    handler = getattr(receiver, name)
+    arg_list = list(arguments)
+    kw_map = dict(options)
+    try:
+        signature = inspect.signature(handler)
+    except Exception:
+        return handler(*arg_list, **kw_map)
+    try:
+        signature.bind(*arg_list, **kw_map)
+    except TypeError as first_error:
+        parameters = list(signature.parameters.values())
+        if any(parameter.kind in (
+            inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD
+        ) for parameter in parameters):
+            raise first_error
+        positional = [
+            parameter for parameter in parameters
+            if parameter.kind in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            )
+        ]
+        vararg_names = {"args", "argv", "values"}
+        kwarg_names = {"kwargs", "kw", "options", "opts"}
+        if any(parameter.name in vararg_names | kwarg_names for parameter in positional):
+            remaining_args = list(arg_list)
+            remaining_kw = dict(kw_map)
+            values = []
+            adapted = True
+            for parameter in positional:
+                if parameter.name in vararg_names:
+                    values.append(list(remaining_args))
+                    remaining_args = []
+                elif parameter.name in kwarg_names:
+                    values.append(dict(remaining_kw))
+                    remaining_kw = {}
+                elif remaining_args:
+                    values.append(remaining_args.pop(0))
+                    remaining_kw.pop(parameter.name, None)
+                elif parameter.name in remaining_kw:
+                    values.append(remaining_kw.pop(parameter.name))
+                else:
+                    adapted = False
+                    break
+            if adapted and not remaining_args and not remaining_kw:
+                try:
+                    signature.bind(*values)
+                except TypeError:
+                    pass
+                else:
+                    return handler(*values)
+        raise first_error
+    return handler(*arg_list, **kw_map)
 
 
 def _ct_deque(arguments, options):

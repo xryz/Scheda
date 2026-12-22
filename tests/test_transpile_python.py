@@ -6285,3 +6285,69 @@ def test_transpile_python_source_lowers_class_decorators_at_runtime() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [3, "demo"]
+
+
+def test_transpile_python_source_lowers_non_call_expression_statements() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def side(out, key, result):\n"
+        "    out[str(key)] = result\n"
+        "    return result\n"
+        "def run(flag):\n"
+        "    out = {}\n"
+        "    side(out, 1, flag) if flag else side(out, 2, True)\n"
+        "    side(out, 3, False) or side(out, 4, True)\n"
+        "    side(out, 5, True) and side(out, 6, False) or side(out, 7, True)\n"
+        "    side(out, 8, False) and side(out, 9, True) or side(out, 10, True)\n"
+        "    [side(out, v, True) for v in (11, 12)]\n"
+        "    (side(out, 13, True), side(out, 14, False))\n"
+        "    return out\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Repeat for each v in tuple from using [11, 12]:" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"](True) == {
+        "1": True, "3": False, "4": True, "5": True, "6": False, "7": True,
+        "8": False, "10": True, "11": True, "12": True, "13": True, "14": False,
+    }
+    assert namespace["run"](False) == {
+        "2": True, "3": False, "4": True, "5": True, "6": False, "7": True,
+        "8": False, "10": True, "11": True, "12": True, "13": True, "14": False,
+    }
+
+
+def test_transpile_python_source_lowers_dynamic_kwargs_method_statements() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class M:\n"
+        "    def __init__(self):\n"
+        "        self.got = {}\n"
+        "    def b(self, session_id, **kwargs):\n"
+        "        self.got = kwargs\n"
+        "        return 1\n"
+        "    def a(self, **kwargs):\n"
+        "        self.b(**kwargs)\n"
+        "        return 2\n"
+        "    def emit(self, session, *rows):\n"
+        "        self.got = [session, list(rows)]\n"
+        "        return 3\n"
+        "    def close(self):\n"
+        "        return [\"x\", \"y\"]\n"
+        "    def run_emit(self):\n"
+        "        self.emit(None, *self.close())\n"
+        "        return 4\n"
+        "def run():\n"
+        "    m = M()\n"
+        "    m.a(session_id=\"s\", extra=2)\n"
+        "    return [m.got, m.run_emit(), m.got]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "call method with options using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [{"extra": 2}, 4, [None, ["x", "y"]]]
