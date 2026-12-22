@@ -2014,18 +2014,17 @@ def test_transpile_python_source_lowers_dataclass_with_boolean_flags() -> None:
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == 3
 
-    refused = transpile_python_source(
+    kw_only = transpile_python_source(
         "from dataclasses import dataclass\n"
         "\n"
         "\n"
         "@dataclass(kw_only=True)\n"
         "class Point:\n"
-        "    x: int\n"
+        "    x: int\n",
+        verify=True,
     )
-    assert any(
-        "`@dataclass` with these arguments" in pattern.message
-        for pattern in refused.unsupported
-    )
+    assert kw_only.unsupported == ()
+    assert "Class Point:" in kw_only.cleartext
 
 
 def test_transpile_python_source_lowers_keyword_only_method_parameters() -> None:
@@ -6524,3 +6523,35 @@ def test_transpile_python_source_resolves_namespace_packages_and_sibling_modules
         sibling_namespace,
     )
     assert sibling_namespace["run"]() == 5
+
+
+def test_transpile_python_source_lowers_dataclass_post_init_and_kw_only() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class Item:\n"
+        "    name: str\n"
+        "    count: int = 0\n"
+        "    def __post_init__(self):\n"
+        "        self.count += 1\n"
+        "def run():\n"
+        "    item = Item(\"a\", 2)\n"
+        "    return [item.name, item.count]\n"
+        "@dataclass(frozen=True, kw_only=True)\n"
+        "class Bounded:\n"
+        "    timeout: float\n"
+        "    limit: int = 3\n"
+        "def run2():\n"
+        "    b = Bounded(timeout=2.5, limit=4)\n"
+        "    return [b.timeout, b.limit]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Call method __post_init__ on self." in result.cleartext
+    assert "To __post_init__:" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["a", 3]
+    assert namespace["run2"]() == [2.5, 4]

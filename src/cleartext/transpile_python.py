@@ -3654,7 +3654,7 @@ def _render_class_statement(
                     keyword.arg is None
                     or keyword.arg not in {
                         "frozen", "slots", "eq", "repr", "order",
-                        "unsafe_hash", "match_args",
+                        "unsafe_hash", "match_args", "kw_only",
                     }
                     or not isinstance(keyword.value, ast.Constant)
                     or not isinstance(keyword.value.value, bool)
@@ -4026,14 +4026,7 @@ def _render_class_statement(
     if dataclass_mode:
         if base_name is None or base_name not in _DATACLASS_FIELDS:
             lines.append(f"{member_prefix}Field ct_dataclass_marker as boolean, default true.")
-        for member in members:
-            if member.name == "__post_init__":
-                _add_unsupported(
-                    unsupported,
-                    member,
-                    "`__post_init__` is not supported in transpile subset.",
-                )
-                return None
+    has_own_post_init = any(member.name == "__post_init__" for member in members)
 
     constructor = next((member for member in members if member.name == "__init__"), None)
     ordered_members = ([constructor] if constructor is not None else []) + [
@@ -4068,7 +4061,7 @@ def _render_class_statement(
                 lines.append(
                     f"{member_prefix}  Set property {field_name} on self to {field_name}."
                 )
-            if any(
+            if has_own_post_init or any(
                 checked_base_name in _CLASS_MEMBER_METHODS
                 and "__post_init__" in _CLASS_MEMBER_METHODS[checked_base_name]
                 for checked_base_name in base_names
