@@ -6436,3 +6436,38 @@ def test_transpile_python_source_lowers_decorator_prelude_expressions() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]({"x": True}) == [5, "ok"]
+
+
+def test_transpile_python_source_lowers_dynamic_exception_type_expressions() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(mode, errs):\n"
+        "    try:\n"
+        "        if mode == \"zero\":\n"
+        "            value = 1 / 0\n"
+        "        else:\n"
+        "            value = \"ok\"\n"
+        "    except (KeyError, *errs) as exc:\n"
+        "        return \"first\"\n"
+        "    except ValueError:\n"
+        "        return \"second\"\n"
+        "    except Exception:\n"
+        "        return \"third\"\n"
+        "    return value\n"
+        "def single(errs):\n"
+        "    try:\n"
+        "        return 1\n"
+        "    except (*errs, RuntimeError) as exc:\n"
+        "        return 2\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "tuple from using __ct_exc_type" in result.cleartext
+    assert "handler type (*errs, RuntimeError) is not enforced." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]("zero", (ZeroDivisionError,)) == "first"
+    assert namespace["run"]("zero", ()) == "third"
+    assert namespace["run"]("ok", ()) == "ok"
+    assert namespace["single"]((ValueError,)) == 1

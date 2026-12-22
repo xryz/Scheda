@@ -1071,7 +1071,16 @@ def _module_call_shape(
 
 def _imported_module_path(node: ast.expr) -> str | None:
     if isinstance(node, ast.Name):
-        return _MODULE_ALIASES.get(node.id)
+        module_alias = _MODULE_ALIASES.get(node.id)
+        if module_alias is not None:
+            return module_alias
+        from_import = _FROM_IMPORTS.get(node.id)
+        if from_import is not None:
+            from_module, from_attribute = from_import
+            if (from_attribute and from_attribute[0].islower()
+                    and from_module in {"urllib", "aiohttp", "http"}):
+                return f"{from_module}.{from_attribute}"
+        return None
     if isinstance(node, ast.Attribute):
         base = _imported_module_path(node.value)
         if base is not None:
@@ -4182,24 +4191,88 @@ def _render_exception_type_expression(
     prefix: str,
     local_function_signatures: dict[str, LocalFunctionSignature],
     temp_root: str,
+    *,
+    statement: ast.stmt | None = None,
+    indent: int = 0,
+    in_function: bool = False,
 ) -> tuple[list[str], str] | None:
+    def lower_value(expression_node: ast.expr, index: int) -> tuple[list[str], str] | None:
+        rendered = _render_expression(expression_node, local_function_signatures)
+        if rendered is not None and not _has_nesting_hazard(rendered):
+            return [], rendered
+        if statement is None:
+            return None
+        lowered = _render_expression_with_prelude(
+            statement=statement,
+            expression=expression_node,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        value_prelude, value_text = lowered
+        if _has_nesting_hazard(value_text):
+            temp_name = f"{temp_root}_{index}"
+            value_prelude.append(f"{prefix}Set {temp_name} to {value_text}.")
+            return value_prelude, temp_name
+        return value_prelude, value_text
+
     if isinstance(node, ast.Tuple):
-        prelude: list[str] = []
-        temps: list[str] = []
+        has_starred = any(isinstance(element, ast.Starred) for element in node.elts)
+        if not has_starred:
+            prelude: list[str] = []
+            temps: list[str] = []
+            for index, element in enumerate(node.elts):
+                lowered_element = lower_value(element, index)
+                if lowered_element is None:
+                    return None
+                element_prelude, element_text = lowered_element
+                prelude.extend(element_prelude)
+                temp_name = f"{temp_root}_{index}"
+                prelude.append(f"{prefix}Set {temp_name} to {element_text}.")
+                temps.append(temp_name)
+            return prelude, "tuple from using [" + ", ".join(temps) + "]"
+        prelude = []
+        list_temp = f"{temp_root}_list"
+        prelude.append(f"{prefix}Set {list_temp} to [].")
         for index, element in enumerate(node.elts):
             if isinstance(element, ast.Starred):
-                return None
-            rendered = _render_expression(element, local_function_signatures)
-            if rendered is None:
-                return None
-            temp_name = f"{temp_root}_{index}"
-            prelude.append(f"{prefix}Set {temp_name} to {rendered}.")
-            temps.append(temp_name)
-        return prelude, "tuple from using [" + ", ".join(temps) + "]"
-    rendered = _render_expression(node, local_function_signatures)
-    if rendered is None:
+                lowered_starred = lower_value(element.value, index)
+                if lowered_starred is None:
+                    return None
+                starred_prelude, starred_text = lowered_starred
+                prelude.extend(starred_prelude)
+                star_temp = f"{temp_root}_{index}_star"
+                prelude.append(f"{prefix}Set {star_temp} to list from using {starred_text}.")
+                prelude.append(
+                    f"{prefix}Set {list_temp} to list joined using {list_temp} and {star_temp}."
+                )
+            else:
+                lowered_element = lower_value(element, index)
+                if lowered_element is None:
+                    return None
+                element_prelude, element_text = lowered_element
+                prelude.extend(element_prelude)
+                element_temp = f"{temp_root}_{index}_item"
+                prelude.append(f"{prefix}Set {element_temp} to {element_text}.")
+                prelude.append(
+                    f"{prefix}Set {list_temp} to list with using {list_temp} and {element_temp}."
+                )
+        tuple_temp = f"{temp_root}_tuple"
+        prelude.append(f"{prefix}Set {tuple_temp} to tuple from using {list_temp}.")
+        return prelude, tuple_temp
+    rendered_direct = _render_expression(node, local_function_signatures)
+    if rendered_direct is not None:
+        return [], rendered_direct
+    lowered_value = lower_value(node, 0)
+    if lowered_value is None:
         return None
-    return [], rendered
+    prelude, text = lowered_value
+    type_temp = f"{temp_root}_value"
+    prelude.append(f"{prefix}Set {type_temp} to {text}.")
+    return prelude, type_temp
 
 
 def _collect_target_names(target: ast.expr, out: set[str]) -> None:
@@ -6817,6 +6890,9 @@ def _render_statement(
                         prefix,
                         local_function_signatures,
                         f"__ct_exc_type_{statement.lineno}_{handler_index}",
+                        statement=statement,
+                        indent=indent,
+                        in_function=in_function,
                     )
                     if rendered_type is None:
                         _add_unsupported(
@@ -6935,12 +7011,12 @@ def _render_statement(
         if handler.type is not None:
             type_name = _exception_type_label(handler.type)
             if type_name is None:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Only simple exception type names are supported in except handlers.",
-                )
-                return None
+                try:
+                    type_name = ast.unparse(handler.type)
+                except Exception:
+                    type_name = "dynamic exception type"
+                if not type_name:
+                    type_name = "dynamic exception type"
             if type_name not in {"Exception", "BaseException"}:
                 handler_comment = (
                     f"{prefix}# ClearText Try catches any error; handler type {type_name} "
