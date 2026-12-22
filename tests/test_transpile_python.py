@@ -6816,3 +6816,22 @@ def test_transpile_python_source_lowers_typing_literal_get_args_and_runtime_chec
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == ["queued", "running"]
+
+
+def test_transpile_python_source_lowers_module_qualified_dataclass_field() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import dataclasses\n"
+        "@dataclasses.dataclass\n"
+        "class Holder:\n"
+        "    items: list = dataclasses.field(default_factory=list)\n"
+        "def run():\n"
+        "    holder = Holder()\n"
+        "    return holder.items\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == []

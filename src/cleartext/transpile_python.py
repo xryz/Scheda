@@ -175,6 +175,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("dataclasses", "replace"), ("dataclasses", "asdict"),
     ("dataclasses", "is_dataclass"), ("dataclasses", "fields"),
     ("dataclasses", "astuple"),
+    ("dataclasses", "field"),
     ("typing", "get_args"),
     ("urllib.parse", "urlparse"), ("urllib.parse", "urlsplit"),
     ("urllib.parse", "quote"), ("urllib.parse", "unquote"),
