@@ -2633,6 +2633,8 @@ def transpile_python_source(
             and name_node.id == "StopAsyncIteration")
         or (isinstance(name_node, ast.Raise)
             and name_node.exc is None)
+        or (isinstance(name_node, ast.Try)
+            and bool(name_node.finalbody))
         or (isinstance(name_node, ast.Name)
             and isinstance(name_node.ctx, ast.Load)
             and name_node.id in _CLASS_NAMES)
@@ -5462,6 +5464,64 @@ def _block_has_early_exit(node: ast.AST) -> bool:
     return any(_block_has_early_exit(child) for child in ast.iter_child_nodes(node))
 
 
+def _lower_nested_try_finally_with_exits(
+    statements: list[ast.stmt],
+    counter: list[int],
+) -> list[ast.stmt]:
+    result: list[ast.stmt] = []
+    for statement in statements:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            result.append(statement)
+            continue
+        if (isinstance(statement, ast.Try)
+                and statement.finalbody
+                and not statement.handlers
+                and not statement.orelse
+                and (
+                    any(_block_has_early_exit(child) for child in statement.body)
+                    or any(_block_has_early_exit(child) for child in statement.finalbody)
+                )):
+            synthetic_handler = ast.ExceptHandler(
+                type=ast.Name(id="BaseException", ctx=ast.Load()),
+                name=None,
+                body=[
+                    *copy.deepcopy(statement.finalbody),
+                    ast.Raise(exc=None, cause=None),
+                ],
+            )
+            ast.copy_location(synthetic_handler, statement)
+            ast.fix_missing_locations(synthetic_handler)
+            synthetic_try = ast.Try(
+                body=_inject_finally_exits(
+                    copy.deepcopy(statement.body),
+                    copy.deepcopy(statement.finalbody),
+                    counter,
+                ),
+                handlers=[synthetic_handler],
+                orelse=[],
+                finalbody=[],
+            )
+            ast.copy_location(synthetic_try, statement)
+            ast.fix_missing_locations(synthetic_try)
+            result.append(synthetic_try)
+            result.extend(copy.deepcopy(statement.finalbody))
+            continue
+        for field_name in ("body", "orelse", "finalbody"):
+            child_block = getattr(statement, field_name, None)
+            if isinstance(child_block, list) and all(
+                isinstance(child, ast.stmt) for child in child_block
+            ):
+                setattr(
+                    statement,
+                    field_name,
+                    _lower_nested_try_finally_with_exits(child_block, counter),
+                )
+        for handler in getattr(statement, "handlers", []) or []:
+            handler.body = _lower_nested_try_finally_with_exits(handler.body, counter)
+        result.append(statement)
+    return result
+
+
 def _inject_finally_exits(
     statements: list[ast.stmt],
     final_stmts: list[ast.stmt],
@@ -7345,16 +7405,13 @@ def _render_statement(
                     )
                 return any(_nested_finally_has_exit(child) for child in ast.iter_child_nodes(node))
 
-            if any(_nested_finally_has_exit(child) for child in statement.body):
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Try-finally blocks with nested finally exits are not supported in the ClearText subset.",
-                )
-                return None
             try_final_body: list[str] = []
+            finally_exit_counter = [0]
+            prepared_try_body = _lower_nested_try_finally_with_exits(
+                copy.deepcopy(statement.body), finally_exit_counter
+            )
             transformed_try_body = _inject_finally_exits(
-                copy.deepcopy(statement.body), statement.finalbody, [0]
+                prepared_try_body, statement.finalbody, finally_exit_counter
             )
             for child in transformed_try_body:
                 rendered_child = _render_statement(
@@ -10304,6 +10361,8 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 return True
             if len(node.targets) == 1 and isinstance(node.targets[0], ast.Attribute):
                 return True
+        if isinstance(node, ast.Try) and node.finalbody:
+            return True
         if isinstance(node, ast.For) and isinstance(node.target, (ast.Tuple, ast.List)):
             return True
         if isinstance(node, ast.Constant) and (node.value is None or node.value is Ellipsis):

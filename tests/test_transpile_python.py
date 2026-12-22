@@ -305,7 +305,9 @@ def test_transpile_python_source_supports_try_and_with() -> None:
     assert "  Otherwise with error:" in result.cleartext
 
 
-def test_transpile_python_source_rejects_nested_finally_exit() -> None:
+def test_transpile_python_source_lowers_nested_finally_exit() -> None:
+    from cleartext.compiler import compile_source
+
     result = transpile_python_source(
         "def run():\n"
         "    value = 1\n"
@@ -315,14 +317,14 @@ def test_transpile_python_source_rejects_nested_finally_exit() -> None:
         "        finally:\n"
         "            value = 2\n"
         "    finally:\n"
-        "        value = 3\n"
+        "        value = 3\n",
+        verify=True,
     )
 
-    assert result.unsupported
-    assert any(
-        "nested finally exits" in pattern.message
-        for pattern in result.unsupported
-    )
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == 1
 
 
 def test_transpile_python_source_supports_procedure_without_return() -> None:
@@ -6978,3 +6980,46 @@ def test_transpile_python_source_supports_expanded_dynamic_modules_and_bases() -
             sys.modules.pop("darwinian_evolver.problem", None)
         else:
             sys.modules["darwinian_evolver.problem"] = previous_problem
+
+
+def test_transpile_python_source_lowers_nested_try_finally_exits_in_order() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "events = []\n"
+        "def note(x):\n"
+        "    global events\n"
+        "    events = events + [x]\n"
+        "def ordered():\n"
+        "    try:\n"
+        "        try:\n"
+        "            note(\"body\")\n"
+        "            return \"ret\"\n"
+        "        finally:\n"
+        "            note(\"inner\")\n"
+        "    finally:\n"
+        "        note(\"outer\")\n"
+        "def boom():\n"
+        "    try:\n"
+        "        try:\n"
+        "            raise ValueError(\"x\")\n"
+        "        finally:\n"
+        "            note(\"inner\")\n"
+        "    finally:\n"
+        "        note(\"outer\")\n"
+        "def collect():\n"
+        "    return events\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["ordered"]() == "ret"
+    assert namespace["collect"]() == ["body", "inner", "outer"]
+    try:
+        namespace["boom"]()
+    except RuntimeError as error:
+        assert "x" in str(error)
+    else:
+        raise AssertionError("expected RuntimeError")
+    assert namespace["collect"]() == ["body", "inner", "outer", "inner", "outer"]
