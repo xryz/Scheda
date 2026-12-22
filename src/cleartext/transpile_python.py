@@ -6339,6 +6339,7 @@ def _render_statement(
             return scandir_lines
         lines: list[str] = []
         nested_indent = indent
+        with_unpack_targets: list[tuple[ast.expr, str]] = []
         for index, item in enumerate(statement.items):
             manager_lines: list[str] = []
             if index == 0:
@@ -6372,17 +6373,31 @@ def _render_statement(
             elif isinstance(item.optional_vars, ast.Name):
                 binding = item.optional_vars.id
             else:
+                binding = f"__ct_with_{statement.lineno}_{index}"
+                with_unpack_targets.append((item.optional_vars, binding))
+            lines.extend(manager_lines)
+            with_keyword = "Async with" if async_with else "With"
+            lines.append(f"{'  ' * nested_indent}{with_keyword} {manager} as {binding}:")
+            nested_indent += 1
+        body_lines: list[str] = []
+        for unpack_index, (unpack_target, unpack_binding) in enumerate(with_unpack_targets):
+            unpack_lines = _render_for_target_bindings(
+                target=unpack_target,
+                value_text=unpack_binding,
+                prefix="  " * nested_indent,
+                line=statement.lineno,
+                col=statement.col_offset + unpack_index,
+                counter=[0],
+                local_function_signatures=local_function_signatures,
+            )
+            if unpack_lines is None:
                 _add_unsupported(
                     unsupported,
                     statement,
                     "With context item must bind a simple name.",
                 )
                 return None
-            lines.extend(manager_lines)
-            with_keyword = "Async with" if async_with else "With"
-            lines.append(f"{'  ' * nested_indent}{with_keyword} {manager} as {binding}:")
-            nested_indent += 1
-        body_lines: list[str] = []
+            body_lines.extend(unpack_lines)
         for child in statement.body:
             rendered_child = _render_statement(
                 statement=child,

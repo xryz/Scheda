@@ -5993,3 +5993,24 @@ def test_transpile_python_source_lowers_delete_statements() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [[3, 4], {"a": 1}, [3, 4], False]
+
+
+def test_transpile_python_source_lowers_with_tuple_bindings() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import contextlib\n"
+        "def run():\n"
+        "    with contextlib.nullcontext((1, 2, 3)) as (a, b, c):\n"
+        "        first = [a, b, c]\n"
+        "    with contextlib.nullcontext((4, 5, 6)) as (x, *rest):\n"
+        "        second = [x, rest]\n"
+        "    return [first, second]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "__ct_unpack_" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [[1, 2, 3], [4, [5, 6]]]
