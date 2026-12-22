@@ -6121,3 +6121,41 @@ def test_transpile_python_source_lowers_extended_print_arguments() -> None:
     sink = io.StringIO()
     namespace["emit"](sink)
     assert sink.getvalue() == "s"
+
+
+def test_transpile_python_source_lowers_with_item_expressions_and_suppress() -> None:
+    from cleartext.compiler import compile_source
+    import contextlib  # noqa: F401
+    import io
+    import types
+
+    source = (
+        "import contextlib\n"
+        "def outer(a):\n"
+        "    with contextlib.suppress(Exception), a.b.c as handle:\n"
+        "        handle.write(\"x\")\n"
+        "        raise ValueError(\"boom\")\n"
+        "    return 2\n"
+        "def star_suppress(errs):\n"
+        "    with contextlib.suppress(*errs):\n"
+        "        raise OSError(\"nope\")\n"
+        "    return 3\n"
+        "def chain(a, b):\n"
+        "    with a.b, b.c.d:\n"
+        "        return 7\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "With suppress errors using [" in result.cleartext
+    assert "Set __ct_attr_3_41 to property b on a." in result.cleartext
+    assert "# ClearText Try catches any error; suppressed types *errs are not enforced." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    buffer = io.StringIO()
+    a = types.SimpleNamespace(b=types.SimpleNamespace(c=contextlib.nullcontext(buffer)))
+    assert namespace["outer"](a) == 2
+    assert buffer.getvalue() == "x"
+    assert namespace["star_suppress"]([OSError]) == 3
+    left = types.SimpleNamespace(b=io.StringIO())
+    right = types.SimpleNamespace(c=types.SimpleNamespace(d=io.StringIO()))
+    assert namespace["chain"](left, right) == 7

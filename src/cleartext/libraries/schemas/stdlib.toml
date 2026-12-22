@@ -1523,6 +1523,17 @@ return_type = "boolean"
 python_expression = '({arg0}.flush() or True)'
 
 [[functions]]
+source_name = "suppress errors"
+category = "module story"
+concepts = ["contextlib.suppress context manager"]
+keywords = ["contextlib", "suppress", "errors"]
+examples = ["Set quiet to suppress errors using [error type]."]
+symbol_name = "stdlib.suppress_errors"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = 'contextlib.suppress(*list({arg0}))'
+
+[[functions]]
 source_name = "sha256 of bytes"
 category = "hashing"
 concepts = ["sha256 digest of bytes"]

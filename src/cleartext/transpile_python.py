@@ -930,6 +930,8 @@ def _module_call_shape(
         return "redirect error text", arguments
     if key == ("contextlib", "ExitStack") and count == 0:
         return "exit stack", []
+    if key == ("contextlib", "suppress"):
+        return "suppress errors", ["[" + ", ".join(arguments) + "]"]
     if key == ("socket", "socket") and count == 0:
         return "new socket", []
     if key == ("socket", "socket") and count == 1:
@@ -6502,6 +6504,11 @@ def _render_statement(
             suppress_call = first_item.context_expr
             suppress_labels: list[str] = []
             for suppress_argument in suppress_call.args:
+                if isinstance(suppress_argument, ast.Starred):
+                    suppress_labels.append(
+                        "*" + getattr(suppress_argument.value, "id", "errors")
+                    )
+                    continue
                 suppress_label = _exception_type_label(suppress_argument)
                 if suppress_label is None:
                     _add_unsupported(
@@ -6511,7 +6518,9 @@ def _render_statement(
                     )
                     return None
                 suppress_labels.append(suppress_label)
-            if not suppress_labels or suppress_call.keywords:
+            if not suppress_labels and not suppress_call.args:
+                suppress_labels.append("nothing")
+            if suppress_call.keywords:
                 _add_unsupported(
                     unsupported,
                     statement,
@@ -6589,25 +6598,22 @@ def _render_statement(
         with_unpack_targets: list[tuple[ast.expr, str]] = []
         for index, item in enumerate(statement.items):
             manager_lines: list[str] = []
-            if index == 0:
-                manager = _render_expression(item.context_expr, local_function_signatures)
-                if manager is None:
-                    lowered_manager = _render_expression_with_prelude(
-                        statement=statement, expression=item.context_expr,
-                        prefix='  ' * nested_indent, indent=indent,
-                        in_function=in_function,
-                        local_function_signatures=local_function_signatures,
+            manager = _render_expression(item.context_expr, local_function_signatures)
+            if manager is None:
+                lowered_manager = _render_expression_with_prelude(
+                    statement=statement, expression=item.context_expr,
+                    prefix='  ' * nested_indent, indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_manager is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "With context expression is not in the supported Python subset.",
                     )
-                    if lowered_manager is None:
-                        _add_unsupported(
-                            unsupported,
-                            statement,
-                            "With context expression is not in the supported Python subset.",
-                        )
-                        return None
-                    manager_lines, manager = lowered_manager
-            else:
-                manager = _render_expression(item.context_expr, local_function_signatures)
+                    return None
+                manager_lines, manager = lowered_manager
             if manager is None:
                 _add_unsupported(
                     unsupported,
