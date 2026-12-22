@@ -3604,6 +3604,31 @@ def _exception_type_label(node: ast.expr) -> str | None:
     return None
 
 
+def _render_exception_type_expression(
+    node: ast.expr,
+    prefix: str,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    temp_root: str,
+) -> tuple[list[str], str] | None:
+    if isinstance(node, ast.Tuple):
+        prelude: list[str] = []
+        temps: list[str] = []
+        for index, element in enumerate(node.elts):
+            if isinstance(element, ast.Starred):
+                return None
+            rendered = _render_expression(element, local_function_signatures)
+            if rendered is None:
+                return None
+            temp_name = f"{temp_root}_{index}"
+            prelude.append(f"{prefix}Set {temp_name} to {rendered}.")
+            temps.append(temp_name)
+        return prelude, "tuple from using [" + ", ".join(temps) + "]"
+    rendered = _render_expression(node, local_function_signatures)
+    if rendered is None:
+        return None
+    return [], rendered
+
+
 def _collect_target_names(target: ast.expr, out: set[str]) -> None:
     if isinstance(target, ast.Name):
         out.add(target.id)
@@ -5115,7 +5140,7 @@ def _render_statement(
             )
             lines.extend(final_body_lines)
             return lines
-        if statement.finalbody and len(statement.handlers) == 1:
+        if statement.finalbody and statement.handlers:
             synthetic_inner = ast.Try(
                 body=_inject_finally_exits(
                     copy.deepcopy(statement.body), statement.finalbody, [0]
@@ -5172,6 +5197,124 @@ def _render_statement(
                 f"{prefix}  Set {raise_temp} to halt using {message_temp}."
             )
             lines.extend(final_body_lines)
+            return lines
+        if len(statement.handlers) > 1:
+            try_else_flag = (
+                f"__ct_try_else_{statement.lineno}" if statement.orelse else None
+            )
+            lines: list[str] = []
+            if try_else_flag:
+                lines.append(f"{prefix}Set {try_else_flag} to false.")
+            prelude_lines: list[str] = []
+            handler_specs: list[
+                tuple[str | None, str | None, list[str]]
+            ] = []
+            for handler_index, handler in enumerate(statement.handlers):
+                type_text: str | None = None
+                if handler.type is not None:
+                    rendered_type = _render_exception_type_expression(
+                        handler.type,
+                        prefix,
+                        local_function_signatures,
+                        f"__ct_exc_type_{statement.lineno}_{handler_index}",
+                    )
+                    if rendered_type is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "Only simple exception type names are supported in except handlers.",
+                        )
+                        return None
+                    type_prelude, type_text = rendered_type
+                    prelude_lines.extend(type_prelude)
+                handler_binding = handler.name
+                if handler_binding is None and any(
+                    isinstance(bare_candidate, ast.Raise)
+                    and bare_candidate.exc is None
+                    for handler_child in handler.body
+                    for bare_candidate in ast.walk(handler_child)
+                ):
+                    handler_binding = f"__ct_handler_{handler.lineno}"
+                handler_lines: list[str] = []
+                previous_handler_error = _HANDLER_ERROR_NAME
+                _HANDLER_ERROR_NAME = handler_binding
+                try:
+                    for child in handler.body:
+                        rendered_child = _render_statement(
+                            statement=child,
+                            unsupported=unsupported,
+                            indent=indent + 1,
+                            in_function=in_function,
+                            local_function_signatures=local_function_signatures,
+                        )
+                        if rendered_child is None:
+                            continue
+                        handler_lines.extend(rendered_child)
+                finally:
+                    _HANDLER_ERROR_NAME = previous_handler_error
+                if not handler_lines:
+                    handler_lines.append(
+                        f"{prefix}  Set __ct_noop_{handler.lineno} to 0."
+                    )
+                handler_specs.append(
+                    (type_text, handler_binding, handler_lines)
+                )
+            lines.extend(prelude_lines)
+            try_lines: list[str] = []
+            for child in statement.body:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent + 1,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                try_lines.extend(rendered_child)
+            if not try_lines:
+                try_lines.append(
+                    f"{prefix}  Set __ct_noop_{statement.lineno} to 0."
+                )
+            if try_else_flag:
+                try_lines.append(f"{prefix}  Set {try_else_flag} to true.")
+            lines.append(f"{prefix}Try:")
+            lines.extend(try_lines)
+            for type_text, handler_binding, handler_lines in handler_specs:
+                if type_text is None:
+                    if handler_binding:
+                        lines.append(
+                            f"{prefix}Otherwise with {handler_binding}:"
+                        )
+                    else:
+                        lines.append(f"{prefix}Otherwise:")
+                else:
+                    header = f"{prefix}Otherwise on {type_text}"
+                    if handler_binding:
+                        header += f" with {handler_binding}"
+                    lines.append(header + ":")
+                lines.extend(handler_lines)
+            if try_else_flag:
+                lines.append(
+                    f"{prefix}If check any using [{try_else_flag}]:"
+                )
+                else_lines: list[str] = []
+                for child in statement.orelse:
+                    rendered_child = _render_statement(
+                        statement=child,
+                        unsupported=unsupported,
+                        indent=indent + 1,
+                        in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if rendered_child is None:
+                        continue
+                    else_lines.extend(rendered_child)
+                if not else_lines:
+                    else_lines.append(
+                        f"{prefix}  Set __ct_noop_{statement.lineno}_else to 0."
+                    )
+                lines.extend(else_lines)
             return lines
         if len(statement.handlers) != 1:
             _add_unsupported(

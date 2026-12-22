@@ -15,6 +15,7 @@ EXAMPLES = (
     "examples/foundations/repeat_while_break_continue.ct",
     "examples/foundations/checked_byte.ct",
     "examples/foundations/try_otherwise_with_error.ct",
+    "examples/foundations/try_multi_handler.ct",
     "examples/literals/reverse_collections_and_text.ct",
     "examples/interop/stdlib_new_interop.ct",
     "examples/literals/property_assignment.ct",
@@ -66,6 +67,15 @@ def test_new_feature_examples_demonstrate() -> None:
 
     reverse = _load("examples/literals/reverse_collections_and_text.ct")
     assert reverse["build_report"]([1, 2], 5) == "has=True"
+
+    multi = _load("examples/foundations/try_multi_handler.ct")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        multi["main"]()
+    lines = out.getvalue().splitlines()
+    assert lines[0] == "key"
+    assert "division by zero" in lines[1]
+    assert lines[2] == "ok"
 
     stdlib = _load("examples/interop/stdlib_new_interop.ct")
     assert stdlib["digest_text"]("hi") == hashlib.sha256(b"hi").hexdigest()

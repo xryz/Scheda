@@ -634,24 +634,38 @@ class TypeChecker:
                 )
                 if current_return is not None:
                     try_return_types.append(current_return)
-            otherwise_env = env.copy()
-            if statement.error_name is not None:
-                otherwise_env[statement.error_name] = "string"
-            otherwise_return_types: list[str] = []
-            for child in statement.otherwise_body:
-                current_return = self._check_statement(
-                    child,
-                    otherwise_env,
-                    functions,
-                    loaded_libraries,
-                )
-                if current_return is not None:
-                    otherwise_return_types.append(current_return)
-            exclude = {statement.error_name} if statement.error_name is not None else set()
-            self._merge_branch_envs(env, [try_env, otherwise_env], exclude=exclude)
+            handler_entries = (
+                [
+                    (handler.type_expression, handler.error_name, handler.body)
+                    for handler in statement.handlers
+                ]
+                if statement.handlers
+                else [(None, statement.error_name, statement.otherwise_body)]
+            )
+            branch_envs = [try_env]
+            all_return_types = list(try_return_types)
+            exclude: set[str] = set()
+            for type_expression, error_name, handler_body in handler_entries:
+                if type_expression is not None:
+                    self._check_expression(type_expression, env, functions)
+                handler_env = env.copy()
+                if error_name is not None:
+                    handler_env[error_name] = "string"
+                    exclude.add(error_name)
+                for child in handler_body:
+                    current_return = self._check_statement(
+                        child,
+                        handler_env,
+                        functions,
+                        loaded_libraries,
+                    )
+                    if current_return is not None:
+                        all_return_types.append(current_return)
+                branch_envs.append(handler_env)
+            self._merge_branch_envs(env, branch_envs, exclude=exclude)
             return self._merge_optional_return_types(
-                try_return_types,
-                otherwise_return_types,
+                all_return_types,
+                [],
                 statement.span,
             )
         if isinstance(statement, nodes.WithStatement):

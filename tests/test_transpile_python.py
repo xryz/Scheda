@@ -306,21 +306,24 @@ def test_transpile_python_source_supports_try_and_with() -> None:
     assert "  Otherwise with error:" in result.cleartext
 
 
-def test_transpile_python_source_rejects_try_finally_and_multiple_handlers() -> None:
+def test_transpile_python_source_rejects_nested_finally_exit() -> None:
     result = transpile_python_source(
-        "try:\n"
+        "def run():\n"
         "    value = 1\n"
-        "except ValueError:\n"
-        "    value = 2\n"
-        "except TypeError:\n"
-        "    value = 3\n"
-        "finally:\n"
-        "    value = 4\n"
+        "    try:\n"
+        "        try:\n"
+        "            return value\n"
+        "        finally:\n"
+        "            value = 2\n"
+        "    finally:\n"
+        "        value = 3\n"
     )
 
     assert result.unsupported
-    messages = " ".join(item.message for item in result.unsupported)
-    assert "exactly one except handler" in messages
+    assert any(
+        "nested finally exits" in pattern.message
+        for pattern in result.unsupported
+    )
 
 
 def test_transpile_python_source_supports_procedure_without_return() -> None:
@@ -5452,3 +5455,54 @@ def test_transpile_python_source_accepts_contextmanager_decorator() -> None:
         'Decorate module attribute using "contextlib" and "contextmanager".'
         in result.cleartext
     )
+
+
+def test_transpile_python_source_lowers_multi_handler_try() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(mode):\n"
+        "    value = \"start\"\n"
+        "    try:\n"
+        "        if mode == \"zero\":\n"
+        "            value = 1 / 0\n"
+        "        elif mode == \"key\":\n"
+        "            value = {}[\"missing\"]\n"
+        "        else:\n"
+        "            value = \"ok\"\n"
+        "    except ZeroDivisionError:\n"
+        "        value = \"zero\"\n"
+        "    except (KeyError, IndexError):\n"
+        "        value = \"group\"\n"
+        "    else:\n"
+        "        value += \":else\"\n"
+        "    return value\n"
+        "\n"
+        "def run_finally(mode):\n"
+        "    value = \"start\"\n"
+        "    try:\n"
+        "        if mode == \"zero\":\n"
+        "            value = 1 / 0\n"
+        "        else:\n"
+        "            value = \"ok\"\n"
+        "    except ZeroDivisionError:\n"
+        "        value = \"zero\"\n"
+        "    except KeyError:\n"
+        "        value = \"group\"\n"
+        "    finally:\n"
+        "        value += \":fin\"\n"
+        "    return value\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Otherwise on class value using \"ZeroDivisionError\":" in result.cleartext
+    assert "Otherwise on tuple from using [" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]("zero") == "zero"
+    assert namespace["run"]("key") == "group"
+    assert namespace["run"]("ok") == "ok:else"
+    assert namespace["run_finally"]("zero") == "zero:fin"
+    assert namespace["run_finally"]("ok") == "ok:fin"

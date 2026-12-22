@@ -136,10 +136,18 @@ class IRContinue(IRNode):
 
 
 @dataclass(frozen=True)
+class IRTryHandler(IRNode):
+    type_expression: IRExpression | None
+    error_name: str | None
+    body: list[IRStatement]
+
+
+@dataclass(frozen=True)
 class IRTry(IRNode):
     try_body: list[IRStatement]
     otherwise_body: list[IRStatement]
     error_name: str | None = None
+    handlers: list[IRTryHandler] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -397,7 +405,11 @@ class IRLowerer:
                 names.update(self._collect_assigned_names(statement.body))
             elif isinstance(statement, ast.TryStatement):
                 names.update(self._collect_assigned_names(statement.try_body))
-                names.update(self._collect_assigned_names(statement.otherwise_body))
+                if statement.handlers:
+                    for handler in statement.handlers:
+                        names.update(self._collect_assigned_names(handler.body))
+                else:
+                    names.update(self._collect_assigned_names(statement.otherwise_body))
         return names
 
     def _new_node_id(self, kind: str, span: SourceSpan) -> str:
@@ -605,6 +617,33 @@ class IRLowerer:
                 node_id=self._new_node_id("repeat", statement.span),
             )
         if isinstance(statement, ast.TryStatement):
+            if statement.handlers:
+                handlers = [
+                    IRTryHandler(
+                        type_expression=(
+                            self._lower_expression(handler.type_expression)
+                            if handler.type_expression is not None
+                            else None
+                        ),
+                        error_name=handler.error_name,
+                        body=[
+                            self._lower_statement(child) for child in handler.body
+                        ],
+                        span=handler.span,
+                        node_id=self._new_node_id("try_handler", handler.span),
+                    )
+                    for handler in statement.handlers
+                ]
+                return IRTry(
+                    try_body=[
+                        self._lower_statement(child) for child in statement.try_body
+                    ],
+                    otherwise_body=[],
+                    error_name=None,
+                    handlers=handlers,
+                    span=statement.span,
+                    node_id=self._new_node_id("try", statement.span),
+                )
             return IRTry(
                 try_body=[self._lower_statement(child) for child in statement.try_body],
                 otherwise_body=[
@@ -922,6 +961,21 @@ def _serialize_statement_or_program(node: IRProgram | IRStatement) -> dict:
         ]
         if node.error_name is not None:
             payload["error_name"] = node.error_name
+        if node.handlers:
+            payload["handlers"] = [
+                {
+                    "type_expression": (
+                        _serialize_expression(handler.type_expression)
+                        if handler.type_expression is not None else None
+                    ),
+                    "error_name": handler.error_name,
+                    "body": [
+                        _serialize_statement_or_program(stmt)
+                        for stmt in handler.body
+                    ],
+                }
+                for handler in node.handlers
+            ]
         return payload
     if isinstance(node, IRWith):
         payload["kind"] = "with"

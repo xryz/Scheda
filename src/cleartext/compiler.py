@@ -827,8 +827,15 @@ def _collect_called_names_in_statement(statement: nodes.Statement, called: set[s
     if isinstance(statement, nodes.TryStatement):
         for child in statement.try_body:
             _collect_called_names_in_statement(child, called)
-        for child in statement.otherwise_body:
-            _collect_called_names_in_statement(child, called)
+        if statement.handlers:
+            for handler in statement.handlers:
+                if handler.type_expression is not None:
+                    _collect_called_names_in_expression(handler.type_expression, called)
+                for child in handler.body:
+                    _collect_called_names_in_statement(child, called)
+        else:
+            for child in statement.otherwise_body:
+                _collect_called_names_in_statement(child, called)
         return
     if isinstance(statement, nodes.WithStatement):
         _collect_called_names_in_expression(statement.manager, called)
@@ -1079,8 +1086,15 @@ def _collect_call_names_in_statement(statement: nodes.Statement, names: set[str]
     if isinstance(statement, nodes.TryStatement):
         for child in statement.try_body:
             _collect_call_names_in_statement(child, names)
-        for child in statement.otherwise_body:
-            _collect_call_names_in_statement(child, names)
+        if statement.handlers:
+            for handler in statement.handlers:
+                if handler.type_expression is not None:
+                    _collect_call_names_in_expression(handler.type_expression, names)
+                for child in handler.body:
+                    _collect_call_names_in_statement(child, names)
+        else:
+            for child in statement.otherwise_body:
+                _collect_call_names_in_statement(child, names)
         return
     if isinstance(statement, nodes.WithStatement):
         _collect_call_names_in_expression(statement.manager, names)
@@ -1354,6 +1368,26 @@ def _rewrite_statement_call_names(
             ],
             span=statement.span,
             error_name=statement.error_name,
+            handlers=[
+                nodes.TryHandler(
+                    type_expression=(
+                        _rewrite_expression_call_names(
+                            handler.type_expression, rewrite_map, local_function_names
+                        )
+                        if handler.type_expression is not None
+                        else None
+                    ),
+                    error_name=handler.error_name,
+                    body=[
+                        _rewrite_statement_call_names(
+                            child, rewrite_map, local_function_names
+                        )
+                        for child in handler.body
+                    ],
+                    span=handler.span,
+                )
+                for handler in statement.handlers
+            ],
         )
     if isinstance(statement, nodes.WithStatement):
         return nodes.WithStatement(
@@ -1573,7 +1607,11 @@ class PythonBackend:
                     walk(statement.body)
                 elif isinstance(statement, ir.IRTry):
                     walk(statement.try_body)
-                    walk(statement.otherwise_body)
+                    if statement.handlers:
+                        for handler in statement.handlers:
+                            walk(handler.body)
+                    else:
+                        walk(statement.otherwise_body)
                 elif isinstance(statement, ir.IRWith):
                     walk(statement.body)
 
@@ -1665,8 +1703,17 @@ class PythonBackend:
         if isinstance(statement, ir.IRTry):
             for child in statement.try_body:
                 self._collect_statement_symbols(child, used)
-            for child in statement.otherwise_body:
-                self._collect_statement_symbols(child, used)
+            if statement.handlers:
+                for handler in statement.handlers:
+                    if handler.type_expression is not None:
+                        self._collect_expression_symbols(
+                            handler.type_expression, used
+                        )
+                    for child in handler.body:
+                        self._collect_statement_symbols(child, used)
+            else:
+                for child in statement.otherwise_body:
+                    self._collect_statement_symbols(child, used)
             return
         if isinstance(statement, ir.IRWith):
             self._collect_expression_symbols(statement.manager, used)
@@ -1858,12 +1905,40 @@ class PythonBackend:
         if isinstance(statement, ir.IRTry):
             lines = [f"{prefix}try:"]
             lines.extend(self._compile_block(statement.try_body, indent + 4))
-            if statement.error_name:
-                lines.append(f"{prefix}except Exception as __ct_error:")
-                lines.append(f"{prefix}    {statement.error_name} = str(__ct_error)")
+            if statement.handlers:
+                for handler in statement.handlers:
+                    if handler.type_expression is not None:
+                        exception_type = self._compile_expression(
+                            handler.type_expression
+                        )
+                        if handler.error_name:
+                            lines.append(
+                                f"{prefix}except {exception_type} as __ct_error:"
+                            )
+                            lines.append(
+                                f"{prefix}    {handler.error_name} = str(__ct_error)"
+                            )
+                        else:
+                            lines.append(f"{prefix}except {exception_type}:")
+                    elif handler.error_name:
+                        lines.append(f"{prefix}except Exception as __ct_error:")
+                        lines.append(
+                            f"{prefix}    {handler.error_name} = str(__ct_error)"
+                        )
+                    else:
+                        lines.append(f"{prefix}except Exception:")
+                    lines.extend(
+                        self._compile_block(handler.body, indent + 4)
+                    )
             else:
-                lines.append(f"{prefix}except Exception:")
-            lines.extend(self._compile_block(statement.otherwise_body, indent + 4))
+                if statement.error_name:
+                    lines.append(f"{prefix}except Exception as __ct_error:")
+                    lines.append(
+                        f"{prefix}    {statement.error_name} = str(__ct_error)"
+                    )
+                else:
+                    lines.append(f"{prefix}except Exception:")
+                lines.extend(self._compile_block(statement.otherwise_body, indent + 4))
             return lines
         if isinstance(statement, ir.IRWith):
             with_prefix = "async with" if statement.is_async else "with"
@@ -2103,6 +2178,19 @@ class PythonBackend:
         if isinstance(statement, ir.IRTry):
             if any(self._statement_uses_interop_guard(child) for child in statement.try_body):
                 return True
+            if statement.handlers:
+                for handler in statement.handlers:
+                    if (handler.type_expression is not None
+                            and self._expression_uses_interop_guard(
+                                handler.type_expression
+                            )):
+                        return True
+                    if any(
+                        self._statement_uses_interop_guard(child)
+                        for child in handler.body
+                    ):
+                        return True
+                return False
             return any(
                 self._statement_uses_interop_guard(child)
                 for child in statement.otherwise_body
@@ -2219,8 +2307,15 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
         if isinstance(statement, ir.IRTry):
             for child in statement.try_body:
                 visit_statement(child)
-            for child in statement.otherwise_body:
-                visit_statement(child)
+            if statement.handlers:
+                for handler in statement.handlers:
+                    if handler.type_expression is not None:
+                        visit_expression(handler.type_expression)
+                    for child in handler.body:
+                        visit_statement(child)
+            else:
+                for child in statement.otherwise_body:
+                    visit_statement(child)
             return
         if isinstance(statement, ir.IRWith):
             visit_expression(statement.manager)
@@ -2471,8 +2566,15 @@ def _collect_statement_references(statement: nodes.Statement, referenced: set[st
     if isinstance(statement, nodes.TryStatement):
         for child in statement.try_body:
             _collect_statement_references(child, referenced)
-        for child in statement.otherwise_body:
-            _collect_statement_references(child, referenced)
+        if statement.handlers:
+            for handler in statement.handlers:
+                if handler.type_expression is not None:
+                    _collect_expression_references(handler.type_expression, referenced)
+                for child in handler.body:
+                    _collect_statement_references(child, referenced)
+        else:
+            for child in statement.otherwise_body:
+                _collect_statement_references(child, referenced)
         return
     if isinstance(statement, nodes.WithStatement):
         _collect_expression_references(statement.manager, referenced)
@@ -2538,8 +2640,17 @@ def _collect_called_functions(statement: nodes.Statement, called: set[str]) -> N
     if isinstance(statement, nodes.TryStatement):
         for child in statement.try_body:
             _collect_called_functions(child, called)
-        for child in statement.otherwise_body:
-            _collect_called_functions(child, called)
+        if statement.handlers:
+            for handler in statement.handlers:
+                if handler.type_expression is not None:
+                    _collect_called_functions_in_expression(
+                        handler.type_expression, called
+                    )
+                for child in handler.body:
+                    _collect_called_functions(child, called)
+        else:
+            for child in statement.otherwise_body:
+                _collect_called_functions(child, called)
         return
     if isinstance(statement, nodes.WithStatement):
         _collect_called_functions_in_expression(statement.manager, called)
@@ -2693,8 +2804,15 @@ def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
         if isinstance(statement, ir.IRTry):
             for child in statement.try_body:
                 visit_statement(child)
-            for child in statement.otherwise_body:
-                visit_statement(child)
+            if statement.handlers:
+                for handler in statement.handlers:
+                    if handler.type_expression is not None:
+                        visit_expression(handler.type_expression)
+                    for child in handler.body:
+                        visit_statement(child)
+            else:
+                for child in statement.otherwise_body:
+                    visit_statement(child)
             return
         if isinstance(statement, ir.IRWith):
             visit_expression(statement.manager)

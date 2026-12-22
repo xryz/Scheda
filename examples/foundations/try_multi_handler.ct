@@ -1,0 +1,29 @@
+using core.
+using io.
+using stdlib.
+
+# Try with multiple typed Otherwise handlers plus a final generic fallback.
+To classify:
+  expect mode as string.
+  Set result to "none".
+  Try:
+    If mode is equal to "key":
+      Set value to { }["missing"].
+    Otherwise:
+      If mode is equal to "zero":
+        Set value to 10 divided by 0.
+      Otherwise:
+        Set value to 1.
+    Set result to "ok".
+  Otherwise on class value using "KeyError":
+    Set result to "key".
+  Otherwise on class value using "ZeroDivisionError" with problem:
+    Set result to problem.
+  Otherwise:
+    Set result to "other".
+  return result.
+
+To main:
+  Show classify using "key".
+  Show classify using "zero".
+  Show classify using "plain".

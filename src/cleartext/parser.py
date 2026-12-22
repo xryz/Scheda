@@ -766,24 +766,77 @@ class Parser:
             raise syntax_error("Expected `Try:`.", line.span)
         try_indent = self._require_child_indent(indent, line)
         try_body = self._parse_block(try_indent)
+        hand_line_re = re.compile(
+            r"Otherwise(?: on .+| with [A-Za-z_][A-Za-z0-9_]*)?:"
+        )
         if (
             self._at_end()
             or self._peek().indent != indent
-            or re.fullmatch(r"Otherwise(?: with [A-Za-z_][A-Za-z0-9_]*)?:", self._peek().text) is None
+            or hand_line_re.fullmatch(self._peek().text) is None
         ):
             raise syntax_error("`Try` requires an `Otherwise:` block.", line.span)
-        otherwise_line = self._advance()
-        error_name = None
-        m = re.fullmatch(r"Otherwise with ([A-Za-z_][A-Za-z0-9_]*):", otherwise_line.text)
-        if m:
-            error_name = m.group(1)
-        otherwise_indent = self._require_child_indent(indent, otherwise_line)
-        otherwise_body = self._parse_block(otherwise_indent)
+        handlers: list[nodes.TryHandler] = []
+        while (
+            not self._at_end()
+            and self._peek().indent == indent
+            and hand_line_re.fullmatch(self._peek().text) is not None
+        ):
+            otherwise_line = self._advance()
+            type_expression = None
+            error_name = None
+            generic_match = re.fullmatch(
+                r"Otherwise(?: with ([A-Za-z_][A-Za-z0-9_]*))?:",
+                otherwise_line.text,
+            )
+            if generic_match:
+                error_name = generic_match.group(1)
+            else:
+                named_match = re.fullmatch(
+                    r"Otherwise on (.+) with ([A-Za-z_][A-Za-z0-9_]*):",
+                    otherwise_line.text,
+                )
+                plain_match = re.fullmatch(
+                    r"Otherwise on (.+):",
+                    otherwise_line.text,
+                )
+                if named_match:
+                    type_text = named_match.group(1)
+                    error_name = named_match.group(2)
+                elif plain_match:
+                    type_text = plain_match.group(1)
+                else:
+                    raise syntax_error(
+                        "Expected `Otherwise:`, `Otherwise with name:`, "
+                        "`Otherwise on type:`, or `Otherwise on type with name:`.",
+                        otherwise_line.span,
+                    )
+                type_expression = self._parse_expression(
+                    type_text,
+                    self._span_for(otherwise_line, type_text),
+                )
+            otherwise_indent = self._require_child_indent(indent, otherwise_line)
+            otherwise_body = self._parse_block(otherwise_indent)
+            handlers.append(
+                nodes.TryHandler(
+                    type_expression=type_expression,
+                    error_name=error_name,
+                    body=otherwise_body,
+                    span=otherwise_line.span,
+                )
+            )
+        if len(handlers) == 1 and handlers[0].type_expression is None:
+            return nodes.TryStatement(
+                try_body=try_body,
+                otherwise_body=handlers[0].body,
+                span=line.span,
+                error_name=handlers[0].error_name,
+            )
         return nodes.TryStatement(
             try_body=try_body,
-            otherwise_body=otherwise_body,
+            otherwise_body=[],
             span=line.span,
-            error_name=error_name,
+            error_name=None,
+            handlers=handlers,
         )
 
     def _parse_with(self, indent: int) -> nodes.WithStatement:

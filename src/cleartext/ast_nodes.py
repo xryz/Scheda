@@ -139,10 +139,18 @@ class ContinueStatement(Node):
 
 
 @dataclass(frozen=True)
+class TryHandler(Node):
+    type_expression: Expression | None
+    error_name: str | None
+    body: list[Statement]
+
+
+@dataclass(frozen=True)
 class TryStatement(Node):
     try_body: list[Statement]
     otherwise_body: list[Statement]
     error_name: str | None = None
+    handlers: list[TryHandler] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
