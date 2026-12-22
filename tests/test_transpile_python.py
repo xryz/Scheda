@@ -6555,3 +6555,31 @@ def test_transpile_python_source_lowers_dataclass_post_init_and_kw_only() -> Non
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == ["a", 3]
     assert namespace["run2"]() == [2.5, 4]
+
+
+def test_transpile_python_source_lowers_multiple_class_attribute_assignments() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def make_pair():\n"
+        "    return (\"e\", \"f\")\n"
+        "class C:\n"
+        "    a = b = 3\n"
+        "    c, d = \"x\", \"y\"\n"
+        "    e, f = make_pair()\n"
+        "    start = stop = lambda self: None\n"
+        "    def value(self):\n"
+        "        return self.start()\n"
+        "def run():\n"
+        "    c = C()\n"
+        "    return [c.a, c.b, c.c, c.d, c.e, c.f, c.value(), c.stop()]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Field a as unknown, default 3." in result.cleartext
+    assert "Field b as unknown, default 3." in result.cleartext
+    assert "To start:" in result.cleartext
+    assert "To stop:" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [3, 3, "x", "y", "e", "f", None, None]

@@ -3774,6 +3774,7 @@ def _render_class_statement(
     defaults: dict[str, ast.expr] = {}
     dataclass_defaults: dict[str, str | None] = {}
     field_order: list[str] = []
+    field_default_sources: dict[str, ast.expr] = {}
     static_members: set[str] = set()
     property_members: set[str] = set()
     class_method_members: set[str] = set()
@@ -3797,24 +3798,92 @@ def _render_class_statement(
                 and child.targets[0].id == "__slots__"):
             continue
         if isinstance(child, ast.Assign):
-            if len(child.targets) != 1 or not isinstance(child.targets[0], ast.Name):
+            target_names: list[str] = []
+            tuple_target_index: dict[str, int] = {}
+            if all(isinstance(target, ast.Name) for target in child.targets):
+                target_names = [target.id for target in child.targets]
+            elif (len(child.targets) == 1
+                  and isinstance(child.targets[0], (ast.Tuple, ast.List))
+                  and all(isinstance(element, ast.Name)
+                          for element in child.targets[0].elts)):
+                target_names = [element.id for element in child.targets[0].elts]
+                tuple_target_index = {
+                    element.id: index
+                    for index, element in enumerate(child.targets[0].elts)
+                }
+            else:
                 _add_unsupported(
                     unsupported,
                     child,
                     "Class attribute assignment is not in the supported Python subset.",
                 )
                 return None
-            target_name = child.targets[0].id
-            if target_name.startswith("__") and target_name.endswith("__"):
-                _add_unsupported(
-                    unsupported,
-                    child,
-                    "Class special attributes are not supported in transpile subset.",
-                )
-                return None
-            if target_name not in field_order:
-                field_order.append(target_name)
-            defaults[target_name] = child.value
+            for target_name in target_names:
+                if target_name.startswith("__") and target_name.endswith("__"):
+                    _add_unsupported(
+                        unsupported,
+                        child,
+                        "Class special attributes are not supported in transpile subset.",
+                    )
+                    return None
+            lambda_value = child.value if isinstance(child.value, ast.Lambda) else None
+            lambda_args = lambda_value.args if lambda_value is not None else None
+            if (lambda_value is not None
+                    and lambda_args is not None
+                    and not lambda_args.posonlyargs
+                    and not lambda_args.kwonlyargs
+                    and lambda_args.vararg is None
+                    and lambda_args.kwarg is None
+                    and not lambda_args.defaults
+                    and len(lambda_args.args) == 1
+                    and lambda_args.args[0].arg == "self"):
+                for target_name in target_names:
+                    method_node = ast.FunctionDef(
+                        name=target_name,
+                        args=ast.arguments(
+                            posonlyargs=[],
+                            args=[ast.arg(arg="self")],
+                            kwonlyargs=[],
+                            kw_defaults=[],
+                            defaults=[],
+                            vararg=None,
+                            kwarg=None,
+                        ),
+                        body=[ast.Return(value=lambda_value.body)],
+                        decorator_list=[],
+                        returns=None,
+                    )
+                    ast.copy_location(method_node, child)
+                    ast.fix_missing_locations(method_node)
+                    members.append(method_node)
+                continue
+            for target_name in target_names:
+                if target_name not in field_order:
+                    field_order.append(target_name)
+            if tuple_target_index:
+                if (isinstance(child.value, (ast.Tuple, ast.List))
+                        and len(child.value.elts) == len(target_names)
+                        and not any(
+                            isinstance(element, ast.Starred)
+                            for element in child.value.elts
+                        )):
+                    for target_name, index in tuple_target_index.items():
+                        defaults[target_name] = child.value.elts[index]
+                else:
+                    source_temp = f"_ct_class_unpack_{child.lineno}_{child.col_offset}"
+                    field_default_sources[source_temp] = child.value
+                    for target_name, index in tuple_target_index.items():
+                        subscript = ast.Subscript(
+                            value=ast.Name(id=source_temp, ctx=ast.Load()),
+                            slice=ast.Constant(value=index),
+                            ctx=ast.Load(),
+                        )
+                        ast.copy_location(subscript, child)
+                        ast.fix_missing_locations(subscript)
+                        defaults[target_name] = subscript
+            else:
+                for target_name in target_names:
+                    defaults[target_name] = child.value
             continue
         if isinstance(child, ast.AnnAssign):
             if not isinstance(child.target, ast.Name) or child.simple == 0:
@@ -3970,6 +4039,31 @@ def _render_class_statement(
     for checked_base_name in base_names:
         if checked_base_name in _CLASS_MEMBER_FIELDS:
             inherited_field_names |= _CLASS_MEMBER_FIELDS[checked_base_name]
+    for source_temp, source_expr in field_default_sources.items():
+        lowered_source = _render_expression_with_prelude(
+            statement=statement,
+            expression=source_expr,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_source is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Class attribute assignment is not in the supported Python subset.",
+            )
+            return None
+        source_prelude, source_text = lowered_source
+        field_prelude_lines.extend(source_prelude)
+        source_value_temp = f"{source_temp}_value"
+        field_prelude_lines.append(
+            f"{prefix}Set {source_value_temp} to {source_text}."
+        )
+        field_prelude_lines.append(
+            f"{prefix}Set {source_temp} to list from using {source_value_temp}."
+        )
     for field_name in field_order:
         if field_name in inherited_field_names:
             continue
