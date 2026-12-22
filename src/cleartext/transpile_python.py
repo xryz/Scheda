@@ -2515,6 +2515,12 @@ def transpile_python_source(
     _SOCKET_NAMES.update(_collect_socket_names(tree))
     _CELL_NAMES.clear()
     _CELL_NAMES.update(_collect_global_cell_names(tree))
+    module_assigned_names: set[str] = set()
+    _collect_module_assigned_names(tree.body, module_assigned_names)
+    if _CELL_NAMES - module_assigned_names:
+        imported_libraries = tuple(
+            sorted(set(imported_libraries) | {"reverse"})
+        )
     _analyze_local_nonlocal_cells(tree)
     _ACTIVE_CELL_NAMES.clear()
     _ACTIVE_CELL_NAMES.update(_CELL_NAMES)
@@ -2661,6 +2667,8 @@ def transpile_python_source(
     using_lines = _build_using_lines(imported_libraries)
     module_use_lines = tuple(f"use {name}." for name in _PROJECT_MODULE_USES)
     lines: list[str] = [*using_lines, *module_use_lines, ""]
+    for unbound_cell_name in sorted(_CELL_NAMES - module_assigned_names):
+        lines.append(f"Set {unbound_cell_name} to [nil].")
 
     for statement in tree.body:
         rendered = _render_statement(
@@ -4748,9 +4756,7 @@ def _collect_global_cell_names(tree: ast.Module) -> set[str]:
             declared_globals.update(node.names)
     if not declared_globals:
         return set()
-    module_assigned: set[str] = set()
-    _collect_module_assigned_names(tree.body, module_assigned)
-    return declared_globals & module_assigned
+    return declared_globals
 
 
 def _function_active_cell_names(function_node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:

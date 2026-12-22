@@ -6864,3 +6864,22 @@ def test_transpile_python_source_supports_numpy_dynamic_module_attributes() -> N
             sys.modules.pop("numpy", None)
         else:
             sys.modules["numpy"] = previous
+
+
+def test_transpile_python_source_lowers_globals_without_module_assignment() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def setit():\n"
+        "    global X\n"
+        "    X = 5\n"
+        "def read():\n"
+        "    return X\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Set X to [nil]." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    namespace["setit"]()
+    assert namespace["read"]() == 5
