@@ -8259,6 +8259,25 @@ def _render_statement(
             and exc.func.id not in {"SystemExit", "KeyboardInterrupt", "GeneratorExit"}
             and not exc.keywords
         ):
+            lowered_raise_expression = _render_expression_with_prelude(
+                statement=statement, expression=exc, prefix=prefix, indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_raise_expression is not None:
+                raise_prelude, raise_value_text = lowered_raise_expression
+                raise_value_temp = f"__ct_raise_value_{statement.lineno}"
+                raise_expression_temp = f"__ct_raise_{statement.lineno}"
+                expression_raise_lines: list[str] = [*cause_lines, *raise_prelude]
+                if _has_nesting_hazard(raise_value_text) or " " in raise_value_text:
+                    expression_raise_lines.append(
+                        f"{prefix}Set {raise_value_temp} to {raise_value_text}."
+                    )
+                    raise_value_text = raise_value_temp
+                expression_raise_lines.append(
+                    f"{prefix}Set {raise_expression_temp} to raise error value using {raise_value_text}."
+                )
+                return expression_raise_lines
             _add_unsupported(
                 unsupported,
                 statement,

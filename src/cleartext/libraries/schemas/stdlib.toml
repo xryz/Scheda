@@ -321,6 +321,12 @@ def _ct_builtin_error(name, arguments):
     return factory(*list(arguments))
 
 
+def _ct_raise_exception(value):
+    if isinstance(value, BaseException):
+        raise value
+    raise ValueError(str(value))
+
+
 def _ct_resolved_path(value, strict):
     return str(pathlib.Path(value).resolve(strict=strict))
 
@@ -4442,6 +4448,17 @@ return_type = "unknown"
 python_expression = '_ct_builtin_error({arg0}, {arg1})'
 
 # --- Python module story (2026-12-21): os.walk/lstat/fspath, json options map, sys.path, resolve strict, replace all ---
+
+[[functions]]
+source_name = "raise error value"
+category = "module story"
+concepts = ["raise an exception value"]
+keywords = ["raise", "error", "exception"]
+examples = ["Set never to raise error value using err."]
+symbol_name = "stdlib.raise_error_value"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "_ct_raise_exception({arg0})"
 
 [[functions]]
 source_name = "walk directory"

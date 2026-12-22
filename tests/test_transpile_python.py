@@ -6727,3 +6727,43 @@ def test_transpile_python_source_lowers_class_new_and_init_subclass_hooks() -> N
     assert namespace["run"]() == [
         "hello", "e", "v", "d", "X", "", False, 6,
     ]
+
+
+def test_transpile_python_source_lowers_general_raise_expressions() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def pick(mode, last_error):\n"
+        "    if mode == \"or\":\n"
+        "        raise last_error or ValueError(\"bad\")\n"
+        "    if mode == \"ternary\":\n"
+        "        raise last_error if last_error else RuntimeError(\"bad\")\n"
+        "    if mode == \"ki\":\n"
+        "        raise KeyboardInterrupt()\n"
+        "    return \"ok\"\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "raise error value using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["pick"]("none", None) == "ok"
+    for mode in ("or", "ternary"):
+        try:
+            namespace["pick"](mode, None)
+        except RuntimeError as error:
+            assert "bad" in str(error)
+        else:
+            raise AssertionError("expected RuntimeError")
+    try:
+        namespace["pick"]("ki", None)
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("expected KeyboardInterrupt")
+    try:
+        namespace["pick"]("or", ValueError("seed"))
+    except RuntimeError as error:
+        assert "seed" in str(error)
+    else:
+        raise AssertionError("expected RuntimeError")
