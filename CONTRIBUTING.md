@@ -49,3 +49,11 @@ Examples are part of the product surface.
 - Use `Public beta feedback` issue template for install/docs/syntax friction from real beta use.
 - For design proposals, link relevant docs in `docs/` and describe tradeoffs explicitly.
 - Breaking-change proposals must include migration notes and align to `docs/migration-policy.md`.
+
+
+## Licence and sign-off
+
+ClearText is licensed under the Apache License, Version 2.0 (see `LICENSE`). By submitting a pull
+request you agree that your contribution is licensed under those terms, and you certify it as your
+own work — sign off each commit with `git commit -s` (Developer Certificate of Origin,
+https://developercertificate.org).
