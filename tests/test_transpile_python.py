@@ -6657,3 +6657,27 @@ def test_transpile_python_source_lowers_while_else_blocks() -> None:
     assert namespace["run"]("first") == "broke:1"
     assert namespace["nested"]("inner") == "else:2"
     assert namespace["nested"]("outer") == "broke:3"
+
+
+def test_transpile_python_source_lowers_slice_assignment_targets() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run():\n"
+        "    data = list(\"abcdef\")\n"
+        "    i = 4\n"
+        "    data[i - 3:i] = [\"0\", \"0\", \"0\"]\n"
+        "    items = [\"a\", \"b\", \"c\"]\n"
+        "    items[1:1] = [\"x\", \"y\"]\n"
+        "    items[0:2] = [\"z\"]\n"
+        "    buf = list(\"hello\")\n"
+        "    buf[1:4] = \" \" * 3\n"
+        "    return [\"\".join(data), items, \"\".join(buf)]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Call set slice entries using data," in result.cleartext
+    assert "Call set slice entries using items, 1, 1, nil," in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["a000ef", ["z", "y", "b", "c"], "h   o"]

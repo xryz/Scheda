@@ -5897,12 +5897,59 @@ def _render_statement(
                         *prelude,
                         f"{prefix}Call replace all entries using {collection_name}, {expression}.",
                     ]
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Slice assignment targets are not supported in the ClearText subset.",
-                )
-                return None
+                slice_bounds: list[str] = []
+                for bound_index, bound_node in enumerate((
+                    target.slice.lower, target.slice.upper, target.slice.step,
+                )):
+                    if bound_node is None:
+                        slice_bounds.append("nil")
+                        continue
+                    rendered_bound = _render_expression(
+                        bound_node, local_function_signatures
+                    )
+                    bound_prelude: list[str] = []
+                    if rendered_bound is None or _has_nesting_hazard(rendered_bound):
+                        lowered_bound = _render_expression_with_prelude(
+                            statement=statement, expression=bound_node,
+                            prefix=prefix, indent=indent,
+                            in_function=in_function,
+                            local_function_signatures=local_function_signatures,
+                        )
+                        if lowered_bound is None:
+                            _add_unsupported(
+                                unsupported,
+                                statement,
+                                "Slice assignment targets are not supported in the ClearText subset.",
+                            )
+                            return None
+                        bound_prelude, rendered_bound = lowered_bound
+                    if _has_nesting_hazard(rendered_bound) or " " in rendered_bound:
+                        bound_temp = (
+                            f"__ct_slice_bound_{statement.lineno}_{statement.col_offset}_{bound_index}"
+                        )
+                        bound_prelude = [
+                            *bound_prelude,
+                            f"{prefix}Set {bound_temp} to {rendered_bound}.",
+                        ]
+                        rendered_bound = bound_temp
+                    prelude = [*prelude, *bound_prelude]
+                    slice_bounds.append(rendered_bound)
+                slice_container = collection_name
+                if collection_name in _ACTIVE_CELL_NAMES and collection_name in _CELL_NAMES:
+                    cell_base_temp = (
+                        f"__ct_cell_base_{statement.lineno}_{statement.col_offset}"
+                    )
+                    prelude = [
+                        *prelude,
+                        f"{prefix}Set {cell_base_temp} to item at using {collection_name} and 0.",
+                    ]
+                    slice_container = cell_base_temp
+                return [
+                    *prelude,
+                    f"{prefix}Call set slice entries using {slice_container}, "
+                    + ", ".join(slice_bounds)
+                    + f", and {expression}.",
+                ]
             lowered_index = _lower_subscript_index_expression(
                 statement=statement, index_node=target.slice, prefix=prefix,
                 indent=indent, in_function=in_function,

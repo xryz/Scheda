@@ -286,6 +286,10 @@ def _ct_replace_all(container, values):
     container[:] = values
 
 
+def _ct_set_slice(container, lower, upper, step, values):
+    container[slice(lower, upper, step)] = values
+
+
 def _ct_call_method(receiver, name, arguments):
     return getattr(receiver, name)(*list(arguments))
 
@@ -4461,6 +4465,17 @@ symbol_name = "stdlib.resolved_path_strict"
 parameter_types = ["unknown", "boolean"]
 return_type = "string"
 python_expression = '_ct_resolved_path({arg0}, {arg1})'
+
+[[functions]]
+source_name = "set slice entries"
+category = "module story"
+concepts = ["sequence partial slice assignment"]
+keywords = ["list", "slice", "assign", "replace"]
+examples = ["Call set slice entries using values, 0, 2, nil, and [1]."]
+symbol_name = "stdlib.set_slice_entries"
+parameter_types = ["unknown", "unknown", "unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_set_slice({arg0}, {arg1}, {arg2}, {arg3}, {arg4})"
 
 [[functions]]
 source_name = "replace all entries"
