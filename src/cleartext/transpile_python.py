@@ -4885,6 +4885,38 @@ def _is_typing_only_alias_statement(statement: ast.stmt) -> bool:
     return False
 
 
+def _inject_for_else_break_flags(statements: list[ast.stmt], flag_name: str) -> list[ast.stmt]:
+    rewritten: list[ast.stmt] = []
+    for child in statements:
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            rewritten.append(child)
+            continue
+        if isinstance(child, ast.Break):
+            assign = ast.Assign(
+                targets=[ast.Name(id=flag_name, ctx=ast.Store())],
+                value=ast.Constant(value=False),
+            )
+            ast.copy_location(assign, child)
+            ast.fix_missing_locations(assign)
+            rewritten.append(assign)
+            rewritten.append(child)
+            continue
+        if isinstance(child, (ast.For, ast.AsyncFor, ast.While)):
+            rewritten.append(child)
+            continue
+        for field in ("body", "orelse", "finalbody"):
+            value = getattr(child, field, None)
+            if value and isinstance(value, list) and isinstance(value[0], ast.stmt):
+                setattr(child, field, _inject_for_else_break_flags(value, flag_name))
+        handlers = getattr(child, "handlers", None)
+        if handlers:
+            for handler in handlers:
+                if handler.body:
+                    handler.body = _inject_for_else_break_flags(handler.body, flag_name)
+        rewritten.append(child)
+    return rewritten
+
+
 def _render_statement(
     *,
     statement: ast.stmt,
@@ -6023,10 +6055,13 @@ def _render_statement(
                 )
                 return None
             loop_prelude, collection = lowered_iter
-        lines = [
-            *loop_prelude,
-            f"{prefix}{async_for_prefix} for each {loop_target} in {collection}:",
-        ]
+        for_else_flag: str | None = None
+        lines: list[str] = [*loop_prelude]
+        if statement.orelse:
+            for_else_flag = f"__ct_for_else_{statement.lineno}_{statement.col_offset}"
+            lines.append(f"{prefix}Set {for_else_flag} to true.")
+            statement.body = _inject_for_else_break_flags(statement.body, for_else_flag)
+        lines.append(f"{prefix}{async_for_prefix} for each {loop_target} in {collection}:")
         body_lines: list[str] = []
         if flat_unpack_names is not None:
             for index, name in enumerate(flat_unpack_names):
@@ -6069,11 +6104,48 @@ def _render_statement(
             body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
         if statement.orelse:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "For-loop else blocks are not supported.",
+            if for_else_flag is None:
+                return lines
+            guard_expression = ast.Compare(
+                left=ast.Name(id=for_else_flag, ctx=ast.Load()),
+                ops=[ast.Eq()],
+                comparators=[ast.Constant(value=True)],
             )
+            ast.copy_location(guard_expression, statement)
+            ast.fix_missing_locations(guard_expression)
+            guard_result = _render_condition_with_prelude(
+                statement=statement,
+                expression=guard_expression,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if guard_result is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "For-loop else blocks are not supported.",
+                )
+                return None
+            guard_prelude, guard_condition = guard_result
+            lines.extend(guard_prelude)
+            lines.append(f"{prefix}If {guard_condition}:")
+            else_lines: list[str] = []
+            for child in statement.orelse:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent + 1,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                else_lines.extend(rendered_child)
+            if not else_lines:
+                else_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
+            lines.extend(else_lines)
         return lines
 
     if isinstance(statement, ast.While):

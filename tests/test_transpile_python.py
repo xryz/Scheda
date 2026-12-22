@@ -6159,3 +6159,44 @@ def test_transpile_python_source_lowers_with_item_expressions_and_suppress() -> 
     left = types.SimpleNamespace(b=io.StringIO())
     right = types.SimpleNamespace(c=types.SimpleNamespace(d=io.StringIO()))
     assert namespace["chain"](left, right) == 7
+
+
+def test_transpile_python_source_lowers_for_else_blocks() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def find(xs):\n"
+        "    for x in xs:\n"
+        "        if x == 2:\n"
+        "            break\n"
+        "    else:\n"
+        "        return \"none\"\n"
+        "    return \"found\"\n"
+        "def outer_stop(items):\n"
+        "    for item in items:\n"
+        "        for ch in item:\n"
+        "            if ch == \"x\":\n"
+        "                break\n"
+        "        if item == \"stop\":\n"
+        "            break\n"
+        "    else:\n"
+        "        return \"clean\"\n"
+        "    return \"broken\"\n"
+        "def empty_else(xs):\n"
+        "    for x in xs:\n"
+        "        pass\n"
+        "    else:\n"
+        "        pass\n"
+        "    return 4\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Set __ct_for_else_2_4 to true." in result.cleartext
+    assert "If __ct_for_else_2_4 is equal to true:" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["find"]([1, 2, 3]) == "found"
+    assert namespace["find"]([1, 3]) == "none"
+    assert namespace["outer_stop"](["ab", "cd"]) == "clean"
+    assert namespace["outer_stop"](["ab", "stop"]) == "broken"
+    assert namespace["empty_else"]([1]) == 4
