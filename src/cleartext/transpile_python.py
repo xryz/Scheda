@@ -13748,13 +13748,81 @@ def _collect_imported_libraries(
                 alias for alias in statement.names
                 if (alias.asname or alias.name) in used_names
             ]
-            if used_aliases or any(alias.name == "*" for alias in statement.names):
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Relative imports are not supported in transpile subset.",
+            relative_ok = False
+            if (statement.level > 0
+                    and effective_root is not None
+                    and source_path is not None):
+                project_dotted = _project_import_dotted(
+                    statement, source_path, effective_root
                 )
-            continue
+                if (project_dotted is not None
+                        and _resolve_project_module(
+                            effective_root, project_dotted
+                        ) is not None):
+                    statement.module = project_dotted
+                    statement.level = 0
+                    relative_ok = True
+            if not relative_ok and statement.level > 0 and effective_root is not None and source_path is not None:
+                base_dir = source_path.parent
+                for _ in range(statement.level - 1):
+                    base_dir = base_dir.parent
+                try:
+                    base_parts = base_dir.relative_to(effective_root).parts
+                except ValueError:
+                    base_parts = (base_dir.name,)
+                def sanitize_part(part: str) -> str:
+                    cleaned = "".join(ch if (ch.isalnum() or ch == "_") else "_" for ch in part)
+                    if not cleaned or cleaned[0].isdigit():
+                        cleaned = "_" + cleaned
+                    return cleaned
+                package_dotted = ".".join(sanitize_part(part) for part in base_parts)
+                package_init = base_dir / "__init__.py"
+                handled_relative = True
+                for alias in statement.names:
+                    if alias.name == "*":
+                        handled_relative = False
+                        break
+                    sub_path = base_dir / f"{alias.name}.py"
+                    if not sub_path.is_file():
+                        sub_init = base_dir / alias.name / "__init__.py"
+                        sub_path = sub_init if sub_init.is_file() else None
+                    if sub_path is not None:
+                        sub_dotted = (
+                            f"{package_dotted}.{sanitize_part(alias.name)}"
+                            if package_dotted else sanitize_part(alias.name)
+                        )
+                        _register_project_module(unsupported, sub_dotted, sub_path)
+                        binding = alias.asname or alias.name
+                        _PROJECT_MODULE_BINDINGS[binding] = sub_dotted
+                        bucket = _PROJECT_IMPORTED_NAMES.setdefault(sub_dotted, [])
+                        for attribute_name in _module_attribute_names(tree, binding):
+                            if attribute_name not in bucket:
+                                bucket.append(attribute_name)
+                        continue
+                    if package_init.is_file() and package_dotted:
+                        _register_project_module(
+                            unsupported, package_dotted, package_init
+                        )
+                        bucket = _PROJECT_IMPORTED_NAMES.setdefault(
+                            package_dotted, []
+                        )
+                        if alias.name not in bucket:
+                            bucket.append(alias.name)
+                        if alias.asname and alias.asname != alias.name:
+                            _PROJECT_IMPORT_RENAMES[alias.asname] = alias.name
+                        continue
+                    handled_relative = False
+                    break
+                if handled_relative:
+                    continue
+            if not relative_ok:
+                if used_aliases or any(alias.name == "*" for alias in statement.names):
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Relative imports are not supported in transpile subset.",
+                    )
+                continue
         root = statement.module.split(".", 1)[0]
         if root == "__future__":
             continue

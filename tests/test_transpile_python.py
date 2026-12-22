@@ -5900,3 +5900,64 @@ def test_transpile_python_source_lowers_dynamic_subscript_assignment_indexes() -
         {"auth": 1, "x": 2, "K_3": 3},
         [0, 0, 0, 0, 0, 7],
     ]
+
+
+def test_transpile_python_source_lowers_relative_package_imports(tmp_path: Path) -> None:
+    from cleartext.compiler import compile_file
+
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("VALUE = 7\n", encoding="utf-8")
+    (package / "helper.py").write_text(
+        "def doubled(x):\n    return x * 2\n", encoding="utf-8"
+    )
+    main_path = package / "main.py"
+    source = (
+        "from . import helper\n"
+        "from . import VALUE\n"
+        "def run():\n"
+        "    return [helper.doubled(2), VALUE]\n"
+    )
+    main_path.write_text(source, encoding="utf-8")
+    result = transpile_python_source(
+        source, source_path=main_path, project_root=tmp_path, verify=True
+    )
+    assert result.unsupported == ()
+    assert "use pkg.helper." in result.cleartext
+    project = tmp_path / "built"
+    for module in result.modules:
+        target = project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    entry_path = project / "pkg" / "main.ct"
+    entry_path.parent.mkdir(parents=True, exist_ok=True)
+    entry_path.write_text(result.cleartext, encoding="utf-8")
+    python = compile_file(entry_path, module_root=project)
+    namespace: dict[str, object] = {}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == [4, 7]
+
+    namespace_dir = tmp_path / "nsdir"
+    namespace_dir.mkdir()
+    (namespace_dir / "mod.py").write_text(
+        "def answer():\n    return 9\n", encoding="utf-8"
+    )
+    ns_main = namespace_dir / "main.py"
+    ns_source = "from . import mod\ndef run():\n    return mod.answer()\n"
+    ns_main.write_text(ns_source, encoding="utf-8")
+    ns_result = transpile_python_source(
+        ns_source, source_path=ns_main, project_root=tmp_path, verify=True
+    )
+    assert ns_result.unsupported == ()
+    ns_project = tmp_path / "nsbuilt"
+    for module in ns_result.modules:
+        target = ns_project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    ns_entry = ns_project / "nsdir" / "main.ct"
+    ns_entry.parent.mkdir(parents=True, exist_ok=True)
+    ns_entry.write_text(ns_result.cleartext, encoding="utf-8")
+    ns_python = compile_file(ns_entry, module_root=ns_project)
+    ns_namespace: dict[str, object] = {}
+    exec(compile(ns_python, "<cleartext>", "exec"), ns_namespace)
+    assert ns_namespace["run"]() == 9
