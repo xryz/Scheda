@@ -6377,3 +6377,37 @@ def test_transpile_python_source_hoists_class_body_imports_and_nested_classes() 
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [True, 2, 2]
+
+
+def test_transpile_python_source_lowers_dataclass_inheritance_from_non_dataclass_base() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from dataclasses import dataclass\n"
+        "class Mixin:\n"
+        "    matcher: str\n"
+        "    compiled: str\n"
+        "    def __post_init__(self):\n"
+        "        self.compiled = \"re:\" + self.matcher\n"
+        "    def matches(self, value):\n"
+        "        return self.compiled == value\n"
+        "@dataclass\n"
+        "class Spec(Mixin):\n"
+        "    name: str\n"
+        "    matcher: str = \"x\"\n"
+        "    compiled: str = \"\"\n"
+        "    def label(self):\n"
+        "        return self.name + (\":ok\" if self.matches(\"re:x\") else \":no\")\n"
+        "def run():\n"
+        "    item = Spec(\"one\", \"x\", \"\")\n"
+        "    return [item.label(), item.compiled, item.matches(\"re:x\")]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Class Spec from Mixin:" in result.cleartext
+    assert "Call method __post_init__ on self." in result.cleartext
+    assert "Field matcher as unknown." in result.cleartext
+    assert result.cleartext.count("Field matcher as unknown.") == 1
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["one:ok", "re:x", True]

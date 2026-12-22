@@ -3693,6 +3693,14 @@ def _render_class_statement(
         if (isinstance(base, ast.Attribute)
                 and base.attr in {"ABC", "ABCMeta"}):
             continue
+        if (isinstance(base, ast.Subscript)
+                and (
+                    (isinstance(base.value, ast.Name)
+                     and base.value.id in {"Generic", "Protocol"})
+                    or (isinstance(base.value, ast.Attribute)
+                        and base.value.attr in {"Generic", "Protocol"})
+                )):
+            continue
         if isinstance(base, ast.Name) and base.id in _BUILTIN_EXCEPTION_BASES:
             exception_base_name = base.id
             continue
@@ -3730,10 +3738,7 @@ def _render_class_statement(
                     "supported in transpile subset.",
                 )
                 return None
-    if dataclass_mode and (
-        any(name not in _DATACLASS_FIELDS for name in base_names)
-        or (not base_names and base_expression_texts)
-    ):
+    if dataclass_mode and base_expression_texts:
         _add_unsupported(
             unsupported,
             statement,
@@ -3952,7 +3957,13 @@ def _render_class_statement(
     lines = [*class_decorator_lines, f"{class_header}:"]
     field_prelude_lines: list[str] = []
     member_prefix = prefix + "  "
+    inherited_field_names: set[str] = set()
+    for checked_base_name in base_names:
+        if checked_base_name in _CLASS_MEMBER_FIELDS:
+            inherited_field_names |= _CLASS_MEMBER_FIELDS[checked_base_name]
     for field_name in field_order:
+        if field_name in inherited_field_names:
+            continue
         if synthetic_exception and field_name == "message":
             lines.append(f'{member_prefix}Field message as unknown, default "".')
             continue
@@ -4048,6 +4059,12 @@ def _render_class_statement(
                 lines.append(
                     f"{member_prefix}  Set property {field_name} on self to {field_name}."
                 )
+            if any(
+                checked_base_name in _CLASS_MEMBER_METHODS
+                and "__post_init__" in _CLASS_MEMBER_METHODS[checked_base_name]
+                for checked_base_name in base_names
+            ):
+                lines.append(f"{member_prefix}  Call method __post_init__ on self.")
     global _RENDERING_EXCEPTION_CLASS, _RENDERING_CLASS_METHODS, _RENDERING_CLASS_FIELDS
     own_class_methods = {member.name for member in members} | class_method_members
     for checked_base_name in base_names:
