@@ -538,3 +538,19 @@ def test_multiple_inheritance_parses_compiles_and_runs() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(source), namespace)
     assert namespace["main"]() == [2, 3, "base"]
+
+
+def test_class_field_override_requires_override_marker() -> None:
+    from cleartext.compiler import compile_source
+
+    source = """using core.
+
+Class Base:
+  Field Prefix as unknown, default "".
+
+Class Child from Base:
+  Field Prefix as unknown, override true, default "X".
+"""
+    namespace: dict[str, object] = {}
+    exec(compile_source(source), namespace)
+    assert namespace["Child"].Prefix == "X"

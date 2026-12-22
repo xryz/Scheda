@@ -174,6 +174,49 @@ def _ct_call_with_keyword_map(callback, names, has_kwarg, mapping):
     return callback(*values)
 
 
+def _ct_install_class_new(callback, names, defaults):
+    names = list(names)
+    defaults = list(defaults)
+    missing = object()
+    def decorator(cls):
+        def __new__(inner_cls, *args, **kwargs):
+            values = [missing] * len(names)
+            start = len(names) - len(defaults)
+            for offset, default in enumerate(defaults):
+                values[start + offset] = default
+            if len(args) > len(names):
+                raise TypeError("too many positional arguments for " + str(getattr(cls, "__name__", "class")))
+            for index, value in enumerate(args):
+                values[index] = value
+            for key, value in kwargs.items():
+                if key not in names:
+                    raise TypeError("unexpected keyword argument: " + str(key))
+                index = names.index(key)
+                if index < len(args):
+                    raise TypeError("multiple values for argument: " + str(key))
+                values[index] = value
+            if any(value is missing for value in values):
+                missing_name = names[values.index(missing)]
+                raise TypeError("missing required argument: " + str(missing_name))
+            return callback(inner_cls, *values)
+        cls.__new__ = staticmethod(__new__)
+        return cls
+    return decorator
+
+
+def _ct_install_class_init_subclass(callback, has_kwargs):
+    def decorator(cls):
+        if has_kwargs:
+            def __init_subclass__(inner_cls, **kwargs):
+                return callback(inner_cls, kwargs)
+        else:
+            def __init_subclass__(inner_cls, **kwargs):
+                return callback(inner_cls)
+        cls.__init_subclass__ = classmethod(__init_subclass__)
+        return cls
+    return decorator
+
+
 def _ct_call_keyword_only(callback, positional_args, options):
     if positional_args:
         raise TypeError("unexpected positional arguments")
@@ -7712,6 +7755,28 @@ parameter_types = ["string", "unknown"]
 return_type = "unknown"
 python_expression = "_ct_typing_generic({arg0}, {arg1})"
 
+
+[[functions]]
+source_name = "install class new"
+category = "module story"
+concepts = ["install a custom class constructor from a callback"]
+keywords = ["class", "new", "constructor", "decorator"]
+examples = ["Decorate install class new using callback make_row, [\"text\"], and [\"\"]."]
+symbol_name = "stdlib.install_class_new"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_install_class_new({arg0}, {arg1}, {arg2})"
+
+[[functions]]
+source_name = "install class init subclass"
+category = "module story"
+concepts = ["install a class subclass-creation hook from a callback"]
+keywords = ["class", "init_subclass", "decorator"]
+examples = ["Decorate install class init subclass using callback hook and true."]
+symbol_name = "stdlib.install_class_init_subclass"
+parameter_types = ["unknown", "boolean"]
+return_type = "unknown"
+python_expression = "_ct_install_class_init_subclass({arg0}, {arg1})"
 
 [[functions]]
 source_name = "call keyword only callback"

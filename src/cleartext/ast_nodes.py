@@ -80,6 +80,7 @@ class FieldDef(Node):
     name: str
     type_name: str
     default: Expression | None = None
+    override: bool = False
 
 
 @dataclass(frozen=True)

@@ -190,14 +190,20 @@ class TypeChecker:
                         field.span,
                     )
                 if field.name in inherited_fields:
-                    owner_base = next(
-                        (base_name for base_name in base_names
-                         if field.name in self._class_fields[base_name]),
-                        base_names[0] if base_names else None,
-                    )
+                    if not field.override:
+                        owner_base = next(
+                            (base_name for base_name in base_names
+                             if field.name in self._class_fields[base_name]),
+                            base_names[0] if base_names else None,
+                        )
+                        raise type_error(
+                            f"Field `{field.name}` in class `{class_name}` is already "
+                            f"declared in base class `{owner_base}`.",
+                            field.span,
+                        )
+                elif field.override:
                     raise type_error(
-                        f"Field `{field.name}` in class `{class_name}` is already "
-                        f"declared in base class `{owner_base}`.",
+                        f"Field `{field.name}` in class `{class_name}` cannot override a field absent from its base classes.",
                         field.span,
                     )
                 field_types[field.name] = field.type_name

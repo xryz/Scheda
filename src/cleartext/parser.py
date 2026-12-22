@@ -459,6 +459,7 @@ class Parser:
         match = re.fullmatch(
             r"Field ([A-Za-z_][A-Za-z0-9_]*) as "
             r"([A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z_][A-Za-z0-9_]*\])?)"
+            r"(?:, override true)?"
             r"(?:, default (.+))?\.",
             line.text,
         )
@@ -479,6 +480,7 @@ class Parser:
                 if default_text is not None
                 else None
             ),
+            override=", override true" in line.text,
             span=line.span,
         )
 

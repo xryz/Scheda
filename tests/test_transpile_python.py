@@ -6681,3 +6681,49 @@ def test_transpile_python_source_lowers_slice_assignment_targets() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == ["a000ef", ["z", "y", "b", "c"], "h   o"]
+
+
+def test_transpile_python_source_lowers_class_new_and_init_subclass_hooks() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Row(str):\n"
+        "    emoji: str\n"
+        "    def __new__(cls, text: str, emoji: str, verb: str, detail: str):\n"
+        "        row = super().__new__(cls, text)\n"
+        "        row.emoji, row.verb, row.detail = emoji.strip(), verb, detail\n"
+        "        return row\n"
+        "class Defaulted(str):\n"
+        "    def __new__(cls, text: str = \"\", flag: bool = False):\n"
+        "        obj = super().__new__(cls, text)\n"
+        "        obj.flag = flag\n"
+        "        return obj\n"
+        "class Mixin:\n"
+        "    PREFIX = \"\"\n"
+        "    def __init_subclass__(cls, **kwargs):\n"
+        "        super().__init_subclass__(**kwargs)\n"
+        "        if not str(cls.PREFIX or \"\").strip():\n"
+        "            raise TypeError(\"missing prefix\")\n"
+        "class Good(Mixin):\n"
+        "    PREFIX = \"X\"\n"
+        "class Factory:\n"
+        "    def double(n):\n"
+        "        return n * 2\n"
+        "    doubled = double(3)\n"
+        "def run():\n"
+        "    row = Row(\"hello\", \" e \", \"v\", \"d\")\n"
+        "    defaulted = Defaulted()\n"
+        "    return [row, row.emoji, row.verb, row.detail, Good.PREFIX,\n"
+        "            defaulted, defaulted.flag, Factory().doubled]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Decorate install class new using callback" in result.cleartext
+    assert "Decorate install class init subclass using callback" in result.cleartext
+    assert "Field PREFIX as unknown, override true, default \"X\"." in result.cleartext
+    assert "To __ct_class_helper_" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [
+        "hello", "e", "v", "d", "X", "", False, 6,
+    ]

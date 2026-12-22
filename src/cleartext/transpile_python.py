@@ -2115,6 +2115,7 @@ _PROJECT_ROOT: Path | None = None
 _PROJECT_IMPORTED_CLASS_NAMES: set[str] = set()
 _RENDERING_EXCEPTION_CLASS = False
 _RENDERING_CLASS_NAME: str | None = None
+_RENDERING_SELF_NAME: str = "self"
 _HANDLER_ERROR_NAME: str | None = None
 _IMPORTED_MODULE_NAMES: set[str] = set()
 _MODULE_KINDS_CACHE: dict[tuple[str, float], dict[str, str]] = {}
@@ -3377,7 +3378,7 @@ def _render_super_method_call_direct(
     return (
         "call base method value using "
         + _join_call_arguments([
-            "self",
+            _RENDERING_SELF_NAME,
             json.dumps(_RENDERING_CLASS_NAME),
             json.dumps(expression.func.attr),
             "[" + ", ".join(rendered_args) + "]",
@@ -3480,7 +3481,7 @@ def _render_super_method_call_prelude(
         return [
             "call base method value using "
             + _join_call_arguments([
-                "self",
+                _RENDERING_SELF_NAME,
                 json.dumps(_RENDERING_CLASS_NAME),
                 json.dumps(expression.func.attr),
                 args_temp,
@@ -3519,7 +3520,7 @@ def _render_super_method_call_prelude(
     return [
         "call base method value using "
         + _join_call_arguments([
-            "self",
+            _RENDERING_SELF_NAME,
             json.dumps(_RENDERING_CLASS_NAME),
             json.dumps(expression.func.attr),
             "[" + ", ".join(rendered_args) + "]",
@@ -3619,7 +3620,7 @@ def _render_super_helper_statement(
         )
     lines.append(
         f"{prefix}Set __ct_super_call_{line}_{col} to call base method value using "
-        f"self, {json.dumps(_RENDERING_CLASS_NAME)}, {json.dumps(call.func.attr)}, "
+        f"{_RENDERING_SELF_NAME}, {json.dumps(_RENDERING_CLASS_NAME)}, {json.dumps(call.func.attr)}, "
         f"{args_temp}, {kwargs_temp}."
     )
     return lines
@@ -3692,6 +3693,21 @@ def _render_super_call_statement(
             f"{prefix}Set property message on self to {argument_texts[0]}."
         )
         return lines
+    if _RENDERING_SELF_NAME != "self":
+        rendered_args_literal = "[" + ", ".join(argument_texts) + "]"
+        call_temp = f"__ct_super_call_{statement.lineno}_{statement.col_offset}"
+        lines.append(
+            f"{prefix}Set {call_temp} to call base method value using "
+            + _join_call_arguments([
+                _RENDERING_SELF_NAME,
+                json.dumps(_RENDERING_CLASS_NAME) if _RENDERING_CLASS_NAME is not None else "nil",
+                json.dumps(method_name),
+                rendered_args_literal,
+                "{}",
+            ])
+            + "."
+        )
+        return lines
     if method_name == "__init__":
         surface = "Call base constructor on self"
     else:
@@ -3703,6 +3719,12 @@ def _render_super_call_statement(
 
 
 def _class_requires_stdlib_base(class_def: ast.ClassDef) -> bool:
+    if any(
+        isinstance(child, ast.FunctionDef)
+        and child.name in {"__new__", "__init_subclass__"}
+        for child in class_def.body
+    ):
+        return True
     for base in class_def.bases:
         if isinstance(base, ast.Name):
             if base.id in {"object", "ABC"} or base.id in _BUILTIN_EXCEPTION_BASES:
@@ -3769,6 +3791,8 @@ def _render_class_statement(
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> list[str] | None:
+    global _RENDERING_CLASS_NAME, _RENDERING_SELF_NAME
+    global _RENDERING_EXCEPTION_CLASS, _RENDERING_CLASS_METHODS, _RENDERING_CLASS_FIELDS
     dataclass_mode = False
     class_decorator_lines: list[str] = []
     for decorator in statement.decorator_list:
@@ -4103,6 +4127,22 @@ def _render_class_statement(
         )
         return None
 
+    hook_members: dict[str, ast.FunctionDef] = {}
+    for member in list(members):
+        if isinstance(member, ast.FunctionDef) and member.name in {
+            "__new__", "__init_subclass__",
+        }:
+            members.remove(member)
+            hook_members[member.name] = member
+
+    if "__new__" in hook_members:
+        for hook_node in ast.walk(hook_members["__new__"]):
+            if (isinstance(hook_node, ast.Attribute)
+                    and isinstance(hook_node.ctx, ast.Store)
+                    and isinstance(hook_node.value, ast.Name)):
+                if hook_node.attr not in field_order:
+                    field_order.append(hook_node.attr)
+
     for property_member in properties:
         property_arguments = property_member.args
         if (property_arguments.posonlyargs
@@ -4162,7 +4202,167 @@ def _render_class_statement(
     class_header = f"{prefix}Class {statement.name}"
     if ordered_base_texts:
         class_header += " from " + ", ".join(ordered_base_texts)
-    lines = [*class_decorator_lines, f"{class_header}:"]
+    hook_helper_lines: list[str] = []
+    generated_hook_decorators: list[str] = []
+    for hook_name, hook_member in hook_members.items():
+        if (not hook_member.args.args
+                or hook_member.args.args[0].arg != "cls"):
+            _add_unsupported(
+                unsupported,
+                hook_member,
+                "Methods must take `cls` as the first parameter in transpile subset.",
+            )
+            return None
+        if hook_member.args.posonlyargs or hook_member.args.kwonlyargs:
+            _add_unsupported(
+                unsupported,
+                hook_member,
+                "Positional-only method parameters are not supported in transpile subset.",
+            )
+            return None
+        hook_helper_name = (
+            f"__ct_{'new' if hook_name == '__new__' else 'init_subclass'}_"
+            f"{statement.lineno}_{statement.col_offset}"
+        )
+        if hook_name == "__new__":
+            if hook_member.args.vararg is not None or hook_member.args.kwarg is not None:
+                _add_unsupported(
+                    unsupported,
+                    hook_member,
+                    "Variable method parameters are not supported in transpile subset.",
+                )
+                return None
+            helper_args = ast.arguments(
+                posonlyargs=[],
+                args=[ast.arg(arg=argument.arg) for argument in hook_member.args.args],
+                kwonlyargs=[],
+                kw_defaults=[],
+                defaults=[],
+                vararg=None,
+                kwarg=None,
+            )
+            helper_body = hook_member.body
+            parameter_names = [
+                argument.arg for argument in hook_member.args.args[1:]
+            ]
+            rendered_defaults: list[str] = []
+            defaults_ok = True
+            for default_node in hook_member.args.defaults:
+                rendered_default = _render_expression(
+                    default_node, local_function_signatures
+                )
+                if (rendered_default is None
+                        or _has_nesting_hazard(rendered_default)):
+                    defaults_ok = False
+                    break
+                rendered_defaults.append(rendered_default)
+            if not defaults_ok:
+                _add_unsupported(
+                    unsupported,
+                    hook_member,
+                    "Methods must take `cls` as the first parameter in transpile subset.",
+                )
+                return None
+            helper_node = ast.FunctionDef(
+                name=hook_helper_name,
+                args=helper_args,
+                body=helper_body,
+                decorator_list=[],
+                returns=None,
+            )
+            ast.copy_location(helper_node, hook_member)
+            ast.fix_missing_locations(helper_node)
+            previous_class_name = _RENDERING_CLASS_NAME
+            previous_self_name = _RENDERING_SELF_NAME
+            _RENDERING_CLASS_NAME = statement.name
+            _RENDERING_SELF_NAME = "cls"
+            try:
+                rendered_helper = _render_statement(
+                    statement=helper_node,
+                    unsupported=unsupported,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+            finally:
+                _RENDERING_CLASS_NAME = previous_class_name
+                _RENDERING_SELF_NAME = previous_self_name
+            if rendered_helper is None:
+                return None
+            hook_helper_lines.extend(rendered_helper)
+            names_literal = "[" + ", ".join(
+                json.dumps(name) for name in parameter_names
+            ) + "]"
+            defaults_literal = "[" + ", ".join(rendered_defaults) + "]"
+            decorator_expression = (
+                "install class new using "
+                + _join_call_arguments([
+                    "callback " + hook_helper_name,
+                    names_literal,
+                    defaults_literal,
+                ])
+            )
+            generated_hook_decorators.append(
+                f"{prefix}Decorate {decorator_expression}."
+            )
+        else:
+            hook_kwarg = hook_member.args.kwarg
+            helper_arg_nodes = [ast.arg(arg="cls")]
+            if hook_kwarg is not None:
+                helper_arg_nodes.append(ast.arg(arg=hook_kwarg.arg))
+            helper_args = ast.arguments(
+                posonlyargs=[],
+                args=helper_arg_nodes,
+                kwonlyargs=[],
+                kw_defaults=[],
+                defaults=[],
+                vararg=None,
+                kwarg=None,
+            )
+            helper_node = ast.FunctionDef(
+                name=hook_helper_name,
+                args=helper_args,
+                body=hook_member.body,
+                decorator_list=[],
+                returns=None,
+            )
+            ast.copy_location(helper_node, hook_member)
+            ast.fix_missing_locations(helper_node)
+            previous_class_name = _RENDERING_CLASS_NAME
+            previous_self_name = _RENDERING_SELF_NAME
+            _RENDERING_CLASS_NAME = statement.name
+            _RENDERING_SELF_NAME = "cls"
+            try:
+                rendered_helper = _render_statement(
+                    statement=helper_node,
+                    unsupported=unsupported,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+            finally:
+                _RENDERING_CLASS_NAME = previous_class_name
+                _RENDERING_SELF_NAME = previous_self_name
+            if rendered_helper is None:
+                return None
+            hook_helper_lines.extend(rendered_helper)
+            has_kwargs_literal = "true" if hook_kwarg is not None else "false"
+            decorator_expression = (
+                "install class init subclass using "
+                + _join_call_arguments([
+                    "callback " + hook_helper_name,
+                    has_kwargs_literal,
+                ])
+            )
+            generated_hook_decorators.append(
+                f"{prefix}Decorate {decorator_expression}."
+            )
+    lines = [
+        *hook_helper_lines,
+        *class_decorator_lines,
+        *generated_hook_decorators,
+        f"{class_header}:",
+    ]
     field_prelude_lines: list[str] = []
     member_prefix = prefix + "  "
     inherited_field_names: set[str] = set()
@@ -4195,8 +4395,10 @@ def _render_class_statement(
             f"{prefix}Set {source_temp} to list from using {source_value_temp}."
         )
     for field_name in field_order:
-        if field_name in inherited_field_names:
-            continue
+        field_overrides_inherited = field_name in inherited_field_names
+        if field_overrides_inherited:
+            if dataclass_mode or field_name not in defaults:
+                continue
         if synthetic_exception and field_name == "message":
             lines.append(f'{member_prefix}Field message as unknown, default "".')
             continue
@@ -4239,8 +4441,9 @@ def _render_class_statement(
             field_prelude_lines.extend(default_prelude)
             field_prelude_lines.append(f"{prefix}Set {default_temp} to {default_text}.")
             rendered_default = default_temp
+        override_clause = ", override true" if field_overrides_inherited else ""
         lines.append(
-            f"{member_prefix}Field {field_name} as unknown, "
+            f"{member_prefix}Field {field_name} as unknown{override_clause}, "
             f"default {rendered_default}."
         )
 
@@ -4291,7 +4494,6 @@ def _render_class_statement(
                 for checked_base_name in base_names
             ):
                 lines.append(f"{member_prefix}  Call method __post_init__ on self.")
-    global _RENDERING_EXCEPTION_CLASS, _RENDERING_CLASS_METHODS, _RENDERING_CLASS_FIELDS
     own_class_methods = {member.name for member in members} | class_method_members
     for checked_base_name in base_names:
         if checked_base_name in _CLASS_MEMBER_METHODS:
@@ -4302,7 +4504,6 @@ def _render_class_statement(
         if checked_base_name in _CLASS_MEMBER_FIELDS:
             own_class_fields |= _CLASS_MEMBER_FIELDS[checked_base_name]
     _CLASS_MEMBER_FIELDS[statement.name] = own_class_fields
-    global _RENDERING_CLASS_NAME
     previous_class_name = _RENDERING_CLASS_NAME
     _RENDERING_CLASS_NAME = statement.name
     previous_class_methods = _RENDERING_CLASS_METHODS
@@ -5372,6 +5573,52 @@ def _hoist_class_body_constructs(tree: ast.Module) -> None:
         before: list[ast.stmt] = []
         new_body: list[ast.stmt] = []
         mappings: list[dict[str, str]] = []
+        helper_candidates: list[ast.FunctionDef] = []
+        for child in node.body:
+            if (isinstance(child, ast.FunctionDef)
+                    and not child.decorator_list
+                    and child.args.vararg is None
+                    and child.args.kwarg is None
+                    and not child.args.kwonlyargs
+                    and (not child.args.args
+                         or child.args.args[0].arg not in {"self", "cls"})):
+                helper_candidates.append(child)
+        if helper_candidates:
+            called_names: set[str] = set()
+            for child in node.body:
+                if any(child is helper for helper in helper_candidates):
+                    continue
+                for walk_node in ast.walk(child):
+                    if isinstance(walk_node, ast.Name):
+                        called_names.add(walk_node.id)
+            helper_mapping: dict[str, str] = {}
+            for index, helper in enumerate(helper_candidates):
+                if helper.name not in called_names:
+                    continue
+                unique_name = (
+                    f"__ct_class_helper_{helper.lineno}_{index}_{helper.name}"
+                )
+                helper_mapping[helper.name] = unique_name
+            if helper_mapping:
+                hoisted_helpers: list[ast.FunctionDef] = []
+                hoisted_ids: set[int] = set()
+                for helper in helper_candidates:
+                    if helper.name not in helper_mapping:
+                        continue
+                    helper.name = helper_mapping[helper.name]
+                    before.append(helper)
+                    hoisted_helpers.append(helper)
+                    hoisted_ids.add(id(helper))
+                    for walk_node in ast.walk(helper):
+                        if isinstance(walk_node, ast.Name) and walk_node.id in helper_mapping:
+                            walk_node.id = helper_mapping[walk_node.id]
+                for child in node.body:
+                    if id(child) in hoisted_ids:
+                        continue
+                    for walk_node in ast.walk(child):
+                        if isinstance(walk_node, ast.Name) and walk_node.id in helper_mapping:
+                            walk_node.id = helper_mapping[walk_node.id]
+                node.body = [child for child in node.body if id(child) not in hoisted_ids]
         for child in node.body:
             if isinstance(child, ast.ClassDef):
                 before.extend(process_class(child))
