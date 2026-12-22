@@ -175,6 +175,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("dataclasses", "replace"), ("dataclasses", "asdict"),
     ("dataclasses", "is_dataclass"), ("dataclasses", "fields"),
     ("dataclasses", "astuple"),
+    ("typing", "get_args"),
     ("urllib.parse", "urlparse"), ("urllib.parse", "urlsplit"),
     ("urllib.parse", "quote"), ("urllib.parse", "unquote"),
     ("urllib.parse", "urlencode"), ("urllib.parse", "parse_qs"),
@@ -960,6 +961,8 @@ def _module_call_shape(
         return "new ordered map", []
     if key == ("collections", "OrderedDict") and count == 1:
         return "new ordered map from", arguments
+    if key == ("typing", "get_args") and count == 1:
+        return "typing get args", arguments
     if key == ("dataclasses", "asdict") and count == 1:
         return "dataclass as dict", arguments
     if key == ("dataclasses", "is_dataclass") and count == 1:
@@ -1263,6 +1266,7 @@ _MULTI_ARG_EXCEPTION_NAMES: frozenset[str] = frozenset({
 })
 
 _TYPING_ONLY_NAMES: set[str] = set()
+_TYPING_LITERAL_NAMES: set[str] = set()
 
 _TYPING_CAST_NAMES: set[str] = set()
 
@@ -3188,7 +3192,7 @@ _BUILTIN_EXCEPTION_BASES = frozenset({
 
 _NOOP_FUNCTION_DECORATORS = frozenset({
     "abstractmethod", "final", "override", "no_type_check",
-    "no_type_check_decorator",
+    "no_type_check_decorator", "runtime_checkable",
 })
 
 
@@ -5517,6 +5521,10 @@ def _is_typing_only_alias_statement(statement: ast.stmt) -> bool:
     else:
         return False
     for node in ast.walk(value):
+        if (isinstance(node, ast.Subscript)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in _TYPING_LITERAL_NAMES):
+            return False
         if isinstance(node, ast.Name) and node.id in _TYPING_ONLY_NAMES:
             return True
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
@@ -15608,6 +15616,7 @@ def _collect_imported_libraries(
     _FROM_IMPORTS.clear()
     _RUNTIME_ISINSTANCE_TYPES.clear()
     _TYPING_ONLY_NAMES.clear()
+    _TYPING_LITERAL_NAMES.clear()
     _TYPING_CAST_NAMES.clear()
     effective_root: Path | None = None
     if project_root is not None:
@@ -15874,8 +15883,17 @@ def _collect_imported_libraries(
                 if alias.name == "cast":
                     _TYPING_CAST_NAMES.add(local_name)
                     continue
+                if alias.name == "get_args":
+                    _FROM_IMPORTS[local_name] = ("typing", alias.name)
+                    imported.add("stdlib")
+                    continue
+                if alias.name == "runtime_checkable":
+                    _TYPING_ONLY_NAMES.add(local_name)
+                    continue
                 if alias.name in _TYPING_ANNOTATION_NAMES:
                     _TYPING_ONLY_NAMES.add(local_name)
+                    if alias.name == "Literal":
+                        _TYPING_LITERAL_NAMES.add(local_name)
                     abc_names = {
                         "Callable", "Mapping", "MutableMapping", "Sequence",
                         "MutableSequence", "Iterable", "Iterator", "Generator",

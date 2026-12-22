@@ -223,6 +223,11 @@ def _ct_call_keyword_only(callback, positional_args, options):
     return callback(dict(options))
 
 
+def _ct_typing_get_args(value):
+    import typing
+    return typing.get_args(value)
+
+
 def _ct_typing_generic(name, arguments):
     import typing
     target = getattr(typing, name, None)
@@ -7775,6 +7780,17 @@ parameter_types = ["iterable[unknown]"]
 return_type = "unknown"
 python_expression = "min({arg0})"
 
+
+[[functions]]
+source_name = "typing get args"
+category = "module story"
+concepts = ["typing.get_args runtime arguments"]
+keywords = ["typing", "get_args", "literal"]
+examples = ["Set args to typing get args using alias."]
+symbol_name = "stdlib.typing_get_args"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "_ct_typing_get_args({arg0})"
 
 [[functions]]
 source_name = "typing generic"

@@ -6793,3 +6793,26 @@ def test_transpile_python_source_lowers_bare_raise_outside_handler() -> None:
         assert "division by zero" in str(error)
     else:
         raise AssertionError("expected RuntimeError")
+
+
+def test_transpile_python_source_lowers_typing_literal_get_args_and_runtime_checkable() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from typing import Literal, get_args, Protocol, runtime_checkable\n"
+        "TaskStatus = Literal[\"queued\", \"running\"]\n"
+        "TASK_STATUSES = frozenset(get_args(TaskStatus))\n"
+        "@runtime_checkable\n"
+        "class Service(Protocol):\n"
+        "    def start(self):\n"
+        "        return True\n"
+        "def run():\n"
+        "    return sorted(TASK_STATUSES)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "typing generic using \"Literal\"" in result.cleartext
+    assert "typing get args using TaskStatus" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["queued", "running"]
