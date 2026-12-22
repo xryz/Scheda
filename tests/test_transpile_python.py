@@ -6907,3 +6907,33 @@ def test_transpile_python_source_lowers_dataclass_lambda_default_factories() -> 
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == ["a"]
+
+
+def test_transpile_python_source_lowers_dynamic_env_and_attribute_slice_targets() -> None:
+    import os
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import os\n"
+        "class State:\n"
+        "    def __init__(self):\n"
+        "        self.items = [\"a\", \"b\", \"c\"]\n"
+        "def run(state, upper):\n"
+        "    os.environ[f\"KEY_{upper}\"] = \"v\"\n"
+        "    state.items[1:] = [\"x\", \"y\"]\n"
+        "    state.items[:0] = [\"head\"]\n"
+        "    return [state.items, os.environ.get(f\"KEY_{upper}\")]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Call set environment variable using" in result.cleartext
+    assert "Call set slice entries using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    state = namespace["State"]()
+    try:
+        assert namespace["run"](state, "TEST") == [
+            ["head", "a", "x", "y"], "v"
+        ]
+    finally:
+        os.environ.pop("KEY_TEST", None)

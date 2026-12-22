@@ -10407,12 +10407,25 @@ def _render_nested_target_assignment(
     if (isinstance(target, ast.Subscript)
             and _imported_module_path(target.value) == "os.environ"):
         rendered_env_key = None
+        env_key_prelude: list[str] = []
         if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
             rendered_env_key = json.dumps(target.slice.value, ensure_ascii=False)
         else:
-            rendered_env_key = _render_expression(target.slice, local_function_signatures)
-        if rendered_env_key is None or _has_nesting_hazard(rendered_env_key):
-            return None
+            lowered_env_key = _render_expression_with_prelude(
+                statement=statement, expression=target.slice, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_env_key is None:
+                return None
+            env_key_prelude, rendered_env_key = lowered_env_key
+            if _has_nesting_hazard(rendered_env_key) or " " in rendered_env_key:
+                env_key_temp = f"__ct_target_{line}_key"
+                env_key_prelude = [
+                    *env_key_prelude,
+                    f"{prefix}Set {env_key_temp} to {rendered_env_key}.",
+                ]
+                rendered_env_key = env_key_temp
         lowered_env_value = _render_expression_with_prelude(
             statement=statement, expression=statement.value, prefix=prefix, indent=indent,
             in_function=in_function, local_function_signatures=local_function_signatures,
@@ -10420,6 +10433,7 @@ def _render_nested_target_assignment(
         if lowered_env_value is None:
             return None
         env_prelude, env_value = lowered_env_value
+        env_prelude = [*env_key_prelude, *env_prelude]
         if _has_nesting_hazard(env_value):
             env_temp = f"__ct_target_{line}_0"
             env_prelude = [*env_prelude, f"{prefix}Set {env_temp} to {env_value}."]
@@ -10491,9 +10505,7 @@ def _render_nested_target_assignment(
     base = resolve_base(target.value, lines)
     if base is None:
         return None
-    if (isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Slice)
-            and target.slice.lower is None and target.slice.upper is None
-            and target.slice.step is None):
+    if isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Slice):
         lowered_slice_value = _render_expression_with_prelude(
             statement=statement, expression=statement.value, prefix=prefix, indent=indent,
             in_function=in_function, local_function_signatures=local_function_signatures,
@@ -10502,8 +10514,52 @@ def _render_nested_target_assignment(
             return None
         slice_value_prelude, slice_value_text = lowered_slice_value
         lines.extend(slice_value_prelude)
+        if _has_nesting_hazard(slice_value_text):
+            slice_value_temp = f"__ct_target_slice_value_{statement.lineno}_{statement.col_offset}"
+            lines.append(f"{prefix}Set {slice_value_temp} to {slice_value_text}.")
+            slice_value_text = slice_value_temp
+        if (target.slice.lower is None and target.slice.upper is None
+                and target.slice.step is None):
+            lines.append(
+                f"{prefix}Call replace all entries using {base}, {slice_value_text}."
+            )
+            return lines
+        slice_bounds: list[str] = []
+        for bound_index, bound_node in enumerate((
+            target.slice.lower, target.slice.upper, target.slice.step,
+        )):
+            if bound_node is None:
+                slice_bounds.append("nil")
+                continue
+            rendered_bound = _render_expression(
+                bound_node, local_function_signatures
+            )
+            bound_prelude: list[str] = []
+            if rendered_bound is None or _has_nesting_hazard(rendered_bound):
+                lowered_bound = _render_expression_with_prelude(
+                    statement=statement, expression=bound_node,
+                    prefix=prefix, indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_bound is None:
+                    return None
+                bound_prelude, rendered_bound = lowered_bound
+            if _has_nesting_hazard(rendered_bound) or " " in rendered_bound:
+                bound_temp = (
+                    f"__ct_target_slice_bound_{statement.lineno}_{statement.col_offset}_{bound_index}"
+                )
+                bound_prelude = [
+                    *bound_prelude,
+                    f"{prefix}Set {bound_temp} to {rendered_bound}.",
+                ]
+                rendered_bound = bound_temp
+            lines.extend(bound_prelude)
+            slice_bounds.append(rendered_bound)
         lines.append(
-            f"{prefix}Call replace all entries using {base}, {slice_value_text}."
+            f"{prefix}Call set slice entries using {base}, "
+            + ", ".join(slice_bounds)
+            + f", and {slice_value_text}."
         )
         return lines
     lowered_value = _render_expression_with_prelude(
