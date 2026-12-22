@@ -5976,6 +5976,94 @@ return_type = "unknown"
 python_expression = 'sys.stdin'
 
 [[functions]]
+source_name = "read input stream text"
+category = "module story"
+concepts = ["read a count of characters from stdin"]
+keywords = ["stdin", "read", "characters"]
+examples = ["Set part to read input stream text using 1."]
+symbol_name = "stdlib.read_input_stream_text"
+parameter_types = ["number"]
+return_type = "string"
+python_expression = 'sys.stdin.read({arg0})'
+
+[[functions]]
+source_name = "read input stream line"
+category = "module story"
+concepts = ["read one line from stdin"]
+keywords = ["stdin", "readline", "line"]
+examples = ["Set line to read input stream line."]
+symbol_name = "stdlib.read_input_stream_line"
+parameter_types = []
+return_type = "string"
+python_expression = 'sys.stdin.readline()'
+
+[[functions]]
+source_name = "read input stream line limit"
+category = "module story"
+concepts = ["read one line from stdin with limit"]
+keywords = ["stdin", "readline", "limit"]
+examples = ["Set line to read input stream line limit using 10."]
+symbol_name = "stdlib.read_input_stream_line_limit"
+parameter_types = ["number"]
+return_type = "string"
+python_expression = 'sys.stdin.readline({arg0})'
+
+[[functions]]
+source_name = "input stream descriptor"
+category = "module story"
+concepts = ["stdin file descriptor"]
+keywords = ["stdin", "fileno", "descriptor"]
+examples = ["Set fd to input stream descriptor."]
+symbol_name = "stdlib.input_stream_descriptor"
+parameter_types = []
+return_type = "number"
+python_expression = 'sys.stdin.fileno()'
+
+[[functions]]
+source_name = "input bytes stream"
+category = "module story"
+concepts = ["binary stdin stream"]
+keywords = ["stdin", "buffer", "bytes"]
+examples = ["Set stream to input bytes stream."]
+symbol_name = "stdlib.input_bytes_stream"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sys.stdin.buffer'
+
+[[functions]]
+source_name = "read input bytes stream"
+category = "module story"
+concepts = ["read binary stdin"]
+keywords = ["stdin", "buffer", "read"]
+examples = ["Set data to read input bytes stream."]
+symbol_name = "stdlib.read_input_bytes_stream"
+parameter_types = []
+return_type = "unknown"
+python_expression = 'sys.stdin.buffer.read()'
+
+[[functions]]
+source_name = "read input bytes stream count"
+category = "module story"
+concepts = ["read a count of bytes from binary stdin"]
+keywords = ["stdin", "buffer", "count"]
+examples = ["Set data to read input bytes stream count using 4."]
+symbol_name = "stdlib.read_input_bytes_stream_count"
+parameter_types = ["number"]
+return_type = "unknown"
+python_expression = 'sys.stdin.buffer.read({arg0})'
+
+[[functions]]
+source_name = "set standard stream"
+category = "module story"
+concepts = ["replace a standard stream"]
+keywords = ["sys", "stdin", "stdout", "stderr", "stream"]
+examples = ['Call set standard stream using "stdin" and stream.']
+symbol_name = "stdlib.set_standard_stream"
+parameter_types = ["string", "unknown"]
+return_type = "boolean"
+python_expression = '(setattr(sys, {arg0}, {arg1}) or True)'
+
+[[functions]]
 source_name = "new stream handler"
 category = "module story"
 concepts = ["logging stream handler"]

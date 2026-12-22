@@ -142,6 +142,8 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("os.environ", "get"), ("os.environ", "pop"), ("os.environ", "clear"),
     ("sys.stderr", "write"), ("sys.stdout", "write"),
     ("sys.stdin", "isatty"), ("sys.stdout", "isatty"),
+    ("sys.stdin", "read"), ("sys.stdin", "readline"),
+    ("sys.stdin", "fileno"), ("sys.stdin.buffer", "read"),
     ("sys.stdout", "flush"), ("sys.stderr", "flush"),
     ("sys.platform", "startswith"), ("sys.platform", "endswith"),
     ("os.path", "expanduser"), ("os.path", "normcase"), ("os.path", "realpath"),
@@ -321,6 +323,8 @@ _MODULE_VALUE_TARGETS: dict[tuple[str, str], str] = {
     ("inspect.Parameter", "VAR_POSITIONAL"): "var positional parameter kind",
     ("inspect.Parameter", "KEYWORD_ONLY"): "keyword only parameter kind",
     ("inspect.Parameter", "VAR_KEYWORD"): "var keyword parameter kind",
+    ("sys", "stdin"): "input text stream",
+    ("sys.stdin", "buffer"): "input bytes stream",
     ("sys", "stdout"): "output text stream",
     ("sys", "__stdout__"): "output text stream",
     ("sys", "stderr"): "error text stream",
@@ -592,6 +596,20 @@ def _module_call_shape(
         return "clear environment variables", []
     if key == ("sys.stdin", "isatty") and count == 0:
         return "standard input is terminal", []
+    if key == ("sys.stdin", "read") and count == 0:
+        return "stdin", []
+    if key == ("sys.stdin", "read") and count == 1:
+        return "read input stream text", arguments
+    if key == ("sys.stdin", "readline") and count == 0:
+        return "read input stream line", []
+    if key == ("sys.stdin", "readline") and count == 1:
+        return "read input stream line limit", arguments
+    if key == ("sys.stdin", "fileno") and count == 0:
+        return "input stream descriptor", []
+    if key == ("sys.stdin.buffer", "read") and count == 0:
+        return "read input bytes stream", []
+    if key == ("sys.stdin.buffer", "read") and count == 1:
+        return "read input bytes stream count", arguments
     if key == ("sys.stdout", "isatty") and count == 0:
         return "standard output is terminal", []
     if key == ("sys.stdout", "flush") and count == 0:
@@ -2412,8 +2430,7 @@ def transpile_python_source(
         if module_part == "errno":
             continue
         if module_part.split(".", 1)[0] in _TRANSLATED_MODULES:
-            if not (module_part == "sys" and attribute_part == "stdin"):
-                continue
+            continue
         _add_unsupported(
             unsupported,
             attribute_node,
@@ -4989,6 +5006,32 @@ def _render_statement(
                     *prelude,
                     f"{prefix}Call replace program arguments using {expression}.",
                 ]
+            if module_target_path in {"sys.stdin", "sys.stdout", "sys.stderr"}:
+                expression = _render_expression(statement.value, local_function_signatures)
+                prelude: list[str] = []
+                if expression is None:
+                    lowered = _render_expression_with_prelude(
+                        statement=statement, expression=statement.value, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "Assignment value is not in the supported Python subset.",
+                        )
+                        return None
+                    prelude, expression = lowered
+                if _has_nesting_hazard(expression):
+                    value_temp = f"__ct_sub_value_{statement.lineno}_{statement.col_offset}"
+                    prelude = [*prelude, f"{prefix}Set {value_temp} to {expression}."]
+                    expression = value_temp
+                stream_name = module_target_path.rsplit(".", 1)[1]
+                return [
+                    *prelude,
+                    f"{prefix}Call set standard stream using {json.dumps(stream_name)} and {expression}.",
+                ]
             object_name = target.value.id
             expression = _render_expression(statement.value, local_function_signatures)
             prelude: list[str] = []
@@ -7442,13 +7485,12 @@ def _render_expression(
             if _FROM_IMPORTS[expression.id] in _PATH_CLASS_KEYS:
                 return _path_callback_reference()
             if from_module.split(".", 1)[0] in _TRANSLATED_MODULES:
-                if not (from_module == "sys" and from_attribute == "stdin"):
-                    return (
-                        "module attribute using "
-                        + json.dumps(from_module)
-                        + " and "
-                        + json.dumps(from_attribute)
-                    )
+                return (
+                    "module attribute using "
+                    + json.dumps(from_module)
+                    + " and "
+                    + json.dumps(from_attribute)
+                )
         if (expression.id in _BUILTIN_VALUE_HELPERS
                 and expression.id not in _ASSIGNED_NAMES):
             return _builtin_callback_reference(expression.id)
@@ -7491,13 +7533,12 @@ def _render_expression(
                 if (module_path_parts[0], module_path_parts[1]) in _PATH_CLASS_KEYS:
                     return _path_callback_reference()
                 if module_path_parts[0].split(".", 1)[0] in _TRANSLATED_MODULES:
-                    if not (module_path_parts[0] == "sys" and module_path_parts[1] == "stdin"):
-                        return (
-                            "module attribute using "
-                            + json.dumps(module_path_parts[0])
-                            + " and "
-                            + json.dumps(module_path_parts[1])
-                        )
+                    return (
+                        "module attribute using "
+                        + json.dumps(module_path_parts[0])
+                        + " and "
+                        + json.dumps(module_path_parts[1])
+                    )
         if _path_like_expression(expression.value):
             path_attribute_helper = _PATH_ATTRIBUTE_HELPERS.get(expression.attr)
             if path_attribute_helper is None:
@@ -9066,6 +9107,8 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
         if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
             return True
         if isinstance(node, ast.NamedExpr):
+            return True
+        if isinstance(node, (ast.If, ast.While)) and isinstance(node.test, ast.Call):
             return True
         if isinstance(node, ast.Dict) and any(
             key is None
@@ -13181,8 +13224,7 @@ def _decorator_module_call_parts(
         mapping = _FROM_IMPORTS.get(func.id)
         if mapping is not None:
             module_path, attribute = mapping
-            if (module_path.split(".", 1)[0] in _TRANSLATED_MODULES
-                    and not (module_path == "sys" and attribute == "stdin")):
+            if module_path.split(".", 1)[0] in _TRANSLATED_MODULES:
                 return module_path, attribute
     if isinstance(func, ast.Attribute):
         module_path = _imported_module_path(func)

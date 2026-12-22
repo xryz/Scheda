@@ -1678,17 +1678,17 @@ def test_transpile_python_source_fixes_bitwise_or_and_dict_union() -> None:
     assert union_namespace["f"]({"a": 1, "x": 2}) == {"a": 1, "candidates": [1]}
 
 
-def test_transpile_python_source_refuses_untranslated_module_attributes() -> None:
+def test_transpile_python_source_lowers_sys_stdin_iteration() -> None:
     result = transpile_python_source(
         "import sys\n"
         "def f():\n"
         "    for line in sys.stdin:\n"
-        "        print(line)\n"
+        "        print(line)\n",
+        verify=True,
     )
 
-    assert [pattern.message for pattern in result.unsupported] == [
-        "Unsupported module attribute: sys.stdin."
-    ]
+    assert result.unsupported == ()
+    assert "input text stream" in result.cleartext
 
 
 def test_transpile_python_source_lowers_environment_subscripts() -> None:
@@ -3925,18 +3925,17 @@ def test_transpile_python_source_lowers_os_file_helpers() -> None:
     assert "Call delete file using stale." in result.cleartext
 
 
-def test_transpile_python_source_refuses_sys_stdin_value_use() -> None:
+def test_transpile_python_source_lowers_sys_stdin_value_use() -> None:
     result = transpile_python_source(
         "import sys\n"
         "\n"
         "\n"
         "def run():\n"
-        "    return sys.stdin\n"
+        "    return sys.stdin\n",
+        verify=True,
     )
-    assert any(
-        "Unsupported module attribute: sys.stdin." in pattern.message
-        for pattern in result.unsupported
-    )
+    assert result.unsupported == ()
+    assert "return input text stream." in result.cleartext
 
 
 def test_transpile_python_source_lowers_attribute_and_chained_assignment_targets() -> None:
@@ -6047,3 +6046,41 @@ def test_transpile_python_source_lowers_nested_and_multiple_assignment_targets()
     assert result_value[:7] == [1, 2, 3, 4, 5, [6, 7], (1, 2)]
     assert result_value[7] == {3: (1, 2)}
     assert result_value[8] == [{"k": 9}, {"k": 9}]
+
+
+def test_transpile_python_source_supports_sys_stdin_surface() -> None:
+    from cleartext.compiler import compile_source
+    import io
+    import sys
+
+    source = (
+        "import sys\n"
+        "def run():\n"
+        "    first = sys.stdin.readline().strip()\n"
+        "    rest = sys.stdin.read()\n"
+        "    return [first, rest, sys.stdin.isatty()]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "stdin." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    previous_stdin = sys.stdin
+    sys.stdin = io.StringIO("alpha\nbeta\n")
+    try:
+        assert namespace["run"]() == ["alpha", "beta\n", False]
+    finally:
+        sys.stdin = previous_stdin
+
+    buffer_result = transpile_python_source(
+        "import sys\n"
+        "import os\n"
+        "def run():\n"
+        "    data = sys.stdin.buffer.read(4)\n"
+        "    sys.stdin = open(os.devnull, encoding=\"utf-8-sig\")\n"
+        "    return len(data)\n",
+        verify=True,
+    )
+    assert buffer_result.unsupported == ()
+    assert "read input bytes stream count" in buffer_result.cleartext
+    assert "set standard stream" in buffer_result.cleartext
