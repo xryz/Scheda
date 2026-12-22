@@ -1670,6 +1670,8 @@ class PythonBackend:
                 self._collect_expression_symbols(argument, used)
             return
         if isinstance(statement, ir.IRClass):
+            for decorator in statement.decorators:
+                self._collect_expression_symbols(decorator, used)
             if statement.base_expression is not None:
                 self._collect_expression_symbols(statement.base_expression, used)
             for field in statement.fields:
@@ -1856,7 +1858,13 @@ class PythonBackend:
                     class_base_texts.append(self._compile_expression(base))
             if class_base_texts:
                 class_header += "(" + ", ".join(class_base_texts) + ")"
-            lines = [f"{class_header}:"]
+            lines = [
+                *[
+                    f"{prefix}@{self._compile_expression(decorator)}"
+                    for decorator in statement.decorators
+                ],
+                f"{class_header}:",
+            ]
             emitted_any = False
             for field in statement.fields:
                 if field.default is not None:
@@ -2163,6 +2171,11 @@ class PythonBackend:
                 for argument in statement.arguments
             )
         if isinstance(statement, ir.IRClass):
+            if any(
+                self._expression_uses_interop_guard(decorator)
+                for decorator in statement.decorators
+            ):
+                return True
             if any(
                 not isinstance(base, str)
                 and self._expression_uses_interop_guard(base)

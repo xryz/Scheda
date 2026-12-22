@@ -96,10 +96,16 @@ class Parser:
             decorators = self._collect_decorators(indent)
             if (self._at_end() or self._peek().indent != indent
                     or not (self._peek().text.startswith("To ")
-                            or self._peek().text.startswith("Async to "))):
+                            or self._peek().text.startswith("Async to ")
+                            or self._peek().text.startswith("Class "))):
                 raise syntax_error(
-                    "Expected a function definition after `Decorate`.",
+                    "Expected a function or class definition after `Decorate`.",
                     line.span,
+                )
+            if self._peek().text.startswith("Class "):
+                return replace(
+                    self._parse_class(indent),
+                    decorators=decorators,
                 )
             return replace(
                 self._parse_function(indent),

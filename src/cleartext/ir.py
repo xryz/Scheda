@@ -91,6 +91,7 @@ class IRClass(IRNode):
     class_methods: list[IRFunction] = field(default_factory=list)
     base_expression: IRExpression | None = None
     bases: list[str | IRExpression] = field(default_factory=list)
+    decorators: list[IRExpression] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -593,6 +594,10 @@ class IRLowerer:
                 bases=class_bases,
                 properties=properties,
                 class_methods=class_methods,
+                decorators=[
+                    self._lower_expression(decorator)
+                    for decorator in statement.decorators
+                ],
                 span=statement.span,
                 node_id=self._new_node_id("class", statement.span),
             )

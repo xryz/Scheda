@@ -3630,6 +3630,7 @@ def _render_class_statement(
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> list[str] | None:
     dataclass_mode = False
+    class_decorator_lines: list[str] = []
     for decorator in statement.decorator_list:
         decorator_target = decorator.func if isinstance(decorator, ast.Call) else decorator
         decorator_name = None
@@ -3657,14 +3658,19 @@ def _render_class_statement(
                     return None
             dataclass_mode = True
             continue
-        if decorator_name in {"final"} and not isinstance(decorator, ast.Call):
+        if decorator_name in {"final", "runtime_checkable"} and not isinstance(decorator, ast.Call):
             continue
-        _add_unsupported(
-            unsupported,
-            statement,
-            "Class decorators are not supported in transpile subset.",
+        rendered_class_decorator = _render_decorator_expression(
+            decorator, local_function_signatures
         )
-        return None
+        if rendered_class_decorator is None:
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Class decorators are not supported in transpile subset.",
+            )
+            return None
+        class_decorator_lines.append(f"{prefix}Decorate {rendered_class_decorator}.")
     if statement.keywords:
         _add_unsupported(
             unsupported,
@@ -3681,7 +3687,7 @@ def _render_class_statement(
     for base in statement.bases:
         if isinstance(base, ast.Name) and base.id == "object":
             continue
-        if isinstance(base, ast.Name) and base.id in {"ABC"}:
+        if isinstance(base, ast.Name) and base.id in {"ABC", "Protocol"}:
             continue
         if (isinstance(base, ast.Attribute)
                 and base.attr in {"ABC", "ABCMeta"}):
@@ -3940,7 +3946,7 @@ def _render_class_statement(
     class_header = f"{prefix}Class {statement.name}"
     if ordered_base_texts:
         class_header += " from " + ", ".join(ordered_base_texts)
-    lines = [f"{class_header}:"]
+    lines = [*class_decorator_lines, f"{class_header}:"]
     field_prelude_lines: list[str] = []
     member_prefix = prefix + "  "
     for field_name in field_order:

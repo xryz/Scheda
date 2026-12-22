@@ -1874,15 +1874,18 @@ def test_transpile_python_source_lowers_classes_and_runs() -> None:
     assert namespace["run"]() == 3
 
 
-def test_transpile_python_source_refuses_decorated_classes_and_multiple_bases() -> None:
+def test_transpile_python_source_lowers_decorated_classes_and_multiple_bases() -> None:
     decorated = transpile_python_source(
-        "@something\n"
+        "def tag(cls):\n"
+        "    return cls\n"
+        "@tag\n"
         "class Point:\n"
-        "    x: int\n"
+        "    x: int\n",
+        verify=True,
     )
-    assert any(
-        "Class decorators" in pattern.message for pattern in decorated.unsupported
-    )
+    assert decorated.unsupported == ()
+    assert "Decorate callback tag." in decorated.cleartext
+    assert "Class Point:" in decorated.cleartext
 
     multiple = transpile_python_source(
         "class Base:\n"
@@ -6251,3 +6254,34 @@ def test_transpile_python_source_lowers_super_starred_exception_arguments() -> N
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == ["boom", "x"]
+
+
+def test_transpile_python_source_lowers_class_decorators_at_runtime() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def register(name):\n"
+        "    def wrap(cls):\n"
+        "        cls.label = name\n"
+        "        return cls\n"
+        "    return wrap\n"
+        "@register(\"demo\")\n"
+        "class Thing:\n"
+        "    def value(self):\n"
+        "        return 3\n"
+        "@runtime_checkable\n"
+        "class Runner(Protocol):\n"
+        "    def go(self):\n"
+        "        ...\n"
+        "def run():\n"
+        "    t = Thing()\n"
+        "    return [t.value(), Thing.label]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Decorate register using \"demo\"." in result.cleartext
+    assert "Class Runner:" in result.cleartext
+    assert "Protocol" not in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [3, "demo"]
