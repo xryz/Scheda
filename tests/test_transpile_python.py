@@ -3562,7 +3562,7 @@ def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: P
     nested = unsupported_for(
         "import util\n\n\ndef run():\n    return util.helper.inner(1)\n"
     )
-    assert any("Nested project module attribute" in message for message in nested)
+    assert not any("Nested project module attribute" in message for message in nested)
 
 
 def test_transpile_python_source_resolves_package_submodule_imports(tmp_path: Path) -> None:
@@ -5562,3 +5562,46 @@ def test_transpile_python_source_lowers_external_class_bases() -> None:
         'Class Row from module attribute using "pydantic" and "BaseModel":'
         in pydantic_result.cleartext
     )
+
+
+def test_transpile_python_source_lowers_nested_project_module_attributes(
+    tmp_path: Path,
+) -> None:
+    from cleartext.compiler import compile_file
+
+    (tmp_path / "util.py").write_text(
+        "import math\n"
+        "from types import SimpleNamespace\n"
+        "holder = SimpleNamespace(value=7)\n"
+        "\n"
+        "def make_ns(v):\n"
+        "    return SimpleNamespace(value=v)\n",
+        encoding="utf-8",
+    )
+    entry = tmp_path / "main.py"
+    source = (
+        "import util\n"
+        "\n"
+        "def run():\n"
+        "    return [util.holder.value, util.math.floor(9.9),\n"
+        "            util.SimpleNamespace(value=5).value, util.make_ns(3).value]\n"
+    )
+    entry.write_text(source, encoding="utf-8")
+    result = transpile_python_source(
+        source, source_path=entry, project_root=tmp_path, verify=True
+    )
+    assert result.unsupported == ()
+    assert "Set math to import module using \"math\"." in next(
+        module.cleartext for module in result.modules if module.name == "util"
+    )
+    project = tmp_path / "built"
+    for module in result.modules:
+        target = project.joinpath(*module.name.split(".")).with_suffix(".ct")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(module.cleartext, encoding="utf-8")
+    built_entry = project / "main.ct"
+    built_entry.write_text(result.cleartext, encoding="utf-8")
+    python = compile_file(built_entry, module_root=project)
+    namespace: dict[str, object] = {}
+    exec(compile(python, "<cleartext>", "exec"), namespace)
+    assert namespace["run"]() == [7, 9, 5, 3]

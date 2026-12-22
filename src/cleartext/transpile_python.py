@@ -1958,6 +1958,7 @@ _PROJECT_MODULES: dict[str, Path] = {}
 _PROJECT_MODULE_BINDINGS: dict[str, str] = {}
 _PROJECT_IMPORT_RENAMES: dict[str, str] = {}
 _PROJECT_MODULE_VALUE_HELPERS: dict[str, str] = {}
+_PROJECT_MODULE_VALUE_NAMES: set[str] = set()
 _PROJECT_LOCAL_RENAMES: dict[str, str] = {}
 _PROJECT_IMPORTED_NAMES: dict[str, list[str]] = {}
 _PROJECT_ROOT: Path | None = None
@@ -2205,14 +2206,19 @@ def transpile_python_source(
                 continue
             local_function_signatures.setdefault(_imported_sig_name, _imported_sig)
     _PROJECT_IMPORTED_CLASS_NAMES.clear()
+    _PROJECT_MODULE_VALUE_NAMES.clear()
     for project_dotted, project_names in _PROJECT_IMPORTED_NAMES.items():
         project_module_path = _PROJECT_MODULES.get(project_dotted)
         if project_module_path is None:
             continue
         project_kinds = _module_kinds(project_module_path)
+        project_bindings = _module_imported_bindings(project_module_path)
         for project_name in project_names:
             if project_kinds.get(project_name) == "class":
                 _PROJECT_IMPORTED_CLASS_NAMES.add(project_name)
+            elif (project_name not in project_kinds
+                  and project_name in project_bindings):
+                _PROJECT_MODULE_VALUE_NAMES.add(project_name)
     translated_attributes: set[tuple[str, str]] = {
         ("os", "path"), ("os", "environ"),
     }
@@ -2585,6 +2591,53 @@ def _module_kinds(path: Path) -> dict[str, str]:
     return kinds
 
 
+def _module_imported_bindings(path: Path) -> dict[str, tuple[str, str | None]]:
+    try:
+        module_tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError):
+        return {}
+    bindings: dict[str, tuple[str, str | None]] = {}
+    for node in module_tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    bindings[alias.asname] = (alias.name, None)
+                else:
+                    root = alias.name.split(".", 1)[0]
+                    bindings[root] = (root, None)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level != 0 or not node.module:
+                continue
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                local_name = alias.asname or alias.name
+                bindings[local_name] = (node.module, alias.name)
+    return bindings
+
+
+def _module_import_binding_expression(
+    binding: tuple[str, str | None],
+) -> str:
+    module_path, attribute = binding
+    if attribute is None:
+        if "." in module_path:
+            options = '{"fromlist": ["*"]}'
+            return (
+                "import module with options using "
+                + json.dumps(module_path)
+                + " and "
+                + options
+            )
+        return "import module using " + json.dumps(module_path)
+    return (
+        "module attribute using "
+        + json.dumps(module_path)
+        + " and "
+        + json.dumps(attribute)
+    )
+
+
 def _module_export_lines(
     dotted: str,
     path: Path,
@@ -2719,7 +2772,10 @@ def _module_namespace_helper_lines(
     return lines
 
 
-def _ensure_module_helper_usings(body_text: str) -> str:
+def _ensure_module_helper_usings(
+    body_text: str,
+    libraries: tuple[str, ...] = ("stdlib", "reverse"),
+) -> str:
     lines = body_text.splitlines()
     insert_index = 0
     for index, line in enumerate(lines):
@@ -2728,7 +2784,7 @@ def _ensure_module_helper_usings(body_text: str) -> str:
         elif line.strip():
             break
     needed: list[str] = []
-    for library in ("stdlib", "reverse"):
+    for library in libraries:
         if f"using {library}." not in lines:
             needed.append(f"using {library}.")
     if not needed:
@@ -2817,13 +2873,36 @@ def _build_project_modules(
             name for name in requested.get(dotted, [])
             if name != helper_name
         ]
+        module_kinds = _module_kinds(module_path) if module_path is not None else {}
+        imported_bindings = (
+            _module_imported_bindings(module_path)
+            if module_path is not None else {}
+        )
+        synthetic_names = [
+            name for name in requested_names
+            if name not in module_kinds and name in imported_bindings
+        ]
+        export_names = [
+            name for name in requested_names if name not in synthetic_names
+        ]
+        synthetic_lines: list[str] = []
+        for synthetic_name in synthetic_names:
+            binding_expr = _module_import_binding_expression(
+                imported_bindings[synthetic_name]
+            )
+            synthetic_lines.append(
+                f"Set {synthetic_name} to {binding_expr}."
+            )
+            synthetic_lines.append(f"Export value {synthetic_name}.")
         export_lines = (
-            _module_export_lines(dotted, module_path, requested_names, unsupported)
+            _module_export_lines(dotted, module_path, export_names, unsupported)
             if module_path is not None
             else []
         )
+        if synthetic_lines:
+            body_text = _ensure_module_helper_usings(body_text, ("stdlib",))
+            body_text = body_text + "\n\n" + "\n".join(synthetic_lines)
         if helper_name is not None and module_path is not None:
-            module_kinds = _module_kinds(module_path)
             explicit_names = set(requested_names)
             namespace_names = []
             for name in module_kinds:
@@ -2838,9 +2917,13 @@ def _build_project_modules(
                     requested_names.append(namespace_name)
                 claimed_names.add(namespace_name)
                 all_requested_names.add(namespace_name)
+            module_export_names = [
+                name for name in requested_names
+                if name not in synthetic_names
+            ]
             export_lines = (
                 _module_export_lines(
-                    dotted, module_path, requested_names, unsupported
+                    dotted, module_path, module_export_names, unsupported
                 )
                 if module_path is not None
                 else []
@@ -8739,6 +8822,75 @@ def _render_format_spec_prelude(
     return prelude, f'join text using [{", ".join(pieces)}] and ""'
 
 
+def _render_project_value_call_with_prelude(
+    *,
+    statement: ast.stmt,
+    expression: ast.Call,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    line: int,
+    col: int,
+) -> tuple[list[str], str] | None:
+    prelude: list[str] = []
+    callable_temp = f"__ct_callable_{line}_{col}"
+    prelude.append(
+        f"{prefix}Set {callable_temp} to {expression.func.id}."
+    )
+    args_temp = f"__ct_exprargs_{line}_{col}"
+    prelude.append(f"{prefix}Set {args_temp} to [].")
+    for index, argument in enumerate(expression.args):
+        starred = isinstance(argument, ast.Starred)
+        argument_expression = argument.value if starred else argument
+        lowered = _render_expression_with_prelude(
+            statement=statement,
+            expression=argument_expression,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        argument_prelude, argument_text = lowered
+        prelude.extend(argument_prelude)
+        argument_temp = f"__ct_exprarg_{line}_{col}_{index}"
+        prelude.append(f"{prefix}Set {argument_temp} to {argument_text}.")
+        if starred:
+            star_temp = f"__ct_exprstar_{line}_{col}_{index}"
+            prelude.append(
+                f"{prefix}Set {star_temp} to list from using {argument_temp}."
+            )
+            prelude.append(
+                f"{prefix}Set {args_temp} to list joined using {args_temp} and {star_temp}."
+            )
+        else:
+            prelude.append(
+                f"{prefix}Set {args_temp} to list joined using {args_temp} and [{argument_temp}]."
+            )
+    if expression.keywords:
+        options_text = _render_prelude_options_map(
+            statement=statement,
+            keywords=expression.keywords,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+            prelude=prelude,
+            line=line,
+            col=col,
+            temp_prefix="expropt",
+        )
+        if options_text is None:
+            return None
+    else:
+        options_text = "{}"
+    return prelude, _render_invoke_callback_options(
+        callable_temp, args_temp, options_text
+    )
+
+
 def _render_expression_with_prelude(
     *,
     statement: ast.stmt,
@@ -8748,6 +8900,22 @@ def _render_expression_with_prelude(
     in_function: bool,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> tuple[list[str], str] | None:
+    if (isinstance(expression, ast.Call)
+            and isinstance(expression.func, ast.Name)
+            and expression.func.id in _PROJECT_MODULE_VALUE_NAMES
+            and expression.func.id not in local_function_signatures):
+        call_line = getattr(expression, "lineno", getattr(statement, "lineno", 1))
+        call_col = getattr(expression, "col_offset", 0)
+        return _render_project_value_call_with_prelude(
+            statement=statement,
+            expression=expression,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+            line=call_line,
+            col=call_col,
+        )
     rendered = _render_expression(expression, local_function_signatures)
     if rendered is not None:
         return [], rendered
@@ -12655,6 +12823,7 @@ def _reset_project_state() -> None:
     _PROJECT_MODULE_BINDINGS.clear()
     _PROJECT_IMPORT_RENAMES.clear()
     _PROJECT_MODULE_VALUE_HELPERS.clear()
+    _PROJECT_MODULE_VALUE_NAMES.clear()
     _PROJECT_LOCAL_RENAMES.clear()
     _PROJECT_IMPORTED_NAMES.clear()
 
@@ -12850,17 +13019,6 @@ def _rewrite_project_imports(
 
         tree = _LocalRenamer().visit(tree)
         ast.fix_missing_locations(tree)
-    for node in ast.walk(tree):
-        if (isinstance(node, ast.Attribute)
-                and isinstance(node.value, ast.Attribute)
-                and isinstance(node.value.value, ast.Name)
-                and node.value.value.id in _PROJECT_MODULE_BINDINGS):
-            _add_unsupported(
-                unsupported,
-                node,
-                "Nested project module attribute is not supported in transpile subset.",
-            )
-
     class _Rewriter(ast.NodeTransformer):
         def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
             if (isinstance(node.value, ast.Name)
