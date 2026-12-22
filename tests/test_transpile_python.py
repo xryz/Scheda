@@ -7047,3 +7047,37 @@ def test_transpile_python_source_lowers_augmented_assignment_slice_targets() -> 
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [1, 2, 1, 2, 3, 4, 10, 10]
+
+
+def test_transpile_python_source_lowers_typed_iterables_and_generic_method_keywords() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from collections.abc import Mapping\n"
+        "class Organism:\n"
+        "    def run(self, phrase):\n"
+        "        return phrase\n"
+        "def check(kind, actor, message):\n"
+        "    for value, expected, message in ((kind, str, \"m\"), (actor, Mapping, \"n\")):\n"
+        "        if not isinstance(value, expected):\n"
+        "            raise TypeError(message)\n"
+        "    return \"ok\"\n"
+        "def use(loop, args):\n"
+        "    seen = []\n"
+        "    for snap in loop.run(num_iterations=args.num_iterations):\n"
+        "        seen.append(snap)\n"
+        "    return seen\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert 'class value using "str"' in result.cleartext
+    assert 'module attribute using "collections.abc" and "Mapping"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["check"]("x", {}, None) == "ok"
+    class FakeLoop:
+        def run(self, num_iterations=0):
+            return list(range(num_iterations))
+    class Args:
+        num_iterations = 3
+    assert namespace["use"](FakeLoop(), Args()) == [0, 1, 2]

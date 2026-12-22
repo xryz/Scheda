@@ -2121,6 +2121,8 @@ _CLASS_MEMBER_FIELDS: dict[str, set[str]] = {}
 _RENDERING_CLASS_METHODS: set[str] = set()
 _RENDERING_CLASS_FIELDS: set[str] = set()
 _METHOD_SIGNATURES: dict[str, LocalFunctionSignature] = {}
+_CLASS_METHOD_SIGNATURES: dict[str, dict[str, LocalFunctionSignature]] = {}
+_RECEIVER_CLASS_TYPES: dict[str, str] = {}
 _CLASS_CONSTRUCTORS: dict[str, LocalFunctionSignature] = {}
 _CLASS_NAMES: set[str] = set()
 _PROJECT_MODULE_USES: list[str] = []
@@ -2324,7 +2326,29 @@ def transpile_python_source(
     local_function_signatures = _collect_local_function_signatures(tree)
     _DATACLASS_FIELDS.clear()
     _DATACLASS_FIELDS.update(_collect_dataclass_fields(tree))
-    class_constructors, class_methods = _collect_class_signatures(tree)
+    class_constructors, class_methods, class_method_maps = _collect_class_signatures(tree)
+    _CLASS_METHOD_SIGNATURES.clear()
+    _CLASS_METHOD_SIGNATURES.update(class_method_maps)
+    _RECEIVER_CLASS_TYPES.clear()
+    declared_class_names = {
+        class_node.name for class_node in ast.walk(tree)
+        if isinstance(class_node, ast.ClassDef)
+    }
+    for assignment_node in ast.walk(tree):
+        if (isinstance(assignment_node, ast.Assign)
+                and isinstance(assignment_node.value, ast.Call)
+                and isinstance(assignment_node.value.func, ast.Name)
+                and assignment_node.value.func.id in declared_class_names):
+            for assignment_target in assignment_node.targets:
+                if isinstance(assignment_target, ast.Name):
+                    _RECEIVER_CLASS_TYPES[assignment_target.id] = assignment_node.value.func.id
+        elif (isinstance(assignment_node, ast.AnnAssign)
+                and assignment_node.value is not None
+                and isinstance(assignment_node.value, ast.Call)
+                and isinstance(assignment_node.value.func, ast.Name)
+                and assignment_node.value.func.id in declared_class_names
+                and isinstance(assignment_node.target, ast.Name)):
+            _RECEIVER_CLASS_TYPES[assignment_node.target.id] = assignment_node.value.func.id
     _CLASS_NAMES.clear()
     _CLASS_NAMES.update(
         node.name
@@ -8871,6 +8895,17 @@ def _render_expression(
             return "false"
         if expression.id == "__doc__":
             return "module documentation"
+        if expression.id in _RUNTIME_ISINSTANCE_TYPES:
+            runtime_name = _RUNTIME_ISINSTANCE_TYPES[expression.id]
+            if "." in runtime_name:
+                runtime_module, runtime_attribute = runtime_name.rsplit(".", 1)
+                return (
+                    "module attribute using "
+                    + json.dumps(runtime_module)
+                    + " and "
+                    + json.dumps(runtime_attribute)
+                )
+            return "class value using " + json.dumps(runtime_name)
         if expression.id in _TYPING_ONLY_NAMES or expression.id in _TYPING_CAST_NAMES:
             return None
         if expression.id == "__name__":
@@ -9015,7 +9050,13 @@ def _render_expression(
     if isinstance(expression, ast.Tuple):
         rendered_items: list[str] = []
         for item in expression.elts:
-            rendered = _render_expression(item, local_function_signatures)
+            if (isinstance(item, ast.Name)
+                    and item.id in _BUILTIN_CLASS_BASES
+                    and item.id not in _ASSIGNED_NAMES
+                    and item.id not in _PARAMETER_NAMES):
+                rendered = "class value using " + json.dumps(item.id)
+            else:
+                rendered = _render_expression(item, local_function_signatures)
             if rendered is None or _has_top_level_comma(rendered):
                 return None
             rendered_items.append(rendered)
@@ -10238,9 +10279,7 @@ def _render_expression(
             )
             if rendered_collection is None or _has_nesting_hazard(rendered_collection):
                 return None
-            method_variadic_signature = _METHOD_SIGNATURES.get(
-                expression.func.attr
-            )
+            method_variadic_signature = _method_signature_for_call(expression)
             if (method_variadic_signature is not None
                     and (method_variadic_signature.vararg_name is not None
                          or method_variadic_signature.kwarg_name is not None)):
@@ -10295,7 +10334,7 @@ def _render_expression(
                 if path_call is None:
                     return None
                 return path_call
-            method_signature = _METHOD_SIGNATURES.get(expression.func.attr)
+            method_signature = _method_signature_for_call(expression)
             if method_signature is not None:
                 if not expression.keywords:
                     expanded_method_args = _apply_local_function_defaults(
@@ -11248,6 +11287,26 @@ def _render_project_value_call_with_prelude(
     return prelude, _render_invoke_callback_options(
         callable_temp, args_temp, options_text
     )
+
+
+def _method_signature_for_call(expression: ast.Call) -> LocalFunctionSignature | None:
+    if not isinstance(expression.func, ast.Attribute):
+        return None
+    receiver = expression.func.value
+    method_name = expression.func.attr
+    if isinstance(receiver, ast.Name):
+        if receiver.id in {"self", "cls"}:
+            if _RENDERING_CLASS_NAME is not None:
+                class_map = _CLASS_METHOD_SIGNATURES.get(_RENDERING_CLASS_NAME)
+                if class_map and method_name in class_map:
+                    return class_map[method_name]
+            return _METHOD_SIGNATURES.get(method_name)
+        receiver_class = _RECEIVER_CLASS_TYPES.get(receiver.id)
+        if receiver_class is not None:
+            class_map = _CLASS_METHOD_SIGNATURES.get(receiver_class)
+            if class_map and method_name in class_map:
+                return class_map[method_name]
+    return None
 
 
 def _render_expression_with_prelude(
@@ -14113,9 +14172,7 @@ def _render_expression_with_prelude(
             recv_prelude, recv_text = lowered
             prelude.extend(recv_prelude)
             prelude.append(f"{prefix}Set {recv_temp} to {recv_text}.")
-            method_variadic_signature = _METHOD_SIGNATURES.get(
-                expression.func.attr
-            )
+            method_variadic_signature = _method_signature_for_call(expression)
             if (method_variadic_signature is not None
                     and (method_variadic_signature.vararg_name is not None
                          or method_variadic_signature.kwarg_name is not None)):
@@ -16462,9 +16519,14 @@ def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunct
 
 def _collect_class_signatures(
     tree: ast.Module,
-) -> tuple[dict[str, LocalFunctionSignature], dict[str, LocalFunctionSignature]]:
+) -> tuple[
+    dict[str, LocalFunctionSignature],
+    dict[str, LocalFunctionSignature],
+    dict[str, dict[str, LocalFunctionSignature]],
+]:
     constructors: dict[str, LocalFunctionSignature] = {}
     methods: dict[str, LocalFunctionSignature] = {}
+    per_class_methods: dict[str, dict[str, LocalFunctionSignature]] = {}
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef):
             continue
@@ -16561,9 +16623,11 @@ def _collect_class_signatures(
             )
             if child.name == "__init__":
                 constructors.setdefault(node.name, signature)
-            elif child.name not in methods:
-                methods[child.name] = signature
-    return constructors, methods
+            else:
+                if child.name not in methods:
+                    methods[child.name] = signature
+                per_class_methods.setdefault(node.name, {})[child.name] = signature
+    return constructors, methods, per_class_methods
 
 
 def _lookup_call_signature(
