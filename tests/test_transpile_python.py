@@ -5651,3 +5651,48 @@ def test_transpile_python_source_lowers_complex_field_defaults() -> None:
         ("a", "b"), -1, namespace["E"].A,
         "x", (), "lock", "Locked", "n",
     ]
+
+
+def test_transpile_python_source_lowers_nested_starred_and_attr_for_targets() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Box:\n"
+        "    def __init__(self):\n"
+        "        self.a = 0\n"
+        "        self.b = 0\n"
+        "    def load(self, rows):\n"
+        "        for self.a, self.b in rows:\n"
+        "            pass\n"
+        "        return [self.a, self.b]\n"
+        "\n"
+        "def run():\n"
+        "    out = []\n"
+        "    for a, (b, c) in [(1, (2, 3)), (4, (5, 6))]:\n"
+        "        out.append(a + b + c)\n"
+        "    for head, *tail in [[1, 2, 3], [4]]:\n"
+        "        out.append((head, tail))\n"
+        "    for first, *mid, last in [[1, 2, 3, 4], [5, 6]]:\n"
+        "        out.append((first, mid, last))\n"
+        "    holder = {}\n"
+        "    for holder[\"k\"], (x, y) in [(\"v\", (7, 8))]:\n"
+        "        out.append((holder[\"k\"], x, y))\n"
+        "    box = Box()\n"
+        "    out.append(box.load([[1, 2], [3, 4]]))\n"
+        "    return out\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "__ct_unpack_" in result.cleartext
+    assert "slice of using " in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [
+        6, 15,
+        (1, [2, 3]), (4, []),
+        (1, [2, 3], 4), (5, [], 6),
+        ("v", 7, 8),
+        [3, 4],
+    ]

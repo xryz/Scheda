@@ -4108,6 +4108,119 @@ def _render_simple_target_assignment(
     return None
 
 
+
+def _render_for_target_bindings(
+    *,
+    target: ast.expr,
+    value_text: str,
+    prefix: str,
+    line: int,
+    col: int,
+    counter: list[int],
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> list[str] | None:
+    def new_temp(kind: str) -> str:
+        counter[0] += 1
+        return f"__ct_unpack_{line}_{col}_{counter[0]}_{kind}"
+
+    if isinstance(target, ast.Name):
+        return [f"{prefix}Set {target.id} to {value_text}."]
+    if isinstance(target, (ast.Attribute, ast.Subscript)):
+        temp = new_temp("v")
+        assigned = _render_simple_target_assignment(
+            target=target,
+            value_text=temp,
+            prefix=prefix,
+            local_function_signatures=local_function_signatures,
+        )
+        if assigned is None:
+            return None
+        return [f"{prefix}Set {temp} to {value_text}.", *assigned]
+    if isinstance(target, ast.Starred):
+        list_temp = new_temp("l")
+        nested = _render_for_target_bindings(
+            target=target.value,
+            value_text=list_temp,
+            prefix=prefix,
+            line=line,
+            col=col,
+            counter=counter,
+            local_function_signatures=local_function_signatures,
+        )
+        if nested is None:
+            return None
+        return [
+            f"{prefix}Set {list_temp} to list from using {value_text}.",
+            *nested,
+        ]
+    if isinstance(target, (ast.Tuple, ast.List)):
+        container = new_temp("t")
+        lines = [f"{prefix}Set {container} to {value_text}."]
+        star_index = None
+        for index, element in enumerate(target.elts):
+            if isinstance(element, ast.Starred):
+                if star_index is not None:
+                    return None
+                star_index = index
+        trailing_count = 0
+        if star_index is not None:
+            trailing_count = len(target.elts) - star_index - 1
+        for index, element in enumerate(target.elts):
+            if isinstance(element, ast.Starred):
+                if trailing_count:
+                    end_text = new_temp("e")
+                    lines.append(
+                        f"{prefix}Set {end_text} to 0 minus {trailing_count}."
+                    )
+                else:
+                    end_text = "nil"
+                slice_temp = new_temp("s")
+                lines.append(
+                    f"{prefix}Set {slice_temp} to slice of using {container} "
+                    f"and {index} and {end_text}."
+                )
+                list_temp = new_temp("l")
+                lines.append(
+                    f"{prefix}Set {list_temp} to list from using {slice_temp}."
+                )
+                nested = _render_for_target_bindings(
+                    target=element.value,
+                    value_text=list_temp,
+                    prefix=prefix,
+                    line=line,
+                    col=col,
+                    counter=counter,
+                    local_function_signatures=local_function_signatures,
+                )
+                if nested is None:
+                    return None
+                lines.extend(nested)
+                continue
+            if star_index is not None and index > star_index:
+                trailing_offset = index - star_index - 1
+                negative_index = trailing_count - trailing_offset
+                index_text = new_temp("i")
+                lines.append(
+                    f"{prefix}Set {index_text} to 0 minus {negative_index}."
+                )
+            else:
+                index_text = str(index)
+            item_text = f"item at using {container} and {index_text}"
+            nested = _render_for_target_bindings(
+                target=element,
+                value_text=item_text,
+                prefix=prefix,
+                line=line,
+                col=col,
+                counter=counter,
+                local_function_signatures=local_function_signatures,
+            )
+            if nested is None:
+                return None
+            lines.extend(nested)
+        return lines
+    return None
+
 def _block_has_early_exit(node: ast.AST) -> bool:
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return False
@@ -5253,28 +5366,18 @@ def _render_statement(
 
     if isinstance(statement, (ast.For, ast.AsyncFor)):
         async_for_prefix = "Async repeat" if isinstance(statement, ast.AsyncFor) else "Repeat"
-        unpack_names: list[str] | None = None
+        unpack_target: ast.expr | None = None
+        flat_unpack_names: list[str] | None = None
         if isinstance(statement.target, ast.Name):
             loop_target = statement.target.id
-        elif isinstance(statement.target, (ast.Tuple, ast.List)):
-            unpack_names = []
-            for element in statement.target.elts:
-                if not isinstance(element, ast.Name):
-                    _add_unsupported(
-                        unsupported,
-                        statement,
-                        "Only flat tuple/list for-loop targets of simple names are supported.",
-                    )
-                    return None
-                unpack_names.append(element.id)
+        elif (isinstance(statement.target, (ast.Tuple, ast.List))
+              and all(isinstance(element, ast.Name)
+                      for element in statement.target.elts)):
+            flat_unpack_names = [element.id for element in statement.target.elts]
             loop_target = f"__ct_item_{statement.lineno}"
         else:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "For-loop target must be a simple name.",
-            )
-            return None
+            unpack_target = statement.target
+            loop_target = f"__ct_item_{statement.lineno}_{statement.col_offset}"
         collection = _render_expression(statement.iter, local_function_signatures)
         loop_prelude: list[str] = []
         if collection is None:
@@ -5295,11 +5398,29 @@ def _render_statement(
             f"{prefix}{async_for_prefix} for each {loop_target} in {collection}:",
         ]
         body_lines: list[str] = []
-        if unpack_names is not None:
-            for index, name in enumerate(unpack_names):
+        if flat_unpack_names is not None:
+            for index, name in enumerate(flat_unpack_names):
                 body_lines.append(
                     f"{prefix}  Set {name} to item at using {loop_target} and {index}."
                 )
+        if unpack_target is not None:
+            unpack_lines = _render_for_target_bindings(
+                target=unpack_target,
+                value_text=loop_target,
+                prefix=prefix + "  ",
+                line=statement.lineno,
+                col=statement.col_offset,
+                counter=[0],
+                local_function_signatures=local_function_signatures,
+            )
+            if unpack_lines is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "Only flat tuple/list for-loop targets of simple names are supported.",
+                )
+                return None
+            body_lines.extend(unpack_lines)
         for child in statement.body:
             rendered_child = _render_statement(
                 statement=child,
