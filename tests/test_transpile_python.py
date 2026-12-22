@@ -6583,3 +6583,39 @@ def test_transpile_python_source_lowers_multiple_class_attribute_assignments() -
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [3, 3, "x", "y", "e", "f", None, None]
+
+
+def test_transpile_python_source_lowers_extended_return_expressions() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import os\n"
+        "from pathlib import Path\n"
+        "from typing import Any\n"
+        "def is_under(resolved: str | Path, base: str | Path):\n"
+        "    return resolved == base or resolved.startswith(str(base) + os.sep)\n"
+        "def startup(userprofile):\n"
+        "    return Path(userprofile).joinpath(\"AppData\", \"Roaming\", \"Startup\")\n"
+        "def TypeAdapter(t):\n"
+        "    return t\n"
+        "async def send(session, request):\n"
+        "    return await session.send_request(request, TypeAdapter(dict[str, Any]))\n"
+        "def _checkout_move(token, *targets, paths=(), revert=False):\n"
+        "    return [token, list(targets), paths, revert]\n"
+        "def moves_for(token):\n"
+        "    return lambda *targets, **bound: _checkout_move(token, *targets, **bound)\n"
+        "def run_moves():\n"
+        "    fn = moves_for(\"T\")\n"
+        "    return fn(\"a\", \"b\", paths=(\"p\",))\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "path join many using" in result.cleartext
+    assert "typing generic using \"dict\"" in result.cleartext
+    assert "call variadic keyword map using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["is_under"]("/a/b", "/a") is True
+    assert namespace["is_under"]("/a/b", "/c") is False
+    assert namespace["startup"]("/home/u") == "/home/u/AppData/Roaming/Startup"
+    assert namespace["run_moves"]() == ["T", ["a", "b"], ("p",), False]

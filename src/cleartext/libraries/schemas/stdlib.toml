@@ -144,6 +144,20 @@ def _ct_call_base_method(instance, class_name, method_name, args, kwargs):
     return handler(*arg_list, **kw_map)
 
 
+def _ct_call_variadic_keyword_map(callback, positional, varargs, names, defaults, mapping):
+    values = list(positional)
+    values.append(list(varargs))
+    extras = dict(mapping)
+    for name, default in zip(names, defaults):
+        if name in extras:
+            values.append(extras.pop(name))
+        else:
+            values.append(default)
+    if extras:
+        raise TypeError("unexpected keyword arguments: " + ", ".join(sorted(str(k) for k in extras)))
+    return callback(*values)
+
+
 def _ct_call_with_keyword_map(callback, names, has_kwarg, mapping):
     values = []
     used = set()
@@ -168,7 +182,10 @@ def _ct_call_keyword_only(callback, positional_args, options):
 
 def _ct_typing_generic(name, arguments):
     import typing
-    target = getattr(typing, name)
+    target = getattr(typing, name, None)
+    if target is None:
+        import builtins
+        target = getattr(builtins, name)
     values = list(arguments)
     if len(values) == 1:
         return target[values[0]]
@@ -1702,6 +1719,17 @@ symbol_name = "stdlib.path_join"
 parameter_types = ["string", "string"]
 return_type = "string"
 python_expression = 'os.path.join({arg0}, {arg1})'
+
+[[functions]]
+source_name = "path join many"
+category = "filesystem"
+concepts = ["join several path parts"]
+keywords = ["path", "join", "many", "parts"]
+examples = ["Set path to path join many using folder and [\"a\", \"b\", \"c\"]."]
+symbol_name = "stdlib.path_join_many"
+parameter_types = ["string", "iterable[unknown]"]
+return_type = "string"
+python_expression = 'os.path.join({arg0}, *list({arg1}))'
 
 [[functions]]
 source_name = "path join three"
@@ -7692,6 +7720,17 @@ parameter_types = ["unknown", "unknown", "unknown"]
 return_type = "unknown"
 python_expression = "slice({arg0}, {arg1}, {arg2})"
 
+
+[[functions]]
+source_name = "call variadic keyword map"
+category = "module story"
+concepts = ["call a ClearText variadic callback with a keyword mapping"]
+keywords = ["callback", "variadic", "keyword", "map", "options"]
+examples = ["Set out to call variadic keyword map using callback handle and [1] and [] and [] and [] and {}."]
+symbol_name = "stdlib.call_variadic_keyword_map"
+parameter_types = ["unknown", "unknown", "unknown", "unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_call_variadic_keyword_map({arg0}, {arg1}, {arg2}, {arg3}, {arg4}, {arg5})"
 
 [[functions]]
 source_name = "call callback keyword map"

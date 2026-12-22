@@ -1466,12 +1466,42 @@ def _annotation_mentions_path(node: ast.expr | None) -> bool:
     if isinstance(node, ast.Attribute):
         return node.attr in {"Path", "PurePath", "PosixPath", "PurePosixPath"}
     if isinstance(node, ast.BinOp):
+        if isinstance(node.op, ast.BitOr):
+            def is_none_annotation(candidate: ast.expr | None) -> bool:
+                if isinstance(candidate, ast.Constant) and candidate.value is None:
+                    return True
+                if isinstance(candidate, ast.Name) and candidate.id in {"None", "NoneType"}:
+                    return True
+                return False
+            left_path = _annotation_mentions_path(node.left)
+            right_path = _annotation_mentions_path(node.right)
+            if is_none_annotation(node.left):
+                return right_path
+            if is_none_annotation(node.right):
+                return left_path
+            return left_path and right_path
         return _annotation_mentions_path(node.left) or _annotation_mentions_path(node.right)
     if isinstance(node, ast.Subscript):
         if isinstance(node.value, ast.Name) and node.value.id in {
             "Optional", "Union", "Annotated", "Final",
         }:
-            return _annotation_mentions_path(node.slice)
+            if node.value.id in {"Annotated", "Final"}:
+                return _annotation_mentions_path(node.slice)
+            elements = (
+                list(node.slice.elts)
+                if isinstance(node.slice, ast.Tuple)
+                else [node.slice]
+            )
+            non_none = [
+                element for element in elements
+                if not (
+                    (isinstance(element, ast.Constant) and element.value is None)
+                    or (isinstance(element, ast.Name) and element.id in {"None", "NoneType"})
+                )
+            ]
+            return bool(non_none) and all(
+                _annotation_mentions_path(element) for element in non_none
+            )
         return False
     if isinstance(node, (ast.Tuple, ast.List)):
         return any(_annotation_mentions_path(element) for element in node.elts)
@@ -1750,8 +1780,14 @@ def _path_method_call_text(
         return f"path with name using {receiver_text} and {positional_texts[0]}"
     if attribute == "with_suffix" and len(positional_texts) == 1 and not keywords:
         return f"path with suffix using {receiver_text} and {positional_texts[0]}"
-    if attribute == "joinpath" and len(positional_texts) == 1 and not keywords:
-        return f"path join using {receiver_text} and {positional_texts[0]}"
+    if attribute == "joinpath" and positional_texts and not keywords:
+        if len(positional_texts) == 1:
+            return f"path join using {receiver_text} and {positional_texts[0]}"
+        return (
+            f"path join many using {receiver_text} and ["
+            + ", ".join(positional_texts)
+            + "]"
+        )
     if (attribute == "mkdir" and not positional_texts
             and keyword_names == {"parents", "exist_ok"}
             and all(
@@ -2530,7 +2566,16 @@ def transpile_python_source(
             and any(isinstance(argument, ast.Starred) for argument in name_node.args))
         or (isinstance(name_node, ast.Subscript)
             and isinstance(name_node.value, ast.Name)
-            and name_node.value.id in _TYPING_ONLY_NAMES)
+            and (
+                name_node.value.id in _TYPING_ONLY_NAMES
+                or (
+                    name_node.value.id in {
+                        "dict", "list", "set", "tuple", "frozenset", "type",
+                    }
+                    and name_node.value.id not in _ASSIGNED_NAMES
+                    and name_node.value.id not in _PARAMETER_NAMES
+                )
+            ))
         or (isinstance(name_node, ast.Attribute)
             and (dotted_parts := _dotted_name_parts(name_node)) is not None
             and len(dotted_parts) >= 2
@@ -3355,8 +3400,93 @@ def _render_super_method_call_prelude(
 ) -> list[str] | None:
     if _RENDERING_CLASS_NAME is None:
         return None
-    if any(keyword.arg is None for keyword in expression.keywords):
-        return None
+    has_dynamic_spread = (
+        any(isinstance(argument, ast.Starred) for argument in expression.args)
+        or any(keyword.arg is None for keyword in expression.keywords)
+    )
+    if has_dynamic_spread:
+        temp_index = 0
+
+        def lower_value(node: ast.expr) -> str | None:
+            nonlocal temp_index
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=node, prefix=prefix, indent=indent,
+                in_function=in_function, local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            lowered_prelude, lowered_text = lowered
+            prelude.extend(lowered_prelude)
+            temp_name = f"__ct_super_arg_{line}_{col}_{temp_index}"
+            temp_index += 1
+            prelude.append(f"{prefix}Set {temp_name} to {lowered_text}.")
+            return temp_name
+
+        args_temp = f"__ct_super_args_{line}_{col}"
+        if any(isinstance(argument, ast.Starred) for argument in expression.args):
+            prelude.append(f"{prefix}Set {args_temp} to [].")
+            for argument in expression.args:
+                if isinstance(argument, ast.Starred):
+                    star_temp = lower_value(argument.value)
+                    if star_temp is None:
+                        return None
+                    prelude.append(
+                        f"{prefix}Set {args_temp} to list joined using {args_temp} and {star_temp}."
+                    )
+                else:
+                    item_temp = lower_value(argument)
+                    if item_temp is None:
+                        return None
+                    prelude.append(
+                        f"{prefix}Set {args_temp} to list with using {args_temp} and {item_temp}."
+                    )
+        else:
+            arg_items: list[str] = []
+            for argument in expression.args:
+                item_temp = lower_value(argument)
+                if item_temp is None:
+                    return None
+                arg_items.append(item_temp)
+            prelude.append(
+                f"{prefix}Set {args_temp} to [" + ", ".join(arg_items) + "]."
+            )
+        kwargs_temp = f"__ct_super_kwargs_{line}_{col}"
+        mapping_parts: list[str] = []
+        explicit_entries: list[str] = []
+        for keyword in expression.keywords:
+            value_temp = lower_value(keyword.value)
+            if value_temp is None:
+                return None
+            if keyword.arg is None:
+                mapping_parts.append(value_temp)
+            else:
+                explicit_entries.append(f"{json.dumps(keyword.arg)}: {value_temp}")
+        if explicit_entries:
+            explicit_temp = f"__ct_super_kwm_{line}_{col}"
+            prelude.append(
+                f"{prefix}Set {explicit_temp} to {{" + ", ".join(explicit_entries) + "}."
+            )
+            mapping_parts.insert(0, explicit_temp)
+        if not mapping_parts:
+            prelude.append(f"{prefix}Set {kwargs_temp} to {{}}.")
+        elif len(mapping_parts) == 1:
+            prelude.append(f"{prefix}Set {kwargs_temp} to {mapping_parts[0]}.")
+        else:
+            prelude.append(
+                f"{prefix}Set {kwargs_temp} to map merge all using ["
+                + ", ".join(mapping_parts)
+                + "]."
+            )
+        return [
+            "call base method value using "
+            + _join_call_arguments([
+                "self",
+                json.dumps(_RENDERING_CLASS_NAME),
+                json.dumps(expression.func.attr),
+                args_temp,
+                kwargs_temp,
+            ])
+        ]
     rendered_args: list[str] = []
     temp_index = 0
     for argument in expression.args:
@@ -8127,14 +8257,28 @@ def _render_expression(
             if isinstance(node, ast.Name) and node.id not in allowed:
                 return None
         body = _render_expression(expression.body, local_function_signatures)
+        body_prelude: list[str] = []
         if body is None:
-            return None
+            dummy_statement = ast.Expr(value=expression.body)
+            ast.copy_location(dummy_statement, expression)
+            lowered_lambda_body = _render_expression_with_prelude(
+                statement=dummy_statement,
+                expression=expression.body,
+                prefix="  ",
+                indent=1,
+                in_function=True,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_lambda_body is None:
+                return None
+            body_prelude, body = lowered_lambda_body
         global _LAMBDA_COUNTER
         _LAMBDA_COUNTER += 1
         name = f"__ctlambda{_LAMBDA_COUNTER}"
         helper_lines = [f"To {name}:"]
         for parameter_name in parameter_names:
             helper_lines.append(f"  expect {parameter_name} as unknown.")
+        helper_lines.extend(body_prelude)
         helper_lines.append(f"  return {body}.")
         _LAMBDA_HELPERS.extend(helper_lines)
         return f"callback {name}"
@@ -10791,7 +10935,16 @@ def _render_expression_with_prelude(
         ], f"property {expression.attr} on {base_temp}"
     if isinstance(expression, ast.Subscript):
         if (isinstance(expression.value, ast.Name)
-                and expression.value.id in _TYPING_ONLY_NAMES
+                and (
+                    expression.value.id in _TYPING_ONLY_NAMES
+                    or (
+                        expression.value.id in {
+                            "dict", "list", "set", "tuple", "frozenset", "type",
+                        }
+                        and expression.value.id not in _ASSIGNED_NAMES
+                        and expression.value.id not in _PARAMETER_NAMES
+                    )
+                )
                 and isinstance(expression.ctx, ast.Load)):
             typing_arg_nodes = (
                 list(expression.slice.elts)
@@ -10807,6 +10960,13 @@ def _render_expression_with_prelude(
                             "list", "dict", "set", "tuple", "object", "type",
                         }):
                     typing_text = "class value using " + json.dumps(typing_node.id)
+                elif (isinstance(typing_node, ast.Name)
+                      and (typing_node.id in _TYPING_ONLY_NAMES
+                           or typing_node.id in _TYPING_CAST_NAMES)):
+                    typing_text = (
+                        'module attribute using "typing" and '
+                        + json.dumps(typing_node.id)
+                    )
                 else:
                     lowered_typing = _render_expression_with_prelude(
                         statement=statement, expression=typing_node, prefix=prefix,
@@ -12842,6 +13002,162 @@ def _render_expression_with_prelude(
                     + kwmap_options
                 )
             if (variadic_signature is not None
+                    and variadic_signature.kwarg_name is None
+                    and variadic_signature.vararg_name is not None
+                    and variadic_signature.keyword_defaults
+                    and len(expression.keywords) == 1
+                    and expression.keywords[0].arg is None):
+                fixed_count = variadic_signature.positional_parameter_count
+                kwonly_names = list(
+                    variadic_signature.parameter_names[fixed_count:]
+                )
+                kwonly_defaults = dict(variadic_signature.keyword_defaults)
+                if all(name in kwonly_defaults for name in kwonly_names):
+                    fixed_nodes: list[ast.expr] = []
+                    vararg_nodes: list[ast.expr] = []
+                    spread_ok = True
+                    for argument_index, argument in enumerate(expression.args):
+                        if isinstance(argument, ast.Starred):
+                            if argument_index < fixed_count:
+                                spread_ok = False
+                                break
+                            vararg_nodes.append(argument)
+                        elif len(fixed_nodes) < fixed_count:
+                            fixed_nodes.append(argument)
+                        else:
+                            vararg_nodes.append(argument)
+                    if spread_ok and len(fixed_nodes) < fixed_count:
+                        defaults_needed = fixed_count - len(fixed_nodes)
+                        if len(variadic_signature.default_values) >= defaults_needed:
+                            fixed_nodes.extend(
+                                variadic_signature.default_values[-defaults_needed:]
+                            )
+                        else:
+                            spread_ok = False
+                    if spread_ok and len(fixed_nodes) == fixed_count:
+                        spread_prelude: list[str] = []
+                        fixed_temps: list[str] = []
+                        fixed_ok = True
+                        for fixed_index, fixed_node in enumerate(fixed_nodes):
+                            lowered_fixed = _render_expression_with_prelude(
+                                statement=statement, expression=fixed_node,
+                                prefix=prefix, indent=indent,
+                                in_function=in_function,
+                                local_function_signatures=local_function_signatures,
+                            )
+                            if lowered_fixed is None:
+                                fixed_ok = False
+                                break
+                            fixed_prelude, fixed_text = lowered_fixed
+                            spread_prelude.extend(fixed_prelude)
+                            fixed_temp = f"__ct_vararg_fixed_{line}_{col}_{fixed_index}"
+                            spread_prelude.append(
+                                f"{prefix}Set {fixed_temp} to {fixed_text}."
+                            )
+                            fixed_temps.append(fixed_temp)
+                        if fixed_ok:
+                            varargs_temp = f"__ct_varargs_{line}_{col}"
+                            if not vararg_nodes:
+                                spread_prelude.append(
+                                    f"{prefix}Set {varargs_temp} to []."
+                                )
+                            else:
+                                spread_prelude.append(
+                                    f"{prefix}Set {varargs_temp} to []."
+                                )
+                                varargs_ok = True
+                                for vararg_index, vararg_node in enumerate(vararg_nodes):
+                                    if isinstance(vararg_node, ast.Starred):
+                                        lowered_vararg = _render_expression_with_prelude(
+                                            statement=statement, expression=vararg_node.value,
+                                            prefix=prefix, indent=indent,
+                                            in_function=in_function,
+                                            local_function_signatures=local_function_signatures,
+                                        )
+                                        if lowered_vararg is None:
+                                            varargs_ok = False
+                                            break
+                                        vararg_prelude, vararg_text = lowered_vararg
+                                        spread_prelude.extend(vararg_prelude)
+                                        vararg_list_temp = (
+                                            f"__ct_vararg_part_{line}_{col}_{vararg_index}"
+                                        )
+                                        spread_prelude.append(
+                                            f"{prefix}Set {vararg_list_temp} to list from using {vararg_text}."
+                                        )
+                                        spread_prelude.append(
+                                            f"{prefix}Set {varargs_temp} to list joined using {varargs_temp} and {vararg_list_temp}."
+                                        )
+                                    else:
+                                        lowered_vararg = _render_expression_with_prelude(
+                                            statement=statement, expression=vararg_node,
+                                            prefix=prefix, indent=indent,
+                                            in_function=in_function,
+                                            local_function_signatures=local_function_signatures,
+                                        )
+                                        if lowered_vararg is None:
+                                            varargs_ok = False
+                                            break
+                                        vararg_prelude, vararg_text = lowered_vararg
+                                        spread_prelude.extend(vararg_prelude)
+                                        vararg_item_temp = (
+                                            f"__ct_vararg_item_{line}_{col}_{vararg_index}"
+                                        )
+                                        spread_prelude.append(
+                                            f"{prefix}Set {vararg_item_temp} to {vararg_text}."
+                                        )
+                                        spread_prelude.append(
+                                            f"{prefix}Set {varargs_temp} to list with using {varargs_temp} and {vararg_item_temp}."
+                                        )
+                                if varargs_ok:
+                                    lowered_mapping = _render_expression_with_prelude(
+                                        statement=statement,
+                                        expression=expression.keywords[0].value,
+                                        prefix=prefix, indent=indent,
+                                        in_function=in_function,
+                                        local_function_signatures=local_function_signatures,
+                                    )
+                                    if lowered_mapping is not None:
+                                        mapping_prelude, mapping_text = lowered_mapping
+                                        spread_prelude.extend(mapping_prelude)
+                                        mapping_temp = f"__ct_vararg_map_{line}_{col}"
+                                        spread_prelude.append(
+                                            f"{prefix}Set {mapping_temp} to {mapping_text}."
+                                        )
+                                        defaults_temps: list[str] = []
+                                        defaults_ok = True
+                                        for default_index, kwonly_name in enumerate(kwonly_names):
+                                            lowered_default = _render_expression_with_prelude(
+                                                statement=statement,
+                                                expression=kwonly_defaults[kwonly_name],
+                                                prefix=prefix, indent=indent,
+                                                in_function=in_function,
+                                                local_function_signatures=local_function_signatures,
+                                            )
+                                            if lowered_default is None:
+                                                defaults_ok = False
+                                                break
+                                            default_prelude, default_text = lowered_default
+                                            spread_prelude.extend(default_prelude)
+                                            defaults_temps.append(default_text)
+                                        if defaults_ok:
+                                            prelude.extend(spread_prelude)
+                                            names_literal = "[" + ", ".join(
+                                                json.dumps(name) for name in kwonly_names
+                                            ) + "]"
+                                            defaults_literal = "[" + ", ".join(defaults_temps) + "]"
+                                            return prelude, (
+                                                "call variadic keyword map using "
+                                                + _join_call_arguments([
+                                                    "callback " + _cleartext_function_name(function_id),
+                                                    "[" + ", ".join(fixed_temps) + "]",
+                                                    varargs_temp,
+                                                    names_literal,
+                                                    defaults_literal,
+                                                    mapping_temp,
+                                                ])
+                                            )
+            if (variadic_signature is not None
                     and variadic_signature.kwarg_name is not None
                     and not variadic_signature.parameter_names
                     and any(isinstance(argument, ast.Starred)
@@ -13275,9 +13591,8 @@ def _render_expression_with_prelude(
                     expanded_keywords,
                     rendered_args[len(expanded_args):],
                 )
-                if path_call is None:
-                    return None
-                return prelude, path_call
+                if path_call is not None:
+                    return prelude, path_call
             if (isinstance(expression.func.value, ast.Name)
                     and expression.func.value.id == "self"
                     and expression.func.attr not in _RENDERING_CLASS_METHODS):
