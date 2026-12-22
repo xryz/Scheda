@@ -1582,6 +1582,37 @@ def _subscript_put_helper(slice_node: ast.expr) -> str:
     return "put entry"
 
 
+def _lower_subscript_index_expression(
+    *,
+    statement: ast.stmt,
+    index_node: ast.expr,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    prelude: list[str],
+) -> tuple[list[str], str] | None:
+    rendered_index = _render_expression(index_node, local_function_signatures)
+    index_prelude: list[str] = []
+    if rendered_index is None or _has_nesting_hazard(rendered_index):
+        lowered = _render_expression_with_prelude(
+            statement=statement, expression=index_node, prefix=prefix,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        index_prelude, rendered_index = lowered
+    if _has_nesting_hazard(rendered_index) or " " in rendered_index:
+        index_temp = f"__ct_sub_index_{statement.lineno}_{statement.col_offset}"
+        index_prelude = [
+            *index_prelude,
+            f"{prefix}Set {index_temp} to {rendered_index}.",
+        ]
+        rendered_index = index_temp
+    return [*prelude, *index_prelude], rendered_index
+
+
 def _render_keyword_options(keyword_rendered: list[str]) -> str:
     entries: list[str] = []
     for keyword_text in keyword_rendered:
@@ -4831,17 +4862,15 @@ def _render_statement(
                         f"{prefix}Call put entry using {cell_base}, {key}, and {expression}."
                     )
                     return cell_lines
-                rendered_cell_index = _render_expression(
-                    target.slice, local_function_signatures
+                lowered_cell_index = _lower_subscript_index_expression(
+                    statement=statement, index_node=target.slice, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    prelude=cell_lines,
                 )
-                if rendered_cell_index is None:
+                if lowered_cell_index is None:
                     return None
-                if " " in rendered_cell_index:
-                    index_temp = f"__ct_sub_index_{statement.lineno}_{statement.col_offset}"
-                    cell_lines.append(
-                        f"{prefix}Set {index_temp} to {rendered_cell_index}."
-                    )
-                    rendered_cell_index = index_temp
+                cell_lines, rendered_cell_index = lowered_cell_index
                 cell_lines.append(
                     f"{prefix}Call put entry using {cell_base}, {rendered_cell_index}, and {expression}."
                 )
@@ -4853,11 +4882,15 @@ def _render_statement(
                     target.slice.value, str
                 ) else None
                 if rendered_env_key is None:
-                    rendered_env_key = _render_expression(
-                        target.slice, local_function_signatures
+                    lowered_env = _lower_subscript_index_expression(
+                        statement=statement, index_node=target.slice, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                        prelude=prelude,
                     )
-                if rendered_env_key is None:
-                    return None
+                    if lowered_env is None:
+                        return None
+                    prelude, rendered_env_key = lowered_env
                 return [
                     *prelude,
                     f"{prefix}Call set environment variable using {rendered_env_key} "
@@ -4885,21 +4918,20 @@ def _render_statement(
                     "Slice assignment targets are not supported in the ClearText subset.",
                 )
                 return None
-            rendered_index = _render_expression(target.slice, local_function_signatures)
-            if rendered_index is None:
+            lowered_index = _lower_subscript_index_expression(
+                statement=statement, index_node=target.slice, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+                prelude=prelude,
+            )
+            if lowered_index is None:
                 _add_unsupported(
                     unsupported,
                     statement,
                     "Assignment index is not in the supported Python subset.",
                 )
                 return None
-            if " " in rendered_index:
-                index_temp = f"__ct_sub_index_{statement.lineno}_{statement.col_offset}"
-                prelude = [
-                    *prelude,
-                    f"{prefix}Set {index_temp} to {rendered_index}.",
-                ]
-                rendered_index = index_temp
+            prelude, rendered_index = lowered_index
             put_helper = _subscript_put_helper(statement.targets[0].slice)
             return [
                 *prelude,

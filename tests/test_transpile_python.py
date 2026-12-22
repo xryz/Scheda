@@ -5876,3 +5876,27 @@ def test_transpile_python_source_selects_flexible_duplicate_local_signature() ->
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [["a", {"x": 1}], ["cancelled", {"x": 1}, {}]]
+
+
+def test_transpile_python_source_lowers_dynamic_subscript_assignment_indexes() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(style, x):\n"
+        "    d = {}\n"
+        "    d[\"auth\" if style in (\"bearer\", \"oauth\") else \"key\"] = 1\n"
+        "    d[x.strip().lower()] = 2\n"
+        "    d[f\"K_{len(x)}\"] = 3\n"
+        "    visited = [0] * 6\n"
+        "    visited[1 * 2 + 3] = 7\n"
+        "    return [d, visited]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]("bearer", " X ") == [
+        {"auth": 1, "x": 2, "K_3": 3},
+        [0, 0, 0, 0, 0, 7],
+    ]
