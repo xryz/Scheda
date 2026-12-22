@@ -5961,3 +5961,35 @@ def test_transpile_python_source_lowers_relative_package_imports(tmp_path: Path)
     ns_namespace: dict[str, object] = {}
     exec(compile(ns_python, "<cleartext>", "exec"), ns_namespace)
     assert ns_namespace["run"]() == 9
+
+
+def test_transpile_python_source_lowers_delete_statements() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Box:\n"
+        "    def __init__(self):\n"
+        "        self.items = [1, 2, 3, 4]\n"
+        "        self.extra = 0\n"
+        "    def trim(self):\n"
+        "        del self.items[:-2]\n"
+        "        return self.items\n"
+        "def run():\n"
+        "    xs = [1, 2, 3, 4]\n"
+        "    del xs[:2]\n"
+        "    d = {\"a\": 1, \"b\": 2}\n"
+        "    del d[\"b\"]\n"
+        "    unused = 5\n"
+        "    del unused\n"
+        "    obj = Box()\n"
+        "    del obj.extra\n"
+        "    return [xs, d, obj.trim(), hasattr(obj, \"extra\")]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "remove slice using" in result.cleartext
+    assert "delete attribute using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [[3, 4], {"a": 1}, [3, 4], False]

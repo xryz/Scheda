@@ -1535,6 +1535,17 @@ return_type = "unknown"
 python_expression = '(lambda c, k: (c.__delitem__(k), None)[1])({arg0}, {arg1})'
 
 [[functions]]
+source_name = "remove slice"
+category = "collections"
+concepts = ["slice deletion"]
+keywords = ["delete", "remove", "slice"]
+examples = ["Set values to remove slice using values, 0, 2, and nil."]
+symbol_name = "reverse.remove_slice"
+parameter_types = ["unknown", "unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = '(lambda c, a, b, s: (c.__delitem__(slice(a, b, s)), c)[1])({arg0}, {arg1}, {arg2}, {arg3})'
+
+[[functions]]
 source_name = "iterator from"
 category = "collections"
 concepts = ["iteration start"]

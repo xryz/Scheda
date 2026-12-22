@@ -6907,58 +6907,124 @@ def _render_statement(
     if isinstance(statement, ast.Delete):
         delete_lines: list[str] = []
         delete_supported = bool(statement.targets)
+
+        def _render_delete_expression(node: ast.expr, tag: str) -> tuple[list[str], str] | None:
+            rendered = _render_expression(node, local_function_signatures)
+            prelude: list[str] = []
+            if rendered is None or _has_nesting_hazard(rendered):
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=node, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                prelude, rendered = lowered
+            if _has_nesting_hazard(rendered) or " " in rendered:
+                temp = f"__ct_del_{tag}_{statement.lineno}_{node.col_offset}"
+                prelude = [*prelude, f"{prefix}Set {temp} to {rendered}."]
+                rendered = temp
+            return prelude, rendered
+
         for delete_target in statement.targets:
-            if (not isinstance(delete_target, ast.Subscript)
-                    or isinstance(delete_target.slice, ast.Slice)):
-                delete_supported = False
-                break
-            delete_base = _render_expression(
-                delete_target.value, local_function_signatures
-            )
-            if delete_base is None:
-                lowered_delete_base = _render_expression_with_prelude(
-                    statement=statement, expression=delete_target.value,
-                    prefix=prefix, indent=indent, in_function=in_function,
-                    local_function_signatures=local_function_signatures,
+            if isinstance(delete_target, ast.Name):
+                delete_lines.extend(
+                    _render_name_assignment_lines(
+                        delete_target.id, "nil", prefix, in_function
+                    )
                 )
-                if lowered_delete_base is None:
+                continue
+            if isinstance(delete_target, ast.Attribute):
+                rendered_object = _render_delete_expression(
+                    delete_target.value, "attrbase"
+                )
+                if rendered_object is None:
                     delete_supported = False
                     break
-                delete_base_prelude, delete_base = lowered_delete_base
-                delete_lines.extend(delete_base_prelude)
-            if _has_nesting_hazard(delete_base):
-                delete_base_temp = (
-                    f"__ct_del_base_{statement.lineno}_{delete_target.col_offset}"
-                )
+                object_prelude, object_text = rendered_object
+                delete_lines.extend(object_prelude)
                 delete_lines.append(
-                    f"{prefix}Set {delete_base_temp} to {delete_base}."
+                    f"{prefix}Call delete attribute using {object_text}, "
+                    f"{json.dumps(delete_target.attr, ensure_ascii=False)}."
                 )
-                delete_base = delete_base_temp
-            delete_index = _render_expression(
-                delete_target.slice, local_function_signatures
-            )
-            if delete_index is None or _has_nesting_hazard(delete_index):
-                lowered_delete_index = _render_expression_with_prelude(
-                    statement=statement, expression=delete_target.slice,
-                    prefix=prefix, indent=indent, in_function=in_function,
-                    local_function_signatures=local_function_signatures,
+                continue
+            if (isinstance(delete_target, ast.Subscript)
+                    and isinstance(delete_target.slice, ast.Slice)):
+                rendered_base = _render_delete_expression(
+                    delete_target.value, "slicebase"
                 )
-                if lowered_delete_index is None:
+                if rendered_base is None:
                     delete_supported = False
                     break
-                delete_index_prelude, delete_index = lowered_delete_index
-                delete_lines.extend(delete_index_prelude)
-                if _has_nesting_hazard(delete_index):
-                    delete_index_temp = (
-                        f"__ct_del_index_{statement.lineno}_{delete_target.col_offset}"
+                base_prelude, base_text = rendered_base
+                delete_lines.extend(base_prelude)
+                bounds: list[str] = []
+                for bound_name, bound_node in (
+                    ("start", delete_target.slice.lower),
+                    ("stop", delete_target.slice.upper),
+                    ("step", delete_target.slice.step),
+                ):
+                    if bound_node is None:
+                        bounds.append("nil")
+                        continue
+                    rendered_bound = _render_delete_expression(
+                        bound_node, f"slice_{bound_name}"
                     )
-                    delete_lines.append(
-                        f"{prefix}Set {delete_index_temp} to {delete_index}."
+                    if rendered_bound is None:
+                        delete_supported = False
+                        break
+                    bound_prelude, bound_text = rendered_bound
+                    delete_lines.extend(bound_prelude)
+                    bounds.append(bound_text)
+                if not delete_supported or len(bounds) != 3:
+                    break
+                new_temp = f"__ct_del_new_{statement.lineno}_{delete_target.col_offset}"
+                delete_lines.append(
+                    f"{prefix}Set {new_temp} to remove slice using {base_text} "
+                    f"and {bounds[0]} and {bounds[1]} and {bounds[2]}."
+                )
+                base_target = delete_target.value
+                if isinstance(base_target, ast.Name):
+                    delete_lines.extend(
+                        _render_name_assignment_lines(
+                            base_target.id, new_temp, prefix, in_function
+                        )
                     )
-                    delete_index = delete_index_temp
-            delete_lines.append(
-                f"{prefix}Call remove entry using {delete_base}, {delete_index}."
-            )
+                else:
+                    assigned = _render_simple_target_assignment(
+                        target=base_target,
+                        value_text=new_temp,
+                        prefix=prefix,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if assigned is None:
+                        delete_supported = False
+                        break
+                    delete_lines.extend(assigned)
+                continue
+            if isinstance(delete_target, ast.Subscript):
+                rendered_base = _render_delete_expression(
+                    delete_target.value, "base"
+                )
+                if rendered_base is None:
+                    delete_supported = False
+                    break
+                base_prelude, delete_base = rendered_base
+                delete_lines.extend(base_prelude)
+                rendered_index = _render_delete_expression(
+                    delete_target.slice, "index"
+                )
+                if rendered_index is None:
+                    delete_supported = False
+                    break
+                index_prelude, delete_index = rendered_index
+                delete_lines.extend(index_prelude)
+                delete_lines.append(
+                    f"{prefix}Call remove entry using {delete_base}, {delete_index}."
+                )
+                continue
+            delete_supported = False
+            break
         if not delete_supported:
             _add_unsupported(
                 unsupported,

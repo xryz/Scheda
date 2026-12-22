@@ -691,6 +691,17 @@ return_type = "string"
 python_expression = 'os.environ.get({arg0}, "")'
 
 [[functions]]
+source_name = "delete attribute"
+category = "module story"
+concepts = ["remove object attribute"]
+keywords = ["delete", "attribute", "delattr"]
+examples = ['Call delete attribute using obj and "name".']
+symbol_name = "stdlib.delete_attribute"
+parameter_types = ["unknown", "string"]
+return_type = "boolean"
+python_expression = '(delattr({arg0}, {arg1}) or True)'
+
+[[functions]]
 source_name = "set environment variable"
 concepts = ["environment update", "process environment"]
 keywords = ["set", "environment", "variable", "env"]
