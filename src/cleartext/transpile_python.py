@@ -6584,12 +6584,126 @@ def _render_statement(
         if isinstance(statement.target, ast.Subscript):
             subscript_target = statement.target
             if isinstance(subscript_target.slice, ast.Slice):
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Augmented assignment slice targets are not in the supported Python subset.",
+                aug_slice_lines: list[str] = []
+                collection_node = subscript_target.value
+                if isinstance(collection_node, ast.Name):
+                    slice_base_text = collection_node.id
+                    if (collection_node.id in _ACTIVE_CELL_NAMES
+                            and collection_node.id in _CELL_NAMES):
+                        cell_base_temp = (
+                            f"__ct_aug_slice_base_{statement.lineno}_{statement.col_offset}"
+                        )
+                        aug_slice_lines.append(
+                            f"{prefix}Set {cell_base_temp} to item at using {collection_node.id} and 0."
+                        )
+                        slice_base_text = cell_base_temp
+                else:
+                    lowered_slice_base = _render_expression_with_prelude(
+                        statement=statement, expression=collection_node,
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_slice_base is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "Augmented assignment slice targets are not in the supported Python subset.",
+                        )
+                        return None
+                    slice_base_prelude, slice_base_text = lowered_slice_base
+                    aug_slice_lines.extend(slice_base_prelude)
+                    if _has_nesting_hazard(slice_base_text) or " " in slice_base_text:
+                        slice_base_temp = (
+                            f"__ct_aug_slice_base_{statement.lineno}_{statement.col_offset}"
+                        )
+                        aug_slice_lines.append(
+                            f"{prefix}Set {slice_base_temp} to {slice_base_text}."
+                        )
+                        slice_base_text = slice_base_temp
+                slice_bounds: list[str] = []
+                for bound_index, bound_node in enumerate((
+                    subscript_target.slice.lower,
+                    subscript_target.slice.upper,
+                    subscript_target.slice.step,
+                )):
+                    if bound_node is None:
+                        slice_bounds.append("nil")
+                        continue
+                    lowered_bound = _render_expression_with_prelude(
+                        statement=statement, expression=bound_node,
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_bound is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "Augmented assignment slice targets are not in the supported Python subset.",
+                        )
+                        return None
+                    bound_prelude, rendered_bound = lowered_bound
+                    aug_slice_lines.extend(bound_prelude)
+                    if _has_nesting_hazard(rendered_bound) or " " in rendered_bound:
+                        bound_temp = (
+                            f"__ct_aug_slice_bound_{statement.lineno}_{statement.col_offset}_{bound_index}"
+                        )
+                        aug_slice_lines.append(
+                            f"{prefix}Set {bound_temp} to {rendered_bound}."
+                        )
+                        rendered_bound = bound_temp
+                    slice_bounds.append(rendered_bound)
+                right_text = _render_expression(statement.value, local_function_signatures)
+                if right_text is None or _has_nesting_hazard(right_text):
+                    lowered_right = _render_expression_with_prelude(
+                        statement=statement, expression=statement.value,
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_right is None:
+                        _add_unsupported(
+                            unsupported,
+                            statement,
+                            "Augmented assignment value is not in the supported Python subset.",
+                        )
+                        return None
+                    right_prelude, right_text = lowered_right
+                    aug_slice_lines.extend(right_prelude)
+                    if _has_nesting_hazard(right_text) or " " in right_text:
+                        right_temp = (
+                            f"__ct_aug_slice_right_{statement.lineno}_{statement.col_offset}"
+                        )
+                        aug_slice_lines.append(
+                            f"{prefix}Set {right_temp} to {right_text}."
+                        )
+                        right_text = right_temp
+                augment_symbols = {
+                    ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/",
+                    ast.FloorDiv: "//", ast.Mod: "%", ast.Pow: "**", ast.MatMult: "@",
+                    ast.BitOr: "|", ast.BitAnd: "&", ast.BitXor: "^",
+                    ast.LShift: "<<", ast.RShift: ">>",
+                }
+                augment_symbol = augment_symbols.get(type(statement.op))
+                if augment_symbol is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Unsupported augmented assignment operator.",
+                    )
+                    return None
+                current_temp = f"__ct_aug_slice_{statement.lineno}_{statement.col_offset}"
+                aug_slice_lines.append(
+                    f"{prefix}Set {current_temp} to slice step of using "
+                    f"{slice_base_text}, {slice_bounds[0]}, {slice_bounds[1]}, and {slice_bounds[2]}."
                 )
-                return None
+                aug_slice_lines.append(
+                    f"{prefix}Set {current_temp} to augment value using "
+                    f"{json.dumps(augment_symbol)}, {current_temp}, and {right_text}."
+                )
+                aug_slice_lines.append(
+                    f"{prefix}Call set slice entries using {slice_base_text}, "
+                    f"{slice_bounds[0]}, {slice_bounds[1]}, {slice_bounds[2]}, and {current_temp}."
+                )
+                return aug_slice_lines
             subscript_lines: list[str] = []
             subscript_base = _render_expression(
                 subscript_target.value, local_function_signatures
@@ -10362,6 +10476,10 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             if len(node.targets) == 1 and isinstance(node.targets[0], ast.Attribute):
                 return True
         if isinstance(node, ast.Try) and node.finalbody:
+            return True
+        if (isinstance(node, ast.AugAssign)
+                and isinstance(node.target, ast.Subscript)
+                and isinstance(node.target.slice, ast.Slice)):
             return True
         if isinstance(node, ast.For) and isinstance(node.target, (ast.Tuple, ast.List)):
             return True

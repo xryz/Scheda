@@ -344,6 +344,36 @@ def _ct_replace_all(container, values):
     container[:] = values
 
 
+def _ct_augment_value(symbol, left, right):
+    if symbol == "+":
+        return left + right
+    if symbol == "-":
+        return left - right
+    if symbol == "*":
+        return left * right
+    if symbol == "/":
+        return left / right
+    if symbol == "//":
+        return left // right
+    if symbol == "%":
+        return left % right
+    if symbol == "**":
+        return left ** right
+    if symbol == "@":
+        return left @ right
+    if symbol == "|":
+        return left | right
+    if symbol == "&":
+        return left & right
+    if symbol == "^":
+        return left ^ right
+    if symbol == "<<":
+        return left << right
+    if symbol == ">>":
+        return left >> right
+    raise RuntimeError("Unsupported augmented operator: " + str(symbol))
+
+
 def _ct_set_slice(container, lower, upper, step, values):
     container[slice(lower, upper, step)] = values
 
@@ -4545,6 +4575,17 @@ symbol_name = "stdlib.resolved_path_strict"
 parameter_types = ["unknown", "boolean"]
 return_type = "string"
 python_expression = '_ct_resolved_path({arg0}, {arg1})'
+
+[[functions]]
+source_name = "augment value"
+category = "module story"
+concepts = ["augmented arithmetic on arbitrary values"]
+keywords = ["augmented", "assign", "operator", "value"]
+examples = ["Set out to augment value using \"+\", 1, and 2."]
+symbol_name = "stdlib.augment_value"
+parameter_types = ["string", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_augment_value({arg0}, {arg1}, {arg2})"
 
 [[functions]]
 source_name = "set slice entries"

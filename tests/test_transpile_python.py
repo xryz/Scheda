@@ -259,15 +259,19 @@ def test_transpile_python_source_hoists_unary_minus_operand() -> None:
     assert "Set __ct_val_3_8 to 0 minus __ct_op_3_8_x." in result.cleartext
 
 
-def test_transpile_python_source_rejects_augmented_assignment_slice_target() -> None:
+def test_transpile_python_source_lowers_augmented_assignment_slice_target() -> None:
+    from cleartext.compiler import compile_source
+
     result = transpile_python_source(
         "items = [1, 2]\n"
-        "items[0:1] += [9]\n"
+        "items[0:1] += [9]\n",
+        verify=True,
     )
 
-    assert result.unsupported
-    assert result.unsupported[0].line == 2
-    assert "slice targets" in result.unsupported[0].message
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["items"] == [1, 9, 2]
 
 
 def test_cli_transpile_python_writes_output_with_allow_partial(tmp_path: Path) -> None:
@@ -7023,3 +7027,23 @@ def test_transpile_python_source_lowers_nested_try_finally_exits_in_order() -> N
     else:
         raise AssertionError("expected RuntimeError")
     assert namespace["collect"]() == ["body", "inner", "outer", "inner", "outer"]
+
+
+def test_transpile_python_source_lowers_augmented_assignment_slice_targets() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run():\n"
+        "    tone = [1, 2, 3, 4]\n"
+        "    fade_len = 2\n"
+        "    tone[:fade_len] *= 2\n"
+        "    tone[-fade_len:] += [10, 10]\n"
+        "    return tone\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "augment value using" in result.cleartext
+    assert "slice step of using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [1, 2, 1, 2, 3, 4, 10, 10]
