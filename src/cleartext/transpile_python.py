@@ -3080,10 +3080,29 @@ def _dataclass_field_default_node(value: ast.expr | None) -> ast.expr | None:
                         args=[],
                         keywords=[],
                     )
-                return None
+                factory_call = ast.Call(
+                    func=copy.deepcopy(keyword.value),
+                    args=[],
+                    keywords=[],
+                )
+                return ast.copy_location(factory_call, keyword.value)
             return None
         return None
     return value
+
+
+def _dataclass_field_call_without_default(value: ast.expr | None) -> bool:
+    if not (isinstance(value, ast.Call)
+            and ((isinstance(value.func, ast.Name) and value.func.id == "field")
+                 or (isinstance(value.func, ast.Attribute)
+                     and value.func.attr == "field"))):
+        return False
+    if value.args:
+        return False
+    return not any(
+        keyword.arg in {"default", "default_factory"}
+        for keyword in value.keywords
+    )
 
 
 def _dataclass_annotated_field(child: ast.stmt) -> tuple[str, ast.expr | None] | None:
@@ -3557,22 +3576,16 @@ def _render_class_statement(
             if dataclass_mode:
                 if child.value is not None:
                     default_node = _dataclass_field_default_node(child.value)
-                    rendered_default_value = (
-                        _render_expression(default_node, local_function_signatures)
-                        if default_node is not None
-                        else None
-                    )
-                    if rendered_default_value is None or (
-                        _has_nesting_hazard(rendered_default_value)
-                        and rendered_default_value != "set from using []"
-                    ):
+                    if (default_node is None
+                            and not _dataclass_field_call_without_default(child.value)):
                         _add_unsupported(
                             unsupported,
                             child,
                             "Dataclass field default is not in the supported Python subset.",
                         )
                         return None
-                    dataclass_defaults[target_name] = rendered_default_value
+                    if default_node is not None:
+                        dataclass_defaults[target_name] = None
                 continue
             if child.value is not None:
                 defaults[target_name] = child.value
@@ -3699,6 +3712,7 @@ def _render_class_statement(
     elif base_expression_text is not None:
         class_header += f" from {base_expression_text}"
     lines = [f"{class_header}:"]
+    field_prelude_lines: list[str] = []
     member_prefix = prefix + "  "
     for field_name in field_order:
         if synthetic_exception and field_name == "message":
@@ -3712,17 +3726,44 @@ def _render_class_statement(
             lines.append(f"{member_prefix}Field {field_name} as unknown.")
             continue
         rendered_default = _render_expression(default_node, local_function_signatures)
-        if rendered_default is None or _has_nesting_hazard(rendered_default):
-            _add_unsupported(
-                unsupported,
-                statement,
-                f"Default value of field `{field_name}` is not in the supported Python subset.",
+        if (isinstance(default_node, ast.Name)
+                and (default_node.id in _TYPING_ONLY_NAMES
+                     or default_node.id in _TYPING_CAST_NAMES)):
+            rendered_default = (
+                'module attribute using "typing" and '
+                + json.dumps(default_node.id)
             )
-            return None
+        if rendered_default is None or _has_nesting_hazard(rendered_default):
+            lowered_default = _render_expression_with_prelude(
+                statement=statement,
+                expression=default_node,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_default is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    f"Default value of field `{field_name}` is not in the supported Python subset.",
+                )
+                return None
+            default_prelude, default_text = lowered_default
+            default_temp = (
+                f"_ct_field_default_{statement.lineno}_"
+                + "".join(ch if ch.isalnum() else "_" for ch in field_name)
+            )
+            field_prelude_lines.extend(default_prelude)
+            field_prelude_lines.append(f"{prefix}Set {default_temp} to {default_text}.")
+            rendered_default = default_temp
         lines.append(
             f"{member_prefix}Field {field_name} as unknown, "
             f"default {rendered_default}."
         )
+
+    if field_prelude_lines:
+        lines = [*field_prelude_lines, *lines]
 
     if dataclass_mode:
         if base_name is None or base_name not in _DATACLASS_FIELDS:

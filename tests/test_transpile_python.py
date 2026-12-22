@@ -5605,3 +5605,49 @@ def test_transpile_python_source_lowers_nested_project_module_attributes(
     namespace: dict[str, object] = {}
     exec(compile(python, "<cleartext>", "exec"), namespace)
     assert namespace["run"]() == [7, 9, 5, 3]
+
+
+def test_transpile_python_source_lowers_complex_field_defaults() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from dataclasses import dataclass, field\n"
+        "from enum import Enum\n"
+        "import threading\n"
+        "\n"
+        "class E(Enum):\n"
+        "    A = 1\n"
+        "\n"
+        "class Locked:\n"
+        "    pass\n"
+        "\n"
+        "class Config:\n"
+        "    tags: tuple = (\"a\", \"b\")\n"
+        "    value: int = -1\n"
+        "    state: E = E.A\n"
+        "\n"
+        "@dataclass\n"
+        "class Record:\n"
+        "    name: str\n"
+        "    note: str = field(repr=False)\n"
+        "    tags: tuple = ()\n"
+        "    lock: threading.Lock = field(default_factory=threading.Lock)\n"
+        "    child: Locked = field(default_factory=Locked)\n"
+        "\n"
+        "def run():\n"
+        "    record = Record(\"x\", \"n\")\n"
+        "    return [Config.tags, Config.value, Config.state,\n"
+        "            record.name, record.tags, type(record.lock).__name__,\n"
+        "            type(record.child).__name__, record.note]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "_ct_field_default_" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [
+        ("a", "b"), -1, namespace["E"].A,
+        "x", (), "lock", "Locked", "n",
+    ]
