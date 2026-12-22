@@ -60,7 +60,6 @@ def test_transpile_python_source_maps_supported_imports_to_usings() -> None:
     )
 
     assert result.unsupported == ()
-    assert "using scientific." in result.cleartext
     assert "using stdlib." in result.cleartext
     assert "Set count to 3." in result.cleartext
 
@@ -1226,13 +1225,15 @@ def test_transpile_python_source_reports_used_mapped_and_nested_imports() -> Non
         "def run(value):\n"
         "    return numpy.array(value)\n"
     )
-    assert any("not translated" in pattern.message for pattern in mapped.unsupported)
+    assert mapped.unsupported == ()
+    assert 'module function using "numpy" and "array"' in mapped.cleartext
     nested = transpile_python_source(
         "def run(data):\n"
         "    from numpy import array\n"
         "    return array(data)\n"
     )
-    assert any("not translated" in pattern.message for pattern in nested.unsupported)
+    assert nested.unsupported == ()
+    assert 'module function using "numpy" and "array"' in nested.cleartext
     unmapped_nested = transpile_python_source(
         "def run():\n"
         "    from ftplib import FTP\n"
@@ -6835,3 +6836,31 @@ def test_transpile_python_source_lowers_module_qualified_dataclass_field() -> No
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == []
+
+
+def test_transpile_python_source_supports_numpy_dynamic_module_attributes() -> None:
+    import sys
+    import types
+    from cleartext.compiler import compile_source
+
+    fake_numpy = types.ModuleType("numpy")
+    fake_numpy.zeros = lambda count: [0.0] * count
+    previous = sys.modules.get("numpy")
+    sys.modules["numpy"] = fake_numpy
+    try:
+        source = (
+            "import numpy as np\n"
+            "def f(x):\n"
+            "    return np.zeros(x)\n"
+        )
+        result = transpile_python_source(source, verify=True)
+        assert result.unsupported == ()
+        assert 'module function using "numpy" and "zeros"' in result.cleartext
+        namespace: dict[str, object] = {}
+        exec(compile_source(result.cleartext), namespace)
+        assert namespace["f"](3) == [0.0, 0.0, 0.0]
+    finally:
+        if previous is None:
+            sys.modules.pop("numpy", None)
+        else:
+            sys.modules["numpy"] = previous

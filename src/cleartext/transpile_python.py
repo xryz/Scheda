@@ -112,6 +112,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
     "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil", "httpx",
+    "numpy",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
