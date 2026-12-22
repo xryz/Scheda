@@ -116,6 +116,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
 
 _MODULE_ALIASES: dict[str, str] = {}
 _FROM_IMPORTS: dict[str, tuple[str, str]] = {}
+_RUNTIME_ISINSTANCE_TYPES: dict[str, str] = {}
 
 _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("time", "time"), ("time", "monotonic"), ("time", "sleep"),
@@ -1128,7 +1129,11 @@ def _collect_path_names_in_block(
             if _path_iterable_expression(iterable):
                 _PATH_NAMES.add(name)
                 changed = True
-    collected = set(_PATH_NAMES)
+    non_path_assigned = {
+        name for name, value in assignments
+        if not _path_like_expression(value)
+    }
+    collected = set(_PATH_NAMES) - non_path_assigned
     _PATH_NAMES.clear()
     _PATH_NAMES.update(saved)
     return collected
@@ -1410,6 +1415,8 @@ _PATH_ATTRIBUTE_HELPERS: dict[str, str] = {
     "parts": "path parts",
     "stem": "path stem",
     "suffix": "path suffix",
+    "anchor": "path anchor",
+    "drive": "path drive",
 }
 
 
@@ -1546,7 +1553,11 @@ def _collect_path_names(tree: ast.Module) -> set[str]:
             if _path_iterable_expression(iterable):
                 _PATH_NAMES.add(name)
                 changed = True
-    collected = set(_PATH_NAMES)
+    non_path_assigned = {
+        name for name, value in assignments
+        if not _path_like_expression(value)
+    }
+    collected = set(_PATH_NAMES) - non_path_assigned
     _PATH_NAMES.clear()
     _PATH_NAMES.update(saved)
     return collected
@@ -1689,6 +1700,13 @@ def _path_method_call_text(
         )
     if attribute == "stat" and not positional_texts and not keywords:
         return f"path stat result using {receiver_text}"
+    if (attribute == "stat" and not positional_texts
+            and len(keywords) == 1 and keywords[0].arg == "follow_symlinks"
+            and isinstance(keywords[0].value, ast.Constant)
+            and keywords[0].value.value is False):
+        return f"path link stat result using {receiver_text}"
+    if attribute == "samefile" and len(positional_texts) == 1 and not keywords:
+        return f"path samefile using {receiver_text} and {positional_texts[0]}"
     if attribute == "lstat" and not positional_texts and not keywords:
         return f"path link stat result using {receiver_text}"
     if attribute == "chmod" and len(positional_texts) == 1 and not keywords:
@@ -7403,10 +7421,16 @@ def _render_expression(
             rendered_text = _render_expression(expression.args[1], local_function_signatures)
             rendered_pattern = _render_expression(expression.args[0], local_function_signatures)
             flags_value = _evaluate_re_flags(expression.args[2])
+            if flags_value is None:
+                flags_value = _render_expression(
+                    expression.args[2], local_function_signatures
+                )
             if (rendered_text is None or rendered_pattern is None
                     or flags_value is None
                     or _has_nesting_hazard(rendered_text)
-                    or _has_nesting_hazard(rendered_pattern)):
+                    or _has_nesting_hazard(rendered_pattern)
+                    or (isinstance(flags_value, str)
+                        and _has_nesting_hazard(flags_value))):
                 return None
             helper_prefix = {
                 "search": "search regular expression",
@@ -8685,6 +8709,8 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             if isinstance(node.right, (ast.Dict, ast.DictComp)):
                 return True
         if isinstance(node, (ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
+            return True
+        if isinstance(node, ast.NamedExpr):
             return True
         if isinstance(node, ast.Dict) and any(
             key is None
@@ -10259,8 +10285,21 @@ def _render_expression_with_prelude(
             if any(isinstance(argument, ast.Starred) for argument in expression.args):
                 return None
             flags_value = _evaluate_re_flags(expression.args[2])
+            flags_prelude: list[str] = []
             if flags_value is None:
-                return None
+                lowered_flags = _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[2],
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_flags is None:
+                    return None
+                flags_prelude, flags_text = lowered_flags
+                if _has_nesting_hazard(flags_text):
+                    flags_temp = f"__ct_arg_{line}_{col}_reflags"
+                    flags_prelude.append(f"{prefix}Set {flags_temp} to {flags_text}.")
+                    flags_text = flags_temp
+                flags_value = flags_text
             lowered_text = _render_expression_with_prelude(
                 statement=statement, expression=expression.args[1], prefix=prefix,
                 indent=indent, in_function=in_function,
@@ -10275,6 +10314,7 @@ def _render_expression_with_prelude(
                 return None
             text_prelude, text_value = lowered_text
             pattern_prelude, pattern_value = lowered_pattern
+            prelude.extend(flags_prelude)
             prelude.extend(text_prelude)
             prelude.extend(pattern_prelude)
             for index, (key_name, key_text) in enumerate(
@@ -13533,6 +13573,7 @@ def _collect_imported_libraries(
     used_names = _runtime_used_names(tree)
     _MODULE_ALIASES.clear()
     _FROM_IMPORTS.clear()
+    _RUNTIME_ISINSTANCE_TYPES.clear()
     _TYPING_ONLY_NAMES.clear()
     _TYPING_CAST_NAMES.clear()
     effective_root: Path | None = None
@@ -13686,6 +13727,9 @@ def _collect_imported_libraries(
                 local_name = alias.asname or alias.name
                 if alias.name in abc_type_names:
                     _TYPING_ONLY_NAMES.add(local_name)
+                    _RUNTIME_ISINSTANCE_TYPES[local_name] = (
+                        f"collections.abc.{alias.name}"
+                    )
                     continue
                 if local_name in used_names:
                     _add_unsupported(
@@ -13711,6 +13755,16 @@ def _collect_imported_libraries(
                     continue
                 if alias.name in _TYPING_ANNOTATION_NAMES:
                     _TYPING_ONLY_NAMES.add(local_name)
+                    abc_names = {
+                        "Callable", "Mapping", "MutableMapping", "Sequence",
+                        "MutableSequence", "Iterable", "Iterator", "Generator",
+                        "Hashable", "Sized", "Container", "Set", "MutableSet",
+                        "Awaitable", "Coroutine", "AsyncIterator", "AsyncIterable",
+                    }
+                    if alias.name in abc_names:
+                        _RUNTIME_ISINSTANCE_TYPES[local_name] = (
+                            f"collections.abc.{alias.name}"
+                        )
                     continue
                 if local_name in used_names:
                     _add_unsupported(
@@ -14488,17 +14542,24 @@ def _single_isinstance_helper(type_node: ast.expr) -> str | None:
         helper = _isinstance_helper_name_for(type_node.id)
         if helper is not None:
             return helper
+        runtime_type = _RUNTIME_ISINSTANCE_TYPES.get(type_node.id)
+        if runtime_type is not None:
+            return f"__isinstance__:{runtime_type}"
         from_import = _FROM_IMPORTS.get(type_node.id)
         if from_import is not None:
             from_module, from_attribute = from_import
-            if from_module.split(".", 1)[0] in _TRANSLATED_MODULES:
+            if (from_module.split(".", 1)[0] in _TRANSLATED_MODULES
+                    or from_module in {"typing", "collections.abc", "collections"}
+                    or from_module.startswith("collections.abc.")):
                 return f"__isinstance__:{from_module}.{from_attribute}"
         return None
     if isinstance(type_node, ast.Attribute):
         module_path = _imported_module_path(type_node)
         if module_path and "." in module_path:
             root = module_path.split(".", 1)[0]
-            if root in _TRANSLATED_MODULES:
+            if (root in _TRANSLATED_MODULES
+                    or root in {"typing", "collections", "abc"}
+                    or module_path.startswith("collections.abc.")):
                 return f"__isinstance__:{module_path}"
     return None
 

@@ -7197,6 +7197,39 @@ python_expression = "_ct_stop_async_iteration()"
 
 
 [[functions]]
+source_name = "path anchor"
+category = "filesystem"
+concepts = ["drive and root of a path"]
+keywords = ["path", "anchor"]
+examples = ['Set a to path anchor using p.']
+symbol_name = "stdlib.path_anchor"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'pathlib.Path({arg0}).anchor'
+
+[[functions]]
+source_name = "path drive"
+category = "filesystem"
+concepts = ["drive component of a path"]
+keywords = ["path", "drive"]
+examples = ['Set d to path drive using p.']
+symbol_name = "stdlib.path_drive"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = 'pathlib.Path({arg0}).drive'
+
+[[functions]]
+source_name = "path samefile"
+category = "filesystem"
+concepts = ["same file check"]
+keywords = ["path", "samefile"]
+examples = ['Set same to path samefile using a and b.']
+symbol_name = "stdlib.path_samefile"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = 'os.path.samefile({arg0}, {arg1})'
+
+[[functions]]
 source_name = "path as uri"
 category = "module story"
 concepts = ["pathlib Path.as_uri"]

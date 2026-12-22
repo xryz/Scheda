@@ -5761,3 +5761,56 @@ def test_transpile_python_source_lowers_nonlocal_after_finally_copy() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == 3
+
+
+def test_transpile_python_source_lowers_typing_isinstance_conditions() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from typing import Mapping, Iterable\n"
+        "def run(x):\n"
+        "    if isinstance(x, Mapping):\n"
+        "        return 1\n"
+        "    if isinstance(x, Iterable) and not isinstance(x, (str, bytes)):\n"
+        "        return 2\n"
+        "    return 0\n"
+    )
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]({}) == 1
+    assert namespace["run"]([1]) == 2
+    assert namespace["run"]("text") == 0
+
+
+def test_transpile_python_source_lowers_path_attributes_and_reflags() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from pathlib import Path\n"
+        "import re as _re\n"
+        "def run(raw, pattern, flags):\n"
+        "    p = Path(\"/tmp\")\n"
+        "    p = raw.get(\"params\", {})\n"
+        "    if p.get(\"type\") in (\"a\", \"b\"):\n"
+        "        return 1\n"
+        "    if m := _re.match(pattern, raw.get(\"s\", \"\"), flags):\n"
+        "        return m.group(1)\n"
+        "    if Path(\"/tmp\").anchor == \"/\" and Path(\"/tmp\").drive == \"\":\n"
+        "        return 2\n"
+        "    return 0\n"
+    )
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "path anchor" in result.cleartext
+    assert "path drive" in result.cleartext
+    assert "match regular expression with flags" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]({"params": {"type": "a"}}, "x", 0) == 1
+    assert namespace["run"]({"params": {"type": "z"}}, "(a)", 2) == 2
+    assert namespace["run"]({"s": "A"}, "(a)", 2) == "A"
+    assert namespace["run"]({"s": "b"}, "(a)", 0) == 2
