@@ -113,6 +113,20 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
     "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil", "httpx",
     "numpy",
+    "mautrix", "pptx", "darwinian_evolver", "lark_oapi", "reportlab", "dotenv", "googleapiclient", "jsonschema",
+    "winrt", "google_auth_oauthlib", "lxml", "pymupdf", "anthropic", "slack_bolt", "anyio", "pytest",
+    "resource", "lzma", "zoneinfo", "_winapi", "tomli_w", "fastmcp", "transformers", "pinecone",
+    "langchain_openai", "runpy", "vercel", "mutagen", "setuptools", "marker", "azure", "pillow_heif",
+    "multiprocessing", "venv", "aiohttp_socks", "distlib", "pip", "configparser", "ptyprocess", "nemo_relay",
+    "winpty", "win32con", "ntsecuritycon", "win32file", "win32security", "torch", "websocket", "datasets",
+    "youtube_transcript_api", "markdown", "pilk", "microsoft_teams", "defusedxml", "selectors", "portalocker", "soundfile",
+    "sounddevice", "sherpa_onnx", "huggingface_hub", "dmgbuild", "nacl", "wcwidth", "certifi", "croniter",
+    "tracemalloc", "botocore", "mmap", "setproctitle", "builtins", "graphlib", "py_compile", "win32event",
+    "win32gui", "win32api", "peft", "trl", "jinja2", "pickle", "imaplib", "smtplib",
+    "urllib3", "olm", "filecmp", "ddgs", "exa_py", "firecrawl", "davey", "resvg_py",
+    "_pytest", "bz2", "pypdfium2", "pymupdf4llm", "pywintypes", "daytona", "fal_client", "neutts",
+    "modal", "snowballstemmer", "mistralai", "faster_whisper", "piper", "elevenlabs", "cairosvg", "svglib",
+    "pyopen_wakeword", "pvporcupine",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}

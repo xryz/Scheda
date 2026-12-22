@@ -6937,3 +6937,44 @@ def test_transpile_python_source_lowers_dynamic_env_and_attribute_slice_targets(
         ]
     finally:
         os.environ.pop("KEY_TEST", None)
+
+
+def test_transpile_python_source_supports_expanded_dynamic_modules_and_bases() -> None:
+    import sys
+    import types
+    from cleartext.compiler import compile_source
+
+    fake_package = types.ModuleType("darwinian_evolver")
+    fake_package.__path__ = []
+    fake_problem = types.ModuleType("darwinian_evolver.problem")
+    class Organism:
+        pass
+    fake_problem.Organism = Organism
+    fake_package.problem = fake_problem
+    previous_package = sys.modules.get("darwinian_evolver")
+    previous_problem = sys.modules.get("darwinian_evolver.problem")
+    sys.modules["darwinian_evolver"] = fake_package
+    sys.modules["darwinian_evolver.problem"] = fake_problem
+    try:
+        source = (
+            "from darwinian_evolver.problem import Organism\n"
+            "class Child(Organism):\n"
+            "    pass\n"
+            "def run():\n"
+            "    return isinstance(Child(), Organism)\n"
+        )
+        result = transpile_python_source(source, verify=True)
+        assert result.unsupported == ()
+        assert 'module attribute using "darwinian_evolver.problem" and "Organism"' in result.cleartext
+        namespace: dict[str, object] = {}
+        exec(compile_source(result.cleartext), namespace)
+        assert namespace["run"]() is True
+    finally:
+        if previous_package is None:
+            sys.modules.pop("darwinian_evolver", None)
+        else:
+            sys.modules["darwinian_evolver"] = previous_package
+        if previous_problem is None:
+            sys.modules.pop("darwinian_evolver.problem", None)
+        else:
+            sys.modules["darwinian_evolver.problem"] = previous_problem
