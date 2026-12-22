@@ -207,7 +207,7 @@ def test_transpile_python_source_supports_tuple_and_dict_literals() -> None:
     )
 
     assert result.unsupported == ()
-    assert 'Set items to ["a", "b", 3].' in result.cleartext
+    assert 'Set items to tuple from using ["a", "b", 3].' in result.cleartext
     assert 'Set record to {"name": "Kris", "count": 3, "items": items}.' in result.cleartext
 
 
@@ -235,13 +235,17 @@ def test_transpile_python_source_supports_unary_plus_and_minus_when_safe() -> No
     assert "Set same to count." in result.cleartext
 
 
-def test_transpile_python_source_rejects_non_string_dict_keys() -> None:
+def test_transpile_python_source_supports_non_string_dict_keys() -> None:
+    from cleartext.compiler import compile_source
+
     result = transpile_python_source(
         "record = {1: 'value'}\n"
     )
-
-    assert result.unsupported
-    assert result.unsupported[0].line == 1
+    assert result.unsupported == ()
+    assert "map put key using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["record"] == {1: "value"}
 
 
 def test_transpile_python_source_hoists_unary_minus_operand() -> None:
@@ -993,7 +997,8 @@ def test_transpile_python_source_lowers_slice_subscripts() -> None:
     assert "slice of using text and 2 and nil." in result.cleartext
     assert "Set __ct_sub_6_11_hi to 0 minus 1." in result.cleartext
     assert "slice of using __ct_sub_6_11_c and nil and __ct_sub_6_11_hi." in result.cleartext
-    assert any("Return expression" in pattern.message for pattern in result.unsupported)
+    assert "slice step of using text and nil and nil and 2." in result.cleartext
+    assert not result.unsupported
 
 
 def test_transpile_python_source_keeps_leading_underscore_function_names() -> None:
@@ -1076,7 +1081,7 @@ def test_transpile_python_source_roundtrips_text_methods_and_builtin_callbacks()
     assert "callback __ctcall_int" in result.cleartext
     namespace: dict = {}
     exec(compile_source(result.cleartext), namespace)
-    assert namespace["shape"]("  A a  ", [" x ", "y"], [3, 1, 2]) == ["b b", "x,y", 6]
+    assert namespace["shape"]("  A a  ", [" x ", "y"], [3, 1, 2]) == ("b b", "x,y", 6)
 
 
 def test_transpile_python_source_verify_reports_generated_compile_errors() -> None:
@@ -1359,7 +1364,7 @@ def test_transpile_python_source_translates_stdlib_module_calls() -> None:
     assert "Set path to path join using folder, name." in result.cleartext
     assert 'Set found to search regular expression using text, "[0-9]+".' in result.cleartext
     assert "Set value to json value from text using text." in result.cleartext
-    assert "return [json text using value, found]." in result.cleartext
+    assert "return tuple from using [json text using value, found]." in result.cleartext
     assert "environment variable or" in result.cleartext
     assert "finish with status using 1." in result.cleartext
 
@@ -1503,7 +1508,7 @@ def test_transpile_python_source_list_literal_with_bracket_escapes_compiles() ->
     )
 
     assert result.unsupported == ()
-    assert 'Repeat for each wrapper in [' in result.cleartext
+    assert 'Repeat for each wrapper in tuple from using [' in result.cleartext
 
 
 def test_transpile_python_source_lowers_json_dumps_options() -> None:
@@ -1555,7 +1560,8 @@ def test_transpile_python_source_lowers_startswith_tuple_arguments() -> None:
     )
 
     assert result.unsupported == ()
-    assert 'return text starts with any using text and ["a", "b"].' in result.cleartext
+    assert 'Set __ct_arg_2_11_0 to tuple from using ["a", "b"].' in result.cleartext
+    assert 'return text starts with any using __ct_recv_2_11 and __ct_arg_2_11_0.' in result.cleartext
     from cleartext.compiler import compile_source
 
     compiled = compile_source(result.cleartext)
@@ -1750,7 +1756,7 @@ def test_transpile_python_source_lowers_dynamic_dict_keys() -> None:
 
     assert result.unsupported == ()
     assert "Set __ct_key_2_11_1 to __ct_val_2_12." in result.cleartext
-    assert "map put using __ct_map_2_11 and __ct_key_2_11_1 and __ct_el_2_11_0" in result.cleartext
+    assert "map put key using __ct_map_2_11 and __ct_key_2_11_1 and __ct_el_2_11_0" in result.cleartext
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     label = namespace["label"]
@@ -3478,6 +3484,40 @@ def test_transpile_python_source_lowers_async_with_async_for_and_methods() -> No
     assert namespace["run"]() == 3
 
 
+def test_transpile_python_source_lowers_generators_typing_aliases_and_tuple_keys() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from typing import Callable, Optional, TypeVar\n"
+        "\n"
+        "Alias = Callable[[int], bool]\n"
+        "Maybe = Optional[str]\n"
+        "T = TypeVar(\"T\")\n"
+        "_BUILDERS = {(\"write\", None): \"w\", (\"patch\", \"replace\"): \"r\"}\n"
+        "\n"
+        "\n"
+        "def gen(items):\n"
+        "    for item in items:\n"
+        "        yield item\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    out = 0\n"
+        "    for value in gen([1, 2, 3]):\n"
+        "        out += value\n"
+        "    return [out, _BUILDERS[(\"write\", None)], _BUILDERS.get((\"patch\", \"replace\"))]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Call yield value item." in result.cleartext
+    assert "map put key using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [6, "w", "r"]
+
+
 def test_transpile_python_source_refuses_unsupported_project_imports(tmp_path: Path) -> None:
     (tmp_path / "util.py").write_text(
         "def helper(x):\n    return x\n", encoding="utf-8"
@@ -3922,13 +3962,18 @@ def test_transpile_python_source_lowers_attribute_and_chained_assignment_targets
     assert namespace["run"]() == 10
 
 
-def test_transpile_python_source_refuses_text_percent_formatting() -> None:
+def test_transpile_python_source_lowers_text_percent_formatting() -> None:
     result = transpile_python_source(
         "def render(rows, cols):\n"
-        "    return b\"\\x1b[8;%d;%dt\" % (rows, cols)\n"
+        "    return b\"\\x1b[8;%d;%dt\" % (rows, cols)\n",
+        verify=True,
     )
-    assert result.unsupported != ()
+    assert result.unsupported == ()
     assert "remainder" not in result.cleartext
+    assert "percent formatting using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["render"](24, 80) == b"\x1b[8;24;80t"
 
 
 def test_transpile_python_source_lowers_bare_raise_and_raise_from() -> None:
@@ -4369,14 +4414,16 @@ def test_transpile_python_source_handles_typing_annotations_and_guarded_imports(
     assert namespace["label"](4) == "4:4"
 
 
-def test_transpile_python_source_refuses_runtime_typing_constructs() -> None:
+def test_transpile_python_source_ignores_typing_only_aliases() -> None:
     result = transpile_python_source(
-        "from typing import TypeVar\n"
+        "from typing import TypeVar, Callable\n"
         "\n"
-        "T = TypeVar(\"T\")\n",
+        "T = TypeVar(\"T\")\n"
+        "Alias = Callable[[int], bool]\n",
         verify=True,
     )
-    assert result.unsupported != ()
+    assert result.unsupported == ()
+    assert "T" not in result.cleartext.split("\n")[3]
 
 
 def test_transpile_python_source_lowers_tempfile_managers() -> None:
@@ -4789,11 +4836,10 @@ def test_transpile_python_source_lowers_socket_calls() -> None:
         "  Set server to new socket family and kind using inet family, stream socket."
         in result.cleartext
     )
-    assert "  Call bind socket using server, [\"127.0.0.1\", 0]." in result.cleartext
-    assert (
-        "  Set client to open socket connection using [\"127.0.0.1\", port], {\"timeout\": 2}."
-        in result.cleartext
-    )
+    assert 'tuple from using ["127.0.0.1", 0].' in result.cleartext
+    assert "Call bind socket using " in result.cleartext
+    assert 'tuple from using ["127.0.0.1", port].' in result.cleartext
+    assert "Set client to open socket connection using " in result.cleartext
 
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
@@ -5306,3 +5352,41 @@ def test_transpile_python_source_lowers_global_module_cells_and_splitlines() -> 
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.cleartext), "<cleartext>", "exec"), namespace)
     assert namespace["run"]("a\nb\nc") == 105 + 3
+
+
+def test_transpile_python_source_lowers_remaining_assignment_value_shapes() -> None:
+    source = (
+        "from typing import Optional\n"
+        "from pathlib import Path\n"
+        "from concurrent.futures import ThreadPoolExecutor\n"
+        "\n"
+        "class Box:\n"
+        "    @staticmethod\n"
+        "    def make(db, *, source, session_key, flag=False, **extra):\n"
+        "        return [db, source, session_key, flag, extra]\n"
+        "    def run(self, db, source, session_key):\n"
+        "        return self.make(db, source=source, session_key=session_key)\n"
+        "\n"
+        "def values(xs, text):\n"
+        "    g = lambda a, b=2, *args, c=3, **kwargs: [a, b, list(args), c, kwargs]\n"
+        "    rev = text[::-1]\n"
+        "    part = text[::2]\n"
+        "    top = max(0, *xs)\n"
+        "    picked = [ref for *_rest, ref in zip(xs, xs)]\n"
+        "    local = dict(locals())\n"
+        "    kind, fallback = (Optional[int], None)\n"
+        "    pool = ThreadPoolExecutor(2, thread_name_prefix=\"p\")\n"
+        "    pool.shutdown(wait=False)\n"
+        "    return [g(1, c=9, extra=True), rev, part, top, picked,\n"
+        "            local[\"top\"], str(kind), Box().run(1, \"s\", \"k\")]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["values"]([1, 4, 3], "abcd") == [
+        [1, 2, [], 9, {"extra": True}], "dcba", "ac", 4, [1, 4, 3],
+        4, "typing.Optional[int]", [1, "s", "k", False, {}],
+    ]

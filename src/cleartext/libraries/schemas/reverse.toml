@@ -272,6 +272,17 @@ return_type = "unknown"
 python_expression = '({arg0})[{arg1}]'
 
 [[functions]]
+source_name = "slice step of"
+category = "collections"
+concepts = ["slice with step"]
+keywords = ["slice", "step", "list", "text"]
+examples = ["Set r to slice step of using items and nil and nil and -1."]
+symbol_name = "reverse.slice_step_of"
+parameter_types = ["unknown", "unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = '({arg0})[({arg1}):({arg2}):({arg3})]'
+
+[[functions]]
 source_name = "slice of"
 category = "collections"
 concepts = ["sequence slice", "subsequence"]
@@ -567,6 +578,28 @@ symbol_name = "reverse.map_put"
 parameter_types = ["object", "string", "unknown"]
 return_type = "object"
 python_expression = '({arg0}).update({ {arg1}: {arg2} }) or ({arg0})'
+
+[[functions]]
+source_name = "map entry at"
+category = "collections"
+concepts = ["mapping access with tuple key"]
+keywords = ["map", "entry", "key", "tuple"]
+examples = ["Set v to map entry at using m and k."]
+symbol_name = "reverse.map_entry_at"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = '({arg0})[(tuple({arg1}) if isinstance({arg1}, list) else {arg1})]'
+
+[[functions]]
+source_name = "map put key"
+category = "collections"
+concepts = ["in place map store with general key"]
+keywords = ["update", "put", "map", "key", "tuple"]
+examples = ["Set m to map put key using m and k and 1."]
+symbol_name = "reverse.map_put_key"
+parameter_types = ["object", "unknown", "unknown"]
+return_type = "object"
+python_expression = '({arg0}).__setitem__((tuple({arg1}) if isinstance({arg1}, list) else {arg1}), {arg2}) or ({arg0})'
 
 [[functions]]
 source_name = "map has"

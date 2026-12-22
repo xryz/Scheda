@@ -820,6 +820,13 @@ class TypeChecker:
         if isinstance(expression, nodes.AwaitExpression):
             self._check_expression(expression.expression, env, functions)
             return self._remember_expression_type(expression, "unknown")
+        if isinstance(expression, nodes.YieldExpression):
+            if expression.expression is not None:
+                self._check_expression(expression.expression, env, functions)
+            return self._remember_expression_type(expression, "unknown")
+        if isinstance(expression, nodes.YieldFromExpression):
+            self._check_expression(expression.expression, env, functions)
+            return self._remember_expression_type(expression, "unknown")
         if isinstance(expression, nodes.PropertyAccess):
             collection_type = self._check_expression(expression.collection, env, functions)
             if collection_type in self._class_fields:

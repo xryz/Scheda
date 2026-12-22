@@ -1674,6 +1674,10 @@ class PythonBackend:
         if isinstance(expression, ir.IRAwait):
             self._collect_expression_symbols(expression.expression, used)
             return
+        if isinstance(expression, ir.IRYield):
+            if expression.expression is not None:
+                self._collect_expression_symbols(expression.expression, used)
+            return
         if isinstance(expression, ir.IRBinary):
             self._collect_expression_symbols(expression.left, used)
             self._collect_expression_symbols(expression.right, used)
@@ -1948,6 +1952,12 @@ class PythonBackend:
             return f"{expression.symbol_name}({args})"
         if isinstance(expression, ir.IRAwait):
             return f"await ({self._compile_expression(expression.expression)})"
+        if isinstance(expression, ir.IRYield):
+            if expression.is_from:
+                return f"yield from ({self._compile_expression(expression.expression)})"
+            if expression.expression is None:
+                return "yield"
+            return f"yield ({self._compile_expression(expression.expression)})"
         if isinstance(expression, ir.IRBinary):
             left = self._compile_expression(expression.left)
             right = self._compile_expression(expression.right)
@@ -2084,6 +2094,11 @@ class PythonBackend:
             return any(self._expression_uses_interop_guard(arg) for arg in expression.arguments)
         if isinstance(expression, ir.IRAwait):
             return self._expression_uses_interop_guard(expression.expression)
+        if isinstance(expression, ir.IRYield):
+            return (
+                expression.expression is not None
+                and self._expression_uses_interop_guard(expression.expression)
+            )
         if isinstance(expression, ir.IRBinary):
             return (
                 self._expression_uses_interop_guard(expression.left)

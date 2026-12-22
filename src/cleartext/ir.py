@@ -268,6 +268,13 @@ class IRAwait(IRNode):
     resolved_type: str = "unknown"
 
 
+@dataclass(frozen=True)
+class IRYield(IRNode):
+    expression: IRExpression | None
+    is_from: bool = False
+    resolved_type: str = "unknown"
+
+
 IRExpression = Union[
     IRString,
     IRInteger,
@@ -283,6 +290,7 @@ IRExpression = Union[
     IRMethodCall,
     IRCall,
     IRAwait,
+    IRYield,
 ]
 
 
@@ -674,6 +682,25 @@ class IRLowerer:
                 resolved_type=self._resolved_type(expression, "object"),
                 span=expression.span,
                 node_id=self._new_node_id("function_reference", expression.span),
+            )
+        if isinstance(expression, ast.YieldExpression):
+            return IRYield(
+                expression=(
+                    self._lower_expression(expression.expression)
+                    if expression.expression is not None else None
+                ),
+                is_from=False,
+                resolved_type=self._resolved_type(expression, "unknown"),
+                span=expression.span,
+                node_id=self._new_node_id("yield", expression.span),
+            )
+        if isinstance(expression, ast.YieldFromExpression):
+            return IRYield(
+                expression=self._lower_expression(expression.expression),
+                is_from=True,
+                resolved_type=self._resolved_type(expression, "unknown"),
+                span=expression.span,
+                node_id=self._new_node_id("yield", expression.span),
             )
         if isinstance(expression, ast.AwaitExpression):
             return IRAwait(

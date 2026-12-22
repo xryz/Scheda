@@ -1055,6 +1055,17 @@ def _imported_module_path(node: ast.expr) -> str | None:
     return None
 
 
+def _dotted_name_parts(node: ast.expr) -> list[str] | None:
+    if isinstance(node, ast.Name):
+        return [node.id]
+    if isinstance(node, ast.Attribute):
+        base = _dotted_name_parts(node.value)
+        if base is None:
+            return None
+        return [*base, node.attr]
+    return None
+
+
 _PATH_NAMES: set[str] = set()
 
 _SOCKET_NAMES: set[str] = set()
@@ -1068,6 +1079,59 @@ def _socket_call_expression(node: ast.expr) -> bool:
             ("socket", "socketpair"),
         }
     )
+
+
+def _collect_path_names_in_block(
+    statements: list[ast.stmt], base: set[str]
+) -> set[str]:
+    saved = set(_PATH_NAMES)
+    _PATH_NAMES.clear()
+    _PATH_NAMES.update(base)
+    assignments: list[tuple[str, ast.expr]] = []
+    loops: list[tuple[str, ast.expr]] = []
+
+    def visit_node(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if isinstance(node, ast.FunctionDef) and _annotation_mentions_path(node.returns):
+                _PATH_NAMES.add(node.name)
+            return
+        if isinstance(node, ast.ClassDef):
+            return
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    assignments.append((target.id, node.value))
+        elif (isinstance(node, ast.AnnAssign) and node.value is not None
+              and isinstance(node.target, ast.Name)):
+            assignments.append((node.target.id, node.value))
+        elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+            loops.append((node.target.id, node.iter))
+        elif isinstance(node, ast.comprehension) and isinstance(node.target, ast.Name):
+            loops.append((node.target.id, node.iter))
+        for child in ast.iter_child_nodes(node):
+            visit_node(child)
+
+    for statement in statements:
+        visit_node(statement)
+    changed = True
+    while changed:
+        changed = False
+        for name, value in assignments:
+            if name in _PATH_NAMES:
+                continue
+            if _path_like_expression(value):
+                _PATH_NAMES.add(name)
+                changed = True
+        for name, iterable in loops:
+            if name in _PATH_NAMES:
+                continue
+            if _path_iterable_expression(iterable):
+                _PATH_NAMES.add(name)
+                changed = True
+    collected = set(_PATH_NAMES)
+    _PATH_NAMES.clear()
+    _PATH_NAMES.update(saved)
+    return collected
 
 
 def _collect_socket_names(tree: ast.Module) -> set[str]:
@@ -1248,6 +1312,79 @@ def _render_prelude_options_map(
     return merged_name
 
 
+def _render_generic_call_prelude(
+    *,
+    statement: ast.stmt,
+    expression: ast.Call,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    prelude: list[str],
+    line: int,
+    col: int,
+) -> str | None:
+    lowered_callable = _render_expression_with_prelude(
+        statement=statement, expression=expression.func, prefix=prefix,
+        indent=indent, in_function=in_function,
+        local_function_signatures=local_function_signatures,
+    )
+    if lowered_callable is None:
+        return None
+    callable_prelude, callable_text = lowered_callable
+    prelude.extend(callable_prelude)
+    callable_temp = f"__ct_callable_{line}_{col}"
+    prelude.append(f"{prefix}Set {callable_temp} to {callable_text}.")
+    args_temp = f"__ct_exprargs_{line}_{col}"
+    prelude.append(f"{prefix}Set {args_temp} to [].")
+    for argument_index, argument in enumerate(expression.args):
+        starred = isinstance(argument, ast.Starred)
+        argument_expression = argument.value if starred else argument
+        lowered_argument = _render_expression_with_prelude(
+            statement=statement, expression=argument_expression, prefix=prefix,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_argument is None:
+            return None
+        argument_prelude, argument_text = lowered_argument
+        prelude.extend(argument_prelude)
+        argument_temp = f"__ct_exprarg_{line}_{col}_{argument_index}"
+        prelude.append(f"{prefix}Set {argument_temp} to {argument_text}.")
+        if starred:
+            star_list_temp = f"__ct_exprstar_{line}_{col}_{argument_index}"
+            prelude.append(
+                f"{prefix}Set {star_list_temp} to list from using {argument_temp}."
+            )
+            prelude.append(
+                f"{prefix}Set {args_temp} to list joined using "
+                f"{args_temp} and {star_list_temp}."
+            )
+        else:
+            prelude.append(
+                f"{prefix}Set {args_temp} to list joined using "
+                f"{args_temp} and [{argument_temp}]."
+            )
+    options = "{}"
+    if expression.keywords:
+        expression_options = _render_prelude_options_map(
+            statement=statement,
+            keywords=expression.keywords,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+            prelude=prelude,
+            line=line,
+            col=col,
+            temp_prefix="genopts",
+        )
+        if expression_options is None:
+            return None
+        options = expression_options
+    return _render_invoke_callback_options(callable_temp, args_temp, options)
+
+
 def _render_option_map(entries: list[str]) -> str:
     return "{" + ", ".join(entries) + "}"
 
@@ -1288,7 +1425,11 @@ def _annotation_mentions_path(node: ast.expr | None) -> bool:
     if isinstance(node, ast.BinOp):
         return _annotation_mentions_path(node.left) or _annotation_mentions_path(node.right)
     if isinstance(node, ast.Subscript):
-        return _annotation_mentions_path(node.slice) or _annotation_mentions_path(node.value)
+        if isinstance(node.value, ast.Name) and node.value.id in {
+            "Optional", "Union", "Annotated", "Final",
+        }:
+            return _annotation_mentions_path(node.slice)
+        return False
     if isinstance(node, (ast.Tuple, ast.List)):
         return any(_annotation_mentions_path(element) for element in node.elts)
     return False
@@ -1484,6 +1625,12 @@ def _path_method_call_text(
         return f"path relative to using {receiver_text} and {positional_texts[0]}"
     if attribute == "as_posix" and not positional_texts and not keywords:
         return f"path posix text using {receiver_text}"
+    if attribute == "as_uri" and not positional_texts and not keywords:
+        return f"path as uri using {receiver_text}"
+    if attribute == "is_relative_to" and len(positional_texts) == 1 and not keywords:
+        return (
+            f"path is relative to using {receiver_text} and {positional_texts[0]}"
+        )
     if attribute == "touch" and not positional_texts and not keywords:
         return f"touch file path using {receiver_text}"
     if attribute == "is_symlink" and not positional_texts and not keywords:
@@ -1768,6 +1915,12 @@ def _render_module_call(shape: tuple[str, list[str]]) -> str:
 
 
 _LAMBDA_HELPERS: list[str] = []
+
+
+def _next_lambda_name() -> str:
+    global _LAMBDA_COUNTER
+    _LAMBDA_COUNTER += 1
+    return f"__ctlambda{_LAMBDA_COUNTER}"
 _LAMBDA_COUNTER = 0
 
 # Builtins used as values (e.g. argparse `type=int`) become small local helpers and
@@ -1804,6 +1957,7 @@ _PROJECT_MODULE_USES: list[str] = []
 _PROJECT_MODULES: dict[str, Path] = {}
 _PROJECT_MODULE_BINDINGS: dict[str, str] = {}
 _PROJECT_IMPORT_RENAMES: dict[str, str] = {}
+_PROJECT_LOCAL_RENAMES: dict[str, str] = {}
 _PROJECT_IMPORTED_NAMES: dict[str, list[str]] = {}
 _PROJECT_ROOT: Path | None = None
 _PROJECT_IMPORTED_CLASS_NAMES: set[str] = set()
@@ -2037,10 +2191,17 @@ def transpile_python_source(
     )
     if _PROJECT_MODULE_USES or _PROJECT_IMPORT_RENAMES:
         tree = _rewrite_project_imports(tree, unsupported)
+        for _old_local_name, _new_local_name in _PROJECT_LOCAL_RENAMES.items():
+            if _old_local_name in local_function_signatures:
+                local_function_signatures[_new_local_name] = (
+                    local_function_signatures.pop(_old_local_name)
+                )
     for _project_dotted, _project_path in _PROJECT_MODULES.items():
-        for _imported_sig_name, _imported_sig in _project_module_signatures(
-            _project_path
-        ).items():
+        _project_names = set(_PROJECT_IMPORTED_NAMES.get(_project_dotted, []))
+        _project_signatures = _project_module_signatures(_project_path)
+        for _imported_sig_name, _imported_sig in _project_signatures.items():
+            if _imported_sig_name not in _project_names:
+                continue
             local_function_signatures.setdefault(_imported_sig_name, _imported_sig)
     _PROJECT_IMPORTED_CLASS_NAMES.clear()
     for project_dotted, project_names in _PROJECT_IMPORTED_NAMES.items():
@@ -2181,7 +2342,7 @@ def transpile_python_source(
                 if isinstance(pattern_target, ast.Name):
                     _COMPILED_PATTERN_NAMES.add(pattern_target.id)
     _PATH_NAMES.clear()
-    _PATH_NAMES.update(_collect_path_names(tree))
+    _PATH_NAMES.update(_collect_path_names_in_block(tree.body, set()))
     _SOCKET_NAMES.clear()
     _SOCKET_NAMES.update(_collect_socket_names(tree))
     _CELL_NAMES.clear()
@@ -2201,6 +2362,61 @@ def transpile_python_source(
         (isinstance(name_node, ast.Name) and name_node.id in {"__name__", "__file__", "__doc__"})
         or (isinstance(name_node, ast.Subscript)
             and _imported_module_path(name_node.value) == "os.environ")
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
+            and name_node.func.id == "dict"
+            and any(keyword.arg is not None for keyword in name_node.keywords))
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
+            and name_node.func.id == "locals"
+            and not name_node.args and not name_node.keywords)
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
+            and name_node.func.id == "isinstance"
+            and len(name_node.args) == 2
+            and _isinstance_helper_names(name_node.args[1]) is None)
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
+            and name_node.func.id in local_function_signatures
+            and local_function_signatures[name_node.func.id].kwarg_name is not None
+            and not local_function_signatures[name_node.func.id].parameter_names
+            and any(isinstance(argument, ast.Starred) for argument in name_node.args))
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
+            and name_node.func.id in local_function_signatures
+            and local_function_signatures[name_node.func.id].kwarg_name is not None
+            and not name_node.args
+            and any(keyword.arg is None for keyword in name_node.keywords))
+        or (isinstance(name_node, ast.Name)
+            and name_node.id in _BUILTIN_EXCEPTION_BASES
+            and isinstance(name_node.ctx, ast.Load)
+            and name_node.id not in _ASSIGNED_NAMES
+            and name_node.id not in _PARAMETER_NAMES)
+        or (isinstance(name_node, ast.Dict)
+            and any(key is None for key in name_node.keys))
+        or (isinstance(name_node, ast.Slice))
+        or (isinstance(name_node, ast.BinOp) and isinstance(name_node.op, ast.Mod)
+            and (_is_text_or_bytes_literal(name_node.left)
+                 or _is_text_or_bytes_literal(name_node.right)))
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
+            and name_node.func.id in {"max", "min"}
+            and any(isinstance(argument, ast.Starred) for argument in name_node.args))
+        or (isinstance(name_node, ast.Subscript)
+            and isinstance(name_node.value, ast.Name)
+            and name_node.value.id in _TYPING_ONLY_NAMES)
+        or (isinstance(name_node, ast.Attribute)
+            and (dotted_parts := _dotted_name_parts(name_node)) is not None
+            and len(dotted_parts) >= 2
+            and dotted_parts[0] in _TRANSLATED_MODULES)
+        or (isinstance(name_node, ast.Lambda)
+            and (name_node.args.vararg is not None
+                 or name_node.args.kwarg is not None
+                 or name_node.args.kwonlyargs
+                 or name_node.args.defaults
+                 or name_node.args.posonlyargs))
+        or (isinstance(name_node, ast.Call)
+            and any(keyword.arg is None for keyword in name_node.keywords))
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
             and (name_node.func.id in {"open", "SystemExit", "__import__", "globals", "vars", "input", "map", "filter"}
@@ -3622,6 +3838,28 @@ def _inject_finally_exits(
     return result
 
 
+def _is_typing_only_alias_statement(statement: ast.stmt) -> bool:
+    if isinstance(statement, ast.Assign):
+        if not statement.targets or not all(
+            isinstance(target, ast.Name) for target in statement.targets
+        ):
+            return False
+        value = statement.value
+    elif isinstance(statement, ast.AnnAssign):
+        if not isinstance(statement.target, ast.Name) or statement.value is None:
+            return False
+        value = statement.value
+    else:
+        return False
+    for node in ast.walk(value):
+        if isinstance(node, ast.Name) and node.id in _TYPING_ONLY_NAMES:
+            return True
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id in {"typing", "typing_extensions"}:
+                return True
+    return False
+
+
 def _render_statement(
     *,
     statement: ast.stmt,
@@ -3633,6 +3871,9 @@ def _render_statement(
     global _HANDLER_ERROR_NAME
     prefix = "  " * indent
     if isinstance(statement, (ast.Import, ast.ImportFrom)):
+        return []
+
+    if _is_typing_only_alias_statement(statement):
         return []
 
     if isinstance(statement, ast.Assign):
@@ -4338,6 +4579,24 @@ def _render_statement(
                     return None
                 return fallback_lines
             return [f"{prefix}{print_line}"]
+        if isinstance(statement.value, (ast.Yield, ast.YieldFrom)):
+            lowered_yield_statement = _render_expression_with_prelude(
+                statement=statement,
+                expression=statement.value,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered_yield_statement is not None:
+                yield_statement_prelude, yield_statement_text = lowered_yield_statement
+                return [*yield_statement_prelude, f"{prefix}Call {yield_statement_text}."]
+            _add_unsupported(
+                unsupported,
+                statement,
+                "Call expression statement is not in the supported Python subset.",
+            )
+            return None
         if isinstance(statement.value, ast.Await):
             lowered_await = _render_expression_with_prelude(
                 statement=statement,
@@ -4484,6 +4743,23 @@ def _render_statement(
         body_lines: list[str] = []
         previous_handler_error = _HANDLER_ERROR_NAME
         _HANDLER_ERROR_NAME = None
+        previous_path_names = set(_PATH_NAMES)
+        local_path_base = set(_PATH_NAMES)
+        for argument in [
+            *statement.args.posonlyargs, *statement.args.args,
+            *statement.args.kwonlyargs,
+        ]:
+            if _annotation_mentions_path(argument.annotation):
+                local_path_base.add(argument.arg)
+            else:
+                local_path_base.discard(argument.arg)
+        if statement.args.vararg is not None:
+            local_path_base.discard(statement.args.vararg.arg)
+        if statement.args.kwarg is not None:
+            local_path_base.discard(statement.args.kwarg.arg)
+        local_path_names = _collect_path_names_in_block(statement.body, local_path_base)
+        _PATH_NAMES.clear()
+        _PATH_NAMES.update(local_path_names)
         previous_cell_context = set(_ACTIVE_CELL_NAMES)
         _ACTIVE_CELL_NAMES.clear()
         _ACTIVE_CELL_NAMES.update(_function_active_cell_names(statement))
@@ -4501,6 +4777,8 @@ def _render_statement(
                 body_lines.extend(rendered_child)
         finally:
             _HANDLER_ERROR_NAME = previous_handler_error
+            _PATH_NAMES.clear()
+            _PATH_NAMES.update(previous_path_names)
             _ACTIVE_CELL_NAMES.clear()
             _ACTIVE_CELL_NAMES.update(previous_cell_context)
         if not body_lines:
@@ -5726,6 +6004,71 @@ def _render_statement(
     return None
 
 
+def _fold_numeric_expression(node: ast.expr) -> int | float | None:
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return node.value
+        return None
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        value = _fold_numeric_expression(node.operand)
+        if value is None:
+            return None
+        return -value if isinstance(node.op, ast.USub) else value
+    if isinstance(node, ast.BinOp):
+        left = _fold_numeric_expression(node.left)
+        right = _fold_numeric_expression(node.right)
+        if left is None or right is None:
+            return None
+        try:
+            if isinstance(node.op, ast.Add):
+                result = left + right
+            elif isinstance(node.op, ast.Sub):
+                result = left - right
+            elif isinstance(node.op, ast.Mult):
+                result = left * right
+            elif isinstance(node.op, ast.Div):
+                result = left / right
+            elif isinstance(node.op, ast.FloorDiv):
+                result = left // right
+            elif isinstance(node.op, ast.Mod):
+                result = left % right
+            elif isinstance(node.op, ast.Pow):
+                if abs(right) > 100:
+                    return None
+                result = left ** right
+            elif isinstance(node.op, ast.BitAnd):
+                result = int(left) & int(right)
+            elif isinstance(node.op, ast.BitOr):
+                result = int(left) | int(right)
+            elif isinstance(node.op, ast.BitXor):
+                result = int(left) ^ int(right)
+            elif isinstance(node.op, ast.LShift):
+                if int(right) > 64:
+                    return None
+                result = int(left) << int(right)
+            elif isinstance(node.op, ast.RShift):
+                result = int(left) >> int(right)
+            else:
+                return None
+        except Exception:
+            return None
+        if isinstance(result, complex):
+            return None
+        return result
+    return None
+
+
+def _format_numeric_constant(value: int | float) -> str:
+    if isinstance(value, int):
+        return str(value)
+    rendered_float = repr(value)
+    if "e" in rendered_float or "E" in rendered_float:
+        rendered_float = format(value, ".17f").rstrip("0")
+        if rendered_float.endswith("."):
+            rendered_float += "0"
+    return rendered_float
+
+
 def _render_expression(
     expression: ast.expr | None,
     local_function_signatures: dict[str, LocalFunctionSignature],
@@ -5736,6 +6079,18 @@ def _render_expression(
         inner = _render_expression(expression.value, local_function_signatures)
         if inner is not None and not _has_nesting_hazard(inner) and not _has_binary_word_operator(inner):
             return f"await value {inner}"
+        return None
+    if isinstance(expression, ast.Yield):
+        if expression.value is None:
+            return "yield nothing"
+        inner = _render_expression(expression.value, local_function_signatures)
+        if inner is not None and not _has_nesting_hazard(inner) and not _has_binary_word_operator(inner):
+            return f"yield value {inner}"
+        return None
+    if isinstance(expression, ast.YieldFrom):
+        inner = _render_expression(expression.value, local_function_signatures)
+        if inner is not None and not _has_nesting_hazard(inner) and not _has_binary_word_operator(inner):
+            return f"yield all from {inner}"
         return None
     if isinstance(expression, ast.Lambda):
         arguments = expression.args
@@ -5784,12 +6139,16 @@ def _render_expression(
                 if rendered_float.endswith("."):
                     rendered_float += "0"
             return rendered_float
-        if expression.value is None:
+        if expression.value is None or expression.value is Ellipsis:
             return "nil"
         return None
 
     if isinstance(expression, ast.Name):
         if expression.id in _CLASS_NAMES:
+            return "class value using " + json.dumps(expression.id)
+        if (expression.id in _BUILTIN_EXCEPTION_BASES
+                and expression.id not in _ASSIGNED_NAMES
+                and expression.id not in _PARAMETER_NAMES):
             return "class value using " + json.dumps(expression.id)
         if expression.id == "TYPE_CHECKING":
             return "false"
@@ -5877,6 +6236,17 @@ def _render_expression(
             if rendered_path is None or _has_nesting_hazard(rendered_path):
                 return None
             return f"{path_attribute_helper} using {rendered_path}"
+        dotted_parts = _dotted_name_parts(expression)
+        if (dotted_parts is not None and len(dotted_parts) >= 2
+                and dotted_parts[0] in _TRANSLATED_MODULES
+                and dotted_parts[0] not in _ASSIGNED_NAMES
+                and dotted_parts[0] not in _PARAMETER_NAMES):
+            return (
+                "module attribute using "
+                + json.dumps(".".join(dotted_parts[:-1]))
+                + " and "
+                + json.dumps(dotted_parts[-1])
+            )
         if (isinstance(expression.value, ast.Name)
                 and expression.value.id == "self"
                 and expression.attr not in _RENDERING_CLASS_FIELDS
@@ -5914,6 +6284,8 @@ def _render_expression(
         rendered_index = _render_expression(expression.slice, local_function_signatures)
         if rendered_index is None or _has_nesting_hazard(rendered_index):
             return None
+        if isinstance(expression.slice, ast.Tuple):
+            return f"map entry at using {rendered_collection} and {rendered_index}"
         return f"item at using {rendered_collection} and {rendered_index}"
 
     if isinstance(expression, ast.List):
@@ -5932,9 +6304,40 @@ def _render_expression(
             if rendered is None or _has_top_level_comma(rendered):
                 return None
             rendered_items.append(rendered)
-        return "[" + ", ".join(rendered_items) + "]"
+        return "tuple from using [" + ", ".join(rendered_items) + "]"
 
     if isinstance(expression, ast.Dict):
+        spread_indexes = [
+            index for index, key in enumerate(expression.keys) if key is None
+        ]
+        if spread_indexes:
+            if len(spread_indexes) != 1:
+                return None
+            spread_index = spread_indexes[0]
+            rendered_base = _render_expression(
+                expression.values[spread_index], local_function_signatures
+            )
+            if rendered_base is None or _has_nesting_hazard(rendered_base):
+                return None
+            named_entries: list[str] = []
+            for index, (key, value) in enumerate(zip(expression.keys, expression.values)):
+                if index == spread_index:
+                    continue
+                if key is None:
+                    return None
+                rendered_key = _render_map_key(key)
+                if rendered_key is None:
+                    return None
+                rendered_value = _render_expression(value, local_function_signatures)
+                if rendered_value is None or _has_top_level_comma(rendered_value):
+                    return None
+                named_entries.append(f"{rendered_key}: {rendered_value}")
+            if not named_entries:
+                return rendered_base
+            return (
+                "map from base and named entries using "
+                + _join_call_arguments([rendered_base, "{" + ", ".join(named_entries) + "}"])
+            )
         rendered_entries: list[str] = []
         for key, value in zip(expression.keys, expression.values):
             if key is None:
@@ -5949,6 +6352,10 @@ def _render_expression(
         return "{" + ", ".join(rendered_entries) + "}"
 
     if isinstance(expression, ast.BinOp):
+        if isinstance(expression.left, ast.BinOp) or isinstance(expression.right, ast.BinOp):
+            folded_numeric = _fold_numeric_expression(expression)
+            if folded_numeric is not None:
+                return _format_numeric_constant(folded_numeric)
         left = _render_expression(expression.left, local_function_signatures)
         right = _render_expression(expression.right, local_function_signatures)
         if left is None or right is None:
@@ -6133,7 +6540,8 @@ def _render_expression(
                         rendered_sub_repl, str(sub_flags_value),
                     ])
                 )
-        if module_parts == ("json", "dumps") and expression.keywords:
+        if (module_parts == ("json", "dumps") and expression.keywords
+                and not any(keyword.arg is None for keyword in expression.keywords)):
             json_options = _render_json_dumps_options(
                 expression, local_function_signatures, hoist=None
             )
@@ -6152,7 +6560,19 @@ def _render_expression(
                 return None
             return options_arguments
         if module_parts == ("re", "compile"):
-            if expression.keywords or len(expression.args) not in (1, 2):
+            flags_node: ast.expr | None = None
+            other_keywords = [
+                keyword for keyword in expression.keywords
+                if keyword.arg != "flags"
+            ]
+            if other_keywords:
+                return None
+            for keyword in expression.keywords:
+                if keyword.arg == "flags":
+                    if flags_node is not None:
+                        return None
+                    flags_node = keyword.value
+            if len(expression.args) not in (1, 2):
                 return None
             if any(isinstance(argument, ast.Starred) for argument in expression.args):
                 return None
@@ -6161,9 +6581,13 @@ def _render_expression(
             )
             if rendered_pattern is None or _has_nesting_hazard(rendered_pattern):
                 return None
-            if len(expression.args) == 1:
+            if len(expression.args) == 2:
+                if flags_node is not None:
+                    return None
+                flags_node = expression.args[1]
+            if flags_node is None:
                 return "compile regular expression using " + rendered_pattern
-            flags_value = _evaluate_re_flags(expression.args[1])
+            flags_value = _evaluate_re_flags(flags_node)
             if flags_value is None:
                 return None
             return (
@@ -6205,7 +6629,9 @@ def _render_expression(
             return argparse_helper + " using " + _join_call_arguments(
                 [argparse_positional_text, argparse_options_text]
             )
-        if module_parts in {("socket", "create_connection"), ("socket", "getaddrinfo")}:
+        if (module_parts in {("socket", "create_connection"), ("socket", "getaddrinfo")}
+                and not (module_parts == ("socket", "getaddrinfo")
+                         and len(expression.args) != 2)):
             socket_arity = 1 if module_parts[1] == "create_connection" else 2
             if (len(expression.args) != socket_arity
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -6402,10 +6828,16 @@ def _render_expression(
                   ("httpx", "patch"), ("httpx", "delete"), ("httpx", "head"),
                   ("httpx", "request"),
               }
-              and bool(expression.keywords))
+              and bool(expression.keywords)
+              and not (module_parts == ("httpx", "Timeout") and bool(expression.args))
+              and not (module_parts in {
+                  ("concurrent.futures", "ThreadPoolExecutor"),
+                  ("concurrent.futures", "ProcessPoolExecutor"),
+              } and bool(expression.args)))
             or (module_parts is not None
               and module_parts[0] == "tempfile"
               and bool(expression.keywords)
+              and not expression.args
               and module_parts in {
                   ("tempfile", "TemporaryDirectory"), ("tempfile", "mkdtemp"),
                   ("tempfile", "NamedTemporaryFile"), ("tempfile", "TemporaryFile"),
@@ -6697,7 +7129,7 @@ def _render_expression(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
-            if (function_id in {"compile", "exec", "eval", "locals"}
+            if (function_id in {"compile", "exec", "eval"}
                     and function_id not in local_function_signatures):
                 return None
             if function_id == "open":
@@ -6736,7 +7168,14 @@ def _render_expression(
                     [rendered_open_path, rendered_open_mode,
                      _render_option_map(open_option_entries)]
                 )
-            if function_id == "cast" or function_id in _TYPING_CAST_NAMES:
+            if function_id == "locals" and not expression.args and not expression.keywords:
+                return "current locals"
+            if function_id == "locals" and not expression.args and not expression.keywords:
+                return prelude, "current locals"
+            if (function_id in _TYPING_CAST_NAMES
+                    or (function_id == "cast"
+                        and function_id not in _PARAMETER_NAMES
+                        and function_id not in _ASSIGNED_NAMES)):
                 if expression.keywords or len(expression.args) != 2:
                     return None
                 rendered_cast = _render_expression(
@@ -7315,7 +7754,7 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 return True
         if isinstance(node, ast.For) and isinstance(node.target, (ast.Tuple, ast.List)):
             return True
-        if isinstance(node, ast.Constant) and node.value is None:
+        if isinstance(node, ast.Constant) and (node.value is None or node.value is Ellipsis):
             return True
         if isinstance(node, ast.BinOp) and not isinstance(
             node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)
@@ -7360,6 +7799,10 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
             return True
         if (isinstance(node, ast.Call)
                 and not isinstance(node.func, (ast.Name, ast.Attribute))):
+            return True
+        if isinstance(node, ast.Tuple):
+            return True
+        if isinstance(node, ast.Starred):
             return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             if node.func.id == "print" and (
@@ -7588,20 +8031,95 @@ def _render_comprehension_statement(
     initial = "{}" if is_dict else ("set from using []" if is_set else "[]")
     lines = [f"{prefix}Set {acc} to {initial}."]
 
+    unpack_counter = 0
+
+    def emit_unpack_target(target: ast.expr, value_text: str, pad: str) -> bool:
+        nonlocal unpack_counter
+        if isinstance(target, ast.Name):
+            lines.append(f"{pad}Set {target.id} to {value_text}.")
+            return True
+        if isinstance(target, (ast.Tuple, ast.List)):
+            unpack_counter += 1
+            base_temp = f"__ct_unpack_{statement.lineno}_{unpack_counter}"
+            lines.append(f"{pad}Set {base_temp} to {value_text}.")
+            star_positions = [
+                index for index, element in enumerate(target.elts)
+                if isinstance(element, ast.Starred)
+            ]
+            if len(star_positions) > 1:
+                return False
+            if star_positions:
+                star_index = star_positions[0]
+                trailing = len(target.elts) - star_index - 1
+                length_temp = f"__ct_unpack_len_{statement.lineno}_{unpack_counter}"
+                if trailing:
+                    lines.append(
+                        f"{pad}Set {length_temp} to length of using {base_temp}."
+                    )
+                for item_index, element in enumerate(target.elts):
+                    if isinstance(element, ast.Starred):
+                        if trailing:
+                            unpack_counter += 1
+                            end_temp = f"__ct_unpack_end_{statement.lineno}_{unpack_counter}"
+                            lines.append(
+                                f"{pad}Set {end_temp} to {length_temp} minus {trailing}."
+                            )
+                            item_value = (
+                                f"slice of using {base_temp} and {star_index} and {end_temp}"
+                            )
+                        else:
+                            item_value = (
+                                f"slice of using {base_temp} and {star_index} and nil"
+                            )
+                        inner = element.value
+                        if isinstance(inner, (ast.Tuple, ast.List)):
+                            unpack_counter += 1
+                            inner_temp = f"__ct_unpack_{statement.lineno}_{unpack_counter}"
+                            lines.append(f"{pad}Set {inner_temp} to {item_value}.")
+                            item_value = inner_temp
+                        if not emit_unpack_target(inner, item_value, pad):
+                            return False
+                        continue
+                    if item_index < star_index:
+                        item_value = f"item at using {base_temp} and {item_index}"
+                    else:
+                        unpack_counter += 1
+                        index_temp = f"__ct_unpack_idx_{statement.lineno}_{unpack_counter}"
+                        offset = len(target.elts) - item_index
+                        lines.append(
+                            f"{pad}Set {index_temp} to {length_temp} minus {offset}."
+                        )
+                        item_value = f"item at using {base_temp} and {index_temp}"
+                    if isinstance(element, (ast.Tuple, ast.List)):
+                        unpack_counter += 1
+                        item_temp = f"__ct_unpack_{statement.lineno}_{unpack_counter}"
+                        lines.append(f"{pad}Set {item_temp} to {item_value}.")
+                        item_value = item_temp
+                    if not emit_unpack_target(element, item_value, pad):
+                        return False
+                return True
+            for item_index, element in enumerate(target.elts):
+                item_value = f"item at using {base_temp} and {item_index}"
+                if isinstance(element, (ast.Tuple, ast.List)):
+                    unpack_counter += 1
+                    item_temp = f"__ct_unpack_{statement.lineno}_{unpack_counter}"
+                    lines.append(f"{pad}Set {item_temp} to {item_value}.")
+                    item_value = item_temp
+                if not emit_unpack_target(element, item_value, pad):
+                    return False
+            return True
+        return False
+
     def emit_generator(index: int, pad: str) -> bool:
         generator = expression.generators[index]
         if isinstance(generator.target, ast.Name):
             loop_target = generator.target.id
-            unpack_names = None
+            unpack_needed = False
         elif isinstance(generator.target, (ast.Tuple, ast.List)):
-            unpack_names = []
-            for element in generator.target.elts:
-                if not isinstance(element, ast.Name):
-                    return False
-                unpack_names.append(element.id)
             loop_target = f"__ct_item_{statement.lineno}"
             if index > 0:
                 loop_target += f"_{index}"
+            unpack_needed = True
         else:
             return False
         collection = _render_expression(generator.iter, local_function_signatures)
@@ -7616,11 +8134,8 @@ def _render_comprehension_statement(
             lines.extend(collection_prelude)
         lines.append(f"{pad}Repeat for each {loop_target} in {collection}:")
         body_pad = pad + "  "
-        if unpack_names is not None:
-            for item_index, name in enumerate(unpack_names):
-                lines.append(
-                    f"{body_pad}Set {name} to item at using {loop_target} and {item_index}."
-                )
+        if unpack_needed and not emit_unpack_target(generator.target, loop_target, body_pad):
+            return False
         condition_pad = body_pad
         for condition_expression in generator.ifs:
             condition_result = _render_condition_with_prelude(
@@ -7826,6 +8341,57 @@ def _render_dynamic_method_call_prelude(
     ])
 
 
+def _render_format_spec_prelude(
+    *,
+    spec: ast.JoinedStr | None,
+    statement: ast.stmt,
+    prefix: str,
+    indent: int,
+    in_function: bool,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+    temp_prefix: str,
+) -> tuple[list[str], str] | None:
+    if spec is None:
+        return None
+    if not isinstance(spec, ast.JoinedStr):
+        return None
+    prelude: list[str] = []
+    pieces: list[str] = []
+    raw_constants: list[str] = []
+    has_expression = False
+    for index, part in enumerate(spec.values):
+        if isinstance(part, ast.Constant) and isinstance(part.value, str):
+            pieces.append(json.dumps(part.value, ensure_ascii=False))
+            raw_constants.append(part.value)
+            continue
+        if not isinstance(part, ast.FormattedValue):
+            return None
+        has_expression = True
+        lowered = _render_expression_with_prelude(
+            statement=statement,
+            expression=part.value,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered is None:
+            return None
+        part_prelude, part_text = lowered
+        prelude.extend(part_prelude)
+        temp_name = f"{temp_prefix}_{index}"
+        prelude.append(f"{prefix}Set {temp_name} to {part_text}.")
+        if part.conversion in (-1, 115):
+            pieces.append(f"text of using {temp_name}")
+        elif part.conversion == 114:
+            pieces.append(f"representation of using {temp_name}")
+        else:
+            return None
+    if not has_expression:
+        return [], json.dumps("".join(raw_constants), ensure_ascii=False)
+    return prelude, f'join text using [{", ".join(pieces)}] and ""'
+
+
 def _render_expression_with_prelude(
     *,
     statement: ast.stmt,
@@ -7850,18 +8416,36 @@ def _render_expression_with_prelude(
         inner_temp = f"__ct_await_{getattr(expression, 'lineno', 1)}_{getattr(expression, 'col_offset', 0)}"
         prelude = [*inner_prelude, f"{prefix}Set {inner_temp} to {inner_text}."]
         return prelude, f"await value {inner_temp}"
+    if isinstance(expression, (ast.Yield, ast.YieldFrom)):
+        if isinstance(expression, ast.Yield) and expression.value is None:
+            return [], "yield nothing"
+        yield_inner_node = expression.value
+        lowered_yield = _render_expression_with_prelude(
+            statement=statement, expression=yield_inner_node, prefix=prefix,
+            indent=indent, in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_yield is None:
+            return None
+        yield_prelude, yield_text = lowered_yield
+        yield_temp = f"__ct_yield_{getattr(expression, 'lineno', 1)}_{getattr(expression, 'col_offset', 0)}"
+        prelude = [*yield_prelude, f"{prefix}Set {yield_temp} to {yield_text}."]
+        yield_keyword = "yield all from" if isinstance(expression, ast.YieldFrom) else "yield value"
+        return prelude, f"{yield_keyword} {yield_temp}"
     line = getattr(expression, "lineno", getattr(statement, "lineno", 1))
     col = getattr(expression, "col_offset", 0)
     temp = f"__ct_val_{line}_{col}"
     if isinstance(expression, ast.Lambda):
-        if not in_function:
-            return None
         arguments = expression.args
-        if (arguments.vararg is not None or arguments.kwarg is not None
-                or arguments.kwonlyargs or arguments.defaults
-                or arguments.posonlyargs):
-            return None
-        parameter_names = [argument.arg for argument in arguments.args]
+        positional_names = [
+            argument.arg
+            for argument in [*arguments.posonlyargs, *arguments.args]
+        ]
+        kwonly_names = [argument.arg for argument in arguments.kwonlyargs]
+        has_adapter = bool(
+            arguments.posonlyargs or arguments.defaults or arguments.kwonlyargs
+            or arguments.vararg is not None or arguments.kwarg is not None
+        )
         body_prefix = prefix + "  "
         lowered_body = _render_expression_with_prelude(
             statement=statement,
@@ -7874,15 +8458,84 @@ def _render_expression_with_prelude(
         if lowered_body is None:
             return None
         body_prelude, body_text = lowered_body
-        global _LAMBDA_COUNTER
-        _LAMBDA_COUNTER += 1
-        lambda_name = f"__ctlambda{_LAMBDA_COUNTER}"
+        lambda_name = _next_lambda_name()
         lambda_lines = [f"{prefix}To {lambda_name}:"]
-        for parameter_name in parameter_names:
+        for parameter_name in positional_names:
+            lambda_lines.append(f"{prefix}  expect {parameter_name} as unknown.")
+        if arguments.vararg is not None:
+            lambda_lines.append(
+                f"{prefix}  expect {arguments.vararg.arg} as iterable[unknown]."
+            )
+        if arguments.kwarg is not None:
+            lambda_lines.append(
+                f"{prefix}  expect {arguments.kwarg.arg} as unknown."
+            )
+        for parameter_name in kwonly_names:
             lambda_lines.append(f"{prefix}  expect {parameter_name} as unknown.")
         lambda_lines.extend(body_prelude)
         lambda_lines.append(f"{prefix}  return {body_text}.")
-        return lambda_lines, f"callback {lambda_name}"
+        if not has_adapter:
+            return lambda_lines, f"callback {lambda_name}"
+        spec_prelude: list[str] = []
+        temp_index = 0
+
+        def lower_spec_value(node: ast.expr) -> str | None:
+            nonlocal temp_index
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=node, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if lowered is None:
+                return None
+            value_prelude, value_text = lowered
+            spec_prelude.extend(value_prelude)
+            temp_name = f"__ct_lambda_spec_{line}_{col}_{temp_index}"
+            temp_index += 1
+            spec_prelude.append(f"{prefix}Set {temp_name} to {value_text}.")
+            return temp_name
+
+        defaults_map: dict[str, str] = {}
+        if arguments.defaults:
+            default_offset = len(positional_names) - len(arguments.defaults)
+            for offset, default_node in enumerate(arguments.defaults):
+                name = positional_names[default_offset + offset]
+                rendered_default = lower_spec_value(default_node)
+                if rendered_default is None:
+                    return None
+                defaults_map[name] = rendered_default
+        kwonly_defaults_map: dict[str, str] = {}
+        for name, default_node in zip(kwonly_names, arguments.kw_defaults):
+            if default_node is None:
+                continue
+            rendered_default = lower_spec_value(default_node)
+            if rendered_default is None:
+                return None
+            kwonly_defaults_map[name] = rendered_default
+        spec_entries: list[str] = [
+            '"positional": [' + ", ".join(json.dumps(name) for name in positional_names) + "]",
+            '"defaults": {' + ", ".join(
+                f"{json.dumps(name)}: {value}" for name, value in defaults_map.items()
+            ) + "}",
+            '"vararg": ' + (
+                json.dumps(arguments.vararg.arg) if arguments.vararg is not None else "nil"
+            ),
+            '"kwarg": ' + (
+                json.dumps(arguments.kwarg.arg) if arguments.kwarg is not None else "nil"
+            ),
+            '"kwonly": [' + ", ".join(json.dumps(name) for name in kwonly_names) + "]",
+            '"kwonly_defaults": {' + ", ".join(
+                f"{json.dumps(name)}: {value}"
+                for name, value in kwonly_defaults_map.items()
+            ) + "}",
+        ]
+        spec_temp = f"__ct_lambda_spec_{line}_{col}_map"
+        spec_prelude.append(
+            f"{prefix}Set {spec_temp} to " + "{" + ", ".join(spec_entries) + "}."
+        )
+        return [
+            *lambda_lines, *spec_prelude,
+        ], f"callback adapter using callback {lambda_name} and {spec_temp}"
     if isinstance(expression, ast.NamedExpr):
         if not isinstance(expression.target, ast.Name):
             return None
@@ -7984,8 +8637,6 @@ def _render_expression_with_prelude(
             return type_prelude, f"{helper} using {type_text}"
         if _path_like_expression(expression.value):
             path_attribute_helper = _PATH_ATTRIBUTE_HELPERS.get(expression.attr)
-            if path_attribute_helper is None:
-                return None
             lowered_path = _render_expression_with_prelude(
                 statement=statement, expression=expression.value, prefix=prefix,
                 indent=indent, in_function=in_function,
@@ -8001,7 +8652,19 @@ def _render_expression_with_prelude(
                     f"{prefix}Set {path_temp} to {path_text}.",
                 ]
                 path_text = path_temp
-            return path_prelude, f"{path_attribute_helper} using {path_text}"
+            if path_attribute_helper is not None:
+                return path_prelude, f"{path_attribute_helper} using {path_text}"
+            path_reference_helper = _path_method_call_text(
+                expression.attr, path_text, [], []
+            )
+            if path_reference_helper is not None:
+                lambda_name = _next_lambda_name()
+                lambda_lines = [
+                    f"{prefix}To {lambda_name}:",
+                    f"{prefix}  return {path_reference_helper}.",
+                ]
+                return [*path_prelude, *lambda_lines], f"callback {lambda_name}"
+            return None
         base = _render_expression_with_prelude(
             statement=statement, expression=expression.value, prefix=prefix, indent=indent,
             in_function=in_function, local_function_signatures=local_function_signatures,
@@ -8015,6 +8678,43 @@ def _render_expression_with_prelude(
             f"{prefix}Set {base_temp} to {base_text}.",
         ], f"property {expression.attr} on {base_temp}"
     if isinstance(expression, ast.Subscript):
+        if (isinstance(expression.value, ast.Name)
+                and expression.value.id in _TYPING_ONLY_NAMES
+                and isinstance(expression.ctx, ast.Load)):
+            typing_arg_nodes = (
+                list(expression.slice.elts)
+                if isinstance(expression.slice, ast.Tuple)
+                else [expression.slice]
+            )
+            typing_args: list[str] = []
+            typing_lines: list[str] = []
+            for typing_index, typing_node in enumerate(typing_arg_nodes):
+                if (isinstance(typing_node, ast.Name)
+                        and typing_node.id in {
+                            "int", "float", "str", "bytes", "bool",
+                            "list", "dict", "set", "tuple", "object", "type",
+                        }):
+                    typing_text = "class value using " + json.dumps(typing_node.id)
+                else:
+                    lowered_typing = _render_expression_with_prelude(
+                        statement=statement, expression=typing_node, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_typing is None:
+                        return None
+                    typing_prelude, typing_text = lowered_typing
+                    typing_lines.extend(typing_prelude)
+                typing_temp = f"__ct_typing_{line}_{col}_{typing_index}"
+                typing_lines.append(f"{prefix}Set {typing_temp} to {typing_text}.")
+                typing_args.append(typing_temp)
+            return typing_lines, (
+                "typing generic using "
+                + json.dumps(expression.value.id)
+                + " and ["
+                + ", ".join(typing_args)
+                + "]"
+            )
         if (_imported_module_path(expression.value) == "os.environ"
                 and isinstance(expression.ctx, ast.Load)):
             lowered_key = _render_expression_with_prelude(
@@ -8042,10 +8742,60 @@ def _render_expression_with_prelude(
         if isinstance(expression.slice, ast.Constant) and isinstance(expression.slice.value, str):
             key = json.dumps(expression.slice.value, ensure_ascii=False)
             return lines, f"{coll_temp}[{key}]"
+        if (isinstance(expression.slice, ast.Tuple)
+                and any(isinstance(element, ast.Slice) for element in expression.slice.elts)):
+            tuple_slice_parts: list[str] = []
+            for tuple_index, tuple_element in enumerate(expression.slice.elts):
+                if isinstance(tuple_element, ast.Slice):
+                    bounds: list[str] = []
+                    for bound_suffix, bound_node in (
+                        ("lo", tuple_element.lower),
+                        ("hi", tuple_element.upper),
+                        ("st", tuple_element.step),
+                    ):
+                        if bound_node is None:
+                            bounds.append("nil")
+                            continue
+                        lowered_bound = _render_expression_with_prelude(
+                            statement=statement, expression=bound_node, prefix=prefix,
+                            indent=indent, in_function=in_function,
+                            local_function_signatures=local_function_signatures,
+                        )
+                        if lowered_bound is None:
+                            return None
+                        bound_prelude, bound_text = lowered_bound
+                        bound_temp = f"__ct_sub_{line}_{col}_{bound_suffix}{tuple_index}"
+                        lines.extend(bound_prelude)
+                        lines.append(f"{prefix}Set {bound_temp} to {bound_text}.")
+                        bounds.append(bound_temp)
+                    slice_temp = f"__ct_sub_{line}_{col}_sl{tuple_index}"
+                    lines.append(
+                        f"{prefix}Set {slice_temp} to python slice using "
+                        f"{bounds[0]} and {bounds[1]} and {bounds[2]}."
+                    )
+                    tuple_slice_parts.append(slice_temp)
+                else:
+                    lowered_element = _render_expression_with_prelude(
+                        statement=statement, expression=tuple_element, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_element is None:
+                        return None
+                    element_prelude, element_text = lowered_element
+                    element_temp = f"__ct_sub_{line}_{col}_te{tuple_index}"
+                    lines.extend(element_prelude)
+                    lines.append(f"{prefix}Set {element_temp} to {element_text}.")
+                    tuple_slice_parts.append(element_temp)
+            tuple_temp = f"__ct_sub_{line}_{col}_tuple"
+            lines.append(
+                f"{prefix}Set {tuple_temp} to tuple from using ["
+                + ", ".join(tuple_slice_parts)
+                + "]."
+            )
+            return lines, f"map entry at using {coll_temp} and {tuple_temp}"
         if isinstance(expression.slice, ast.Slice):
             slice_node = expression.slice
-            if not _slice_step_is_one(slice_node.step):
-                return None
             bound_temps: list[str] = []
             for suffix, bound in (("lo", slice_node.lower), ("hi", slice_node.upper)):
                 if bound is None:
@@ -8062,6 +8812,22 @@ def _render_expression_with_prelude(
                 lines.extend(bound_prelude)
                 lines.append(f"{prefix}Set {bound_temp} to {bound_text}.")
                 bound_temps.append(bound_temp)
+            if not _slice_step_is_one(slice_node.step):
+                lowered_step = _render_expression_with_prelude(
+                    statement=statement, expression=slice_node.step, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_step is None:
+                    return None
+                step_prelude, step_text = lowered_step
+                step_temp = f"__ct_sub_{line}_{col}_st"
+                lines.extend(step_prelude)
+                lines.append(f"{prefix}Set {step_temp} to {step_text}.")
+                return lines, (
+                    f"slice step of using {coll_temp} and {bound_temps[0]} and "
+                    f"{bound_temps[1]} and {step_temp}"
+                )
             return lines, (
                 f"slice of using {coll_temp} and {bound_temps[0]} and {bound_temps[1]}"
             )
@@ -8086,18 +8852,8 @@ def _render_expression_with_prelude(
                 continue
             if not isinstance(part, ast.FormattedValue):
                 return None
-            format_spec = None
-            if part.format_spec is not None:
-                if not isinstance(part.format_spec, ast.JoinedStr):
-                    return None
-                spec_parts: list[str] = []
-                for spec_part in part.format_spec.values:
-                    if not (isinstance(spec_part, ast.Constant)
-                            and isinstance(spec_part.value, str)):
-                        return None
-                    spec_parts.append(spec_part.value)
-                format_spec = "".join(spec_parts)
             temp_name = f"__ct_fstr_{line}_{col}_{index}"
+            spec_prefix = f"__ct_fspec_{line}_{col}_{index}"
             index += 1
             lowered = _render_expression_with_prelude(
                 statement=statement, expression=part.value, prefix=prefix, indent=indent,
@@ -8108,9 +8864,28 @@ def _render_expression_with_prelude(
             part_prelude, part_text = lowered
             prelude.extend(part_prelude)
             prelude.append(f"{prefix}Set {temp_name} to {part_text}.")
+            format_spec = None
+            if part.format_spec is not None:
+                rendered_spec = _render_format_spec_prelude(
+                    spec=part.format_spec,
+                    statement=statement,
+                    prefix=prefix,
+                    indent=indent,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    temp_prefix=spec_prefix,
+                )
+                if rendered_spec is None:
+                    return None
+                spec_prelude, format_spec = rendered_spec
+                prelude.extend(spec_prelude)
+                if not format_spec.startswith('"'):
+                    spec_temp = f"{spec_prefix}_value"
+                    prelude.append(f"{prefix}Set {spec_temp} to {format_spec}.")
+                    format_spec = spec_temp
             if format_spec is not None:
                 rendered_parts.append(
-                    f"format value using {temp_name} and {json.dumps(format_spec, ensure_ascii=False)}"
+                    f"format value using {temp_name} and {format_spec}"
                 )
             elif part.conversion == -1 or part.conversion == 115:
                 rendered_parts.append(f"text of using {temp_name}")
@@ -8134,11 +8909,10 @@ def _render_expression_with_prelude(
         op_name = op_names.get(type(expression.op))
         if op_name is None:
             return None
-        if isinstance(expression.op, ast.Mod) and (
+        is_percent_formatting = isinstance(expression.op, ast.Mod) and (
             _is_text_or_bytes_literal(expression.left)
             or _is_text_or_bytes_literal(expression.right)
-        ):
-            return None
+        )
         prelude: list[str] = []
         left_temp = f"__ct_op_{line}_{col}_l"
         right_temp = f"__ct_op_{line}_{col}_r"
@@ -8152,6 +8926,12 @@ def _render_expression_with_prelude(
             operand_prelude, operand_text = lowered
             prelude.extend(operand_prelude)
             prelude.append(f"{prefix}Set {temp_name} to {operand_text}.")
+        if is_percent_formatting:
+            prelude.append(
+                f"{prefix}Set {temp} to percent formatting using "
+                f"{left_temp} and {right_temp}."
+            )
+            return prelude, temp
         if isinstance(expression.op, ast.BitOr) and (
             isinstance(expression.left, (ast.Dict, ast.DictComp))
             or isinstance(expression.right, (ast.Dict, ast.DictComp))
@@ -8321,10 +9101,6 @@ def _render_expression_with_prelude(
                         f"{rendered_key} and {el_temp}."
                     )
                     continue
-                if isinstance(key, ast.Tuple) or (
-                    isinstance(key, ast.Constant) and not isinstance(key.value, str)
-                ):
-                    return None
                 lowered_key = _render_expression_with_prelude(
                     statement=statement, expression=key, prefix=prefix, indent=indent,
                     in_function=in_function, local_function_signatures=local_function_signatures,
@@ -8336,7 +9112,7 @@ def _render_expression_with_prelude(
                 key_temp = f"__ct_key_{line}_{col}_{index}"
                 prelude.append(f"{prefix}Set {key_temp} to {key_text}.")
                 prelude.append(
-                    f"{prefix}Set {acc} to map put using {acc} and {key_temp} and {el_temp}."
+                    f"{prefix}Set {acc} to map put key using {acc} and {key_temp} and {el_temp}."
                 )
             return prelude, acc
         if isinstance(expression, (ast.List, ast.Tuple, ast.Set)) and any(
@@ -8371,6 +9147,8 @@ def _render_expression_with_prelude(
                 prelude.append(
                     f"{prefix}Set {acc} to {helper} using {acc} and {el_temp}."
                 )
+            if isinstance(expression, ast.Tuple):
+                return prelude, f"tuple from using {acc}"
             return prelude, acc
         if isinstance(expression, ast.Dict):
             entries: list[str] = []
@@ -8409,9 +9187,54 @@ def _render_expression_with_prelude(
             elements.append(el_temp)
         if isinstance(expression, ast.Set):
             return prelude, "set from using [" + ", ".join(elements) + "]"
+        if isinstance(expression, ast.Tuple):
+            return prelude, "tuple from using [" + ", ".join(elements) + "]"
         return prelude, "[" + ", ".join(elements) + "]"
     if isinstance(expression, ast.Call):
         prelude: list[str] = []
+        has_mapping_spread = any(keyword.arg is None for keyword in expression.keywords)
+        has_nonliteral_star = any(
+            isinstance(argument, ast.Starred)
+            and not isinstance(argument.value, (ast.List, ast.Tuple))
+            for argument in expression.args
+        )
+        is_dict_call = (
+            isinstance(expression.func, ast.Name) and expression.func.id == "dict"
+        )
+        local_call_signature = (
+            local_function_signatures.get(expression.func.id)
+            if isinstance(expression.func, ast.Name)
+            else None
+        )
+        blocked_by_local_signature = (
+            local_call_signature is not None
+            and (
+                (has_mapping_spread and local_call_signature.kwarg_name is not None)
+                or (has_nonliteral_star and local_call_signature.vararg_name is not None)
+            )
+        )
+        allow_generic = (
+            (has_mapping_spread or has_nonliteral_star)
+            and not is_dict_call
+            and isinstance(expression.func, ast.Name)
+            and not blocked_by_local_signature
+            and expression.func.id not in {"open", "print", "isinstance", "super", "max", "min"}
+            and _module_call_parts(expression) is None
+        )
+        if allow_generic:
+            generic_text = _render_generic_call_prelude(
+                statement=statement,
+                expression=expression,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+                prelude=prelude,
+                line=line,
+                col=col,
+            )
+            if generic_text is not None:
+                return prelude, generic_text
         if _is_super_method_call(expression):
             super_call_text = _render_super_method_call_prelude(
                 statement=statement, expression=expression, prefix=prefix,
@@ -8524,7 +9347,8 @@ def _render_expression_with_prelude(
                             *sub_texts, str(sub_flag_value),
                         ])
                     )
-        if module_parts == ("json", "dumps") and expression.keywords:
+        if (module_parts == ("json", "dumps") and expression.keywords
+                and not any(keyword.arg is None for keyword in expression.keywords)):
             json_options = _render_json_dumps_options(
                 expression, local_function_signatures, hoist=(statement, prefix, indent, in_function)
             )
@@ -8539,7 +9363,19 @@ def _render_expression_with_prelude(
             prelude.extend(options_prelude)
             return prelude, options_arguments
         if module_parts == ("re", "compile"):
-            if expression.keywords or len(expression.args) not in (1, 2):
+            flags_node: ast.expr | None = None
+            other_keywords = [
+                keyword for keyword in expression.keywords
+                if keyword.arg != "flags"
+            ]
+            if other_keywords:
+                return None
+            for keyword in expression.keywords:
+                if keyword.arg == "flags":
+                    if flags_node is not None:
+                        return None
+                    flags_node = keyword.value
+            if len(expression.args) not in (1, 2):
                 return None
             if any(isinstance(argument, ast.Starred) for argument in expression.args):
                 return None
@@ -8558,11 +9394,39 @@ def _render_expression_with_prelude(
                     f"{prefix}Set {pattern_temp} to {pattern_text}.",
                 ]
                 pattern_text = pattern_temp
-            if len(expression.args) == 1:
+            if len(expression.args) == 2:
+                if flags_node is not None:
+                    return None
+                flags_node = expression.args[1]
+            if flags_node is None:
                 return pattern_prelude, "compile regular expression using " + pattern_text
-            flags_value = _evaluate_re_flags(expression.args[1])
+            flags_value = _evaluate_re_flags(flags_node)
             if flags_value is None:
-                return None
+                lowered_flags = _render_expression_with_prelude(
+                    statement=statement, expression=flags_node, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_flags is None:
+                    return None
+                flags_prelude, flags_text = lowered_flags
+                flags_temp = f"__ct_arg_{line}_{col}_reflags"
+                pattern_prelude = [
+                    *pattern_prelude,
+                    *flags_prelude,
+                    f"{prefix}Set {flags_temp} to {flags_text}.",
+                ]
+                return pattern_prelude, (
+                    "module function using "
+                    + json.dumps(module_parts[0])
+                    + " and "
+                    + json.dumps(module_parts[1])
+                    + " and ["
+                    + pattern_text
+                    + ", "
+                    + flags_temp
+                    + "]"
+                )
             return pattern_prelude, (
                 "compile regular expression with flags using "
                 f"{pattern_text} and {flags_value}"
@@ -8614,7 +9478,9 @@ def _render_expression_with_prelude(
             return prelude, argparse_helper + " using " + _join_call_arguments(
                 [argparse_positional_text, argparse_options_text]
             )
-        if module_parts in {("socket", "create_connection"), ("socket", "getaddrinfo")}:
+        if (module_parts in {("socket", "create_connection"), ("socket", "getaddrinfo")}
+                and not (module_parts == ("socket", "getaddrinfo")
+                         and len(expression.args) != 2)):
             socket_arity = 1 if module_parts[1] == "create_connection" else 2
             if (len(expression.args) != socket_arity
                     or any(isinstance(argument, ast.Starred) for argument in expression.args)):
@@ -8885,10 +9751,16 @@ def _render_expression_with_prelude(
                   ("httpx", "patch"), ("httpx", "delete"), ("httpx", "head"),
                   ("httpx", "request"),
               }
-              and bool(expression.keywords))
+              and bool(expression.keywords)
+              and not (module_parts == ("httpx", "Timeout") and bool(expression.args))
+              and not (module_parts in {
+                  ("concurrent.futures", "ThreadPoolExecutor"),
+                  ("concurrent.futures", "ProcessPoolExecutor"),
+              } and bool(expression.args)))
             or (module_parts is not None
               and module_parts[0] == "tempfile"
               and bool(expression.keywords)
+              and not expression.args
               and module_parts in {
                   ("tempfile", "TemporaryDirectory"), ("tempfile", "mkdtemp"),
                   ("tempfile", "NamedTemporaryFile"), ("tempfile", "TemporaryFile"),
@@ -9252,10 +10124,139 @@ def _render_expression_with_prelude(
             prelude.extend(thread_prelude)
             return prelude, "new thread using " + _join_call_arguments(thread_ordered)
         if module_parts is not None:
-            if any(isinstance(argument, ast.Starred) for argument in expression.args):
-                return None
-            tz_keyword_index: int | None = None
             dynamic_module_call = module_parts[0].split(".", 1)[0] in _TRANSLATED_MODULES
+
+            def lower_module_argument(node: ast.expr, index: int) -> str | None:
+                lowered = _render_expression_with_prelude(
+                    statement=statement, expression=node, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered is None:
+                    return None
+                lowered_prelude, lowered_text = lowered
+                prelude.extend(lowered_prelude)
+                temp_name = f"__ct_arg_{line}_{col}_{index}"
+                prelude.append(f"{prefix}Set {temp_name} to {lowered_text}.")
+                return temp_name
+
+            if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                if not dynamic_module_call:
+                    return None
+                dynargs_temp = f"__ct_dynargs_{line}_{col}"
+                prelude.append(f"{prefix}Set {dynargs_temp} to [].")
+                for star_index, star_argument in enumerate(expression.args):
+                    is_starred = isinstance(star_argument, ast.Starred)
+                    star_node = star_argument.value if is_starred else star_argument
+                    lowered_star = lower_module_argument(star_node, star_index)
+                    if lowered_star is None:
+                        return None
+                    if is_starred:
+                        star_list_temp = f"__ct_dynstar_{line}_{col}_{star_index}"
+                        prelude.append(
+                            f"{prefix}Set {star_list_temp} to list from using {lowered_star}."
+                        )
+                        prelude.append(
+                            f"{prefix}Set {dynargs_temp} to list joined using "
+                            f"{dynargs_temp} and {star_list_temp}."
+                        )
+                    else:
+                        prelude.append(
+                            f"{prefix}Set {dynargs_temp} to list joined using "
+                            f"{dynargs_temp} and [{lowered_star}]."
+                        )
+                if expression.keywords:
+                    dynamic_options = _render_prelude_options_map(
+                        statement=statement,
+                        keywords=expression.keywords,
+                        prefix=prefix,
+                        indent=indent,
+                        in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                        prelude=prelude,
+                        line=line,
+                        col=col,
+                        temp_prefix="dynopt",
+                    )
+                    if dynamic_options is None:
+                        return None
+                    return prelude, (
+                        "module function options using "
+                        + json.dumps(module_parts[0])
+                        + " and "
+                        + json.dumps(module_parts[1])
+                        + " and "
+                        + dynargs_temp
+                        + " and "
+                        + dynamic_options
+                    )
+                return prelude, (
+                    "module function using "
+                    + json.dumps(module_parts[0])
+                    + " and "
+                    + json.dumps(module_parts[1])
+                    + " and "
+                    + dynargs_temp
+                )
+            special_module_options = (
+                (module_parts == ("socket", "getaddrinfo") and len(expression.args) > 2)
+                or (module_parts == ("json", "dumps")
+                    and any(keyword.arg is None for keyword in expression.keywords))
+                or (module_parts == ("httpx", "Timeout")
+                    and bool(expression.args) and bool(expression.keywords))
+                or (module_parts in {
+                    ("concurrent.futures", "ThreadPoolExecutor"),
+                    ("concurrent.futures", "ProcessPoolExecutor"),
+                } and bool(expression.args) and bool(expression.keywords))
+                or (module_parts[0] == "tempfile"
+                    and module_parts[1] in {
+                        "NamedTemporaryFile", "TemporaryFile",
+                        "TemporaryDirectory", "mkdtemp", "mkstemp",
+                    }
+                    and bool(expression.args) and bool(expression.keywords))
+            )
+            if special_module_options and dynamic_module_call:
+                special_args: list[str] = []
+                for special_index, special_argument in enumerate(expression.args):
+                    lowered_special = lower_module_argument(special_argument, special_index)
+                    if lowered_special is None:
+                        return None
+                    special_args.append(lowered_special)
+                special_args_text = "[" + ", ".join(special_args) + "]"
+                if expression.keywords:
+                    special_options = _render_prelude_options_map(
+                        statement=statement,
+                        keywords=expression.keywords,
+                        prefix=prefix,
+                        indent=indent,
+                        in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                        prelude=prelude,
+                        line=line,
+                        col=col,
+                        temp_prefix="modopt",
+                    )
+                    if special_options is None:
+                        return None
+                    return prelude, (
+                        "module function options using "
+                        + json.dumps(module_parts[0])
+                        + " and "
+                        + json.dumps(module_parts[1])
+                        + " and "
+                        + special_args_text
+                        + " and "
+                        + special_options
+                    )
+                return prelude, (
+                    "module function using "
+                    + json.dumps(module_parts[0])
+                    + " and "
+                    + json.dumps(module_parts[1])
+                    + " and "
+                    + special_args_text
+                )
+            tz_keyword_index: int | None = None
             if expression.keywords:
                 if (module_parts in {
                         ("datetime", "now"), ("datetime", "fromtimestamp"),
@@ -9311,7 +10312,43 @@ def _render_expression_with_prelude(
             return None
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
-            if (function_id in {"compile", "exec", "eval", "locals", "input"}
+            if (function_id in {"max", "min"}
+                    and any(isinstance(argument, ast.Starred)
+                            and not isinstance(argument.value, (ast.List, ast.Tuple))
+                            for argument in expression.args)):
+                max_args_temp = f"__ct_maxargs_{line}_{col}"
+                prelude.append(f"{prefix}Set {max_args_temp} to [].")
+                for max_index, max_argument in enumerate(expression.args):
+                    max_starred = isinstance(max_argument, ast.Starred)
+                    max_node = max_argument.value if max_starred else max_argument
+                    lowered_max = _render_expression_with_prelude(
+                        statement=statement, expression=max_node, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_max is None:
+                        return None
+                    max_prelude, max_text = lowered_max
+                    prelude.extend(max_prelude)
+                    max_temp = f"__ct_arg_{line}_{col}_{max_index}"
+                    prelude.append(f"{prefix}Set {max_temp} to {max_text}.")
+                    if max_starred:
+                        max_star_list = f"__ct_maxstar_{line}_{col}_{max_index}"
+                        prelude.append(
+                            f"{prefix}Set {max_star_list} to list from using {max_temp}."
+                        )
+                        prelude.append(
+                            f"{prefix}Set {max_args_temp} to list joined using "
+                            f"{max_args_temp} and {max_star_list}."
+                        )
+                    else:
+                        prelude.append(
+                            f"{prefix}Set {max_args_temp} to list joined using "
+                            f"{max_args_temp} and [{max_temp}]."
+                        )
+                helper_max = "largest of list" if function_id == "max" else "smallest of list"
+                return prelude, f"{helper_max} using {max_args_temp}"
+            if (function_id in {"compile", "exec", "eval"}
                     and function_id not in local_function_signatures):
                 return None
             if function_id == "open":
@@ -9361,7 +10398,10 @@ def _render_expression_with_prelude(
                     [lowered_open_path, lowered_open_mode,
                      _render_option_map(open_option_entries)]
                 )
-            if function_id == "cast" or function_id in _TYPING_CAST_NAMES:
+            if (function_id in _TYPING_CAST_NAMES
+                    or (function_id == "cast"
+                        and function_id not in _PARAMETER_NAMES
+                        and function_id not in _ASSIGNED_NAMES)):
                 if expression.keywords or len(expression.args) != 2:
                     return None
                 return _render_expression_with_prelude(
@@ -9653,6 +10693,80 @@ def _render_expression_with_prelude(
                 local_function_signatures, function_id
             )
             if (variadic_signature is not None
+                    and variadic_signature.kwarg_name is not None
+                    and not expression.args
+                    and any(keyword.arg is None for keyword in expression.keywords)):
+                kwmap_options = _render_prelude_options_map(
+                    statement=statement, keywords=expression.keywords, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    prelude=prelude, line=line, col=col, temp_prefix="kwmap",
+                )
+                if kwmap_options is None:
+                    return None
+                kwmap_names = "[" + ", ".join(
+                    json.dumps(name) for name in variadic_signature.parameter_names
+                ) + "]"
+                return prelude, (
+                    "call callback keyword map using callback "
+                    + _cleartext_function_name(function_id)
+                    + " and "
+                    + kwmap_names
+                    + " and true and "
+                    + kwmap_options
+                )
+            if (variadic_signature is not None
+                    and variadic_signature.kwarg_name is not None
+                    and not variadic_signature.parameter_names
+                    and any(isinstance(argument, ast.Starred)
+                            for argument in expression.args)):
+                kwonly_args_temp = f"__ct_kwargs_{line}_{col}"
+                prelude.append(f"{prefix}Set {kwonly_args_temp} to [].")
+                for kwonly_index, kwonly_argument in enumerate(expression.args):
+                    kwonly_starred = isinstance(kwonly_argument, ast.Starred)
+                    kwonly_node = kwonly_argument.value if kwonly_starred else kwonly_argument
+                    lowered_kwonly = _render_expression_with_prelude(
+                        statement=statement, expression=kwonly_node, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_kwonly is None:
+                        return None
+                    kwonly_prelude, kwonly_text = lowered_kwonly
+                    prelude.extend(kwonly_prelude)
+                    kwonly_temp = f"__ct_arg_{line}_{col}_{kwonly_index}"
+                    prelude.append(f"{prefix}Set {kwonly_temp} to {kwonly_text}.")
+                    if kwonly_starred:
+                        kwonly_star_list = f"__ct_starlist_{line}_{col}_{kwonly_index}"
+                        prelude.append(
+                            f"{prefix}Set {kwonly_star_list} to list from using {kwonly_temp}."
+                        )
+                        prelude.append(
+                            f"{prefix}Set {kwonly_args_temp} to list joined using "
+                            f"{kwonly_args_temp} and {kwonly_star_list}."
+                        )
+                    else:
+                        prelude.append(
+                            f"{prefix}Set {kwonly_args_temp} to list joined using "
+                            f"{kwonly_args_temp} and [{kwonly_temp}]."
+                        )
+                kwonly_options = _render_prelude_options_map(
+                    statement=statement, keywords=expression.keywords, prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                    prelude=prelude, line=line, col=col, temp_prefix="kwonly",
+                )
+                if kwonly_options is None:
+                    return None
+                return prelude, (
+                    "call keyword only callback using callback "
+                    + function_name
+                    + " and "
+                    + kwonly_args_temp
+                    + " and "
+                    + kwonly_options
+                )
+            if (variadic_signature is not None
                     and (variadic_signature.vararg_name is not None
                          or variadic_signature.kwarg_name is not None)):
                 variadic_texts = _render_variadic_call_prelude(
@@ -9693,8 +10807,6 @@ def _render_expression_with_prelude(
             if (function_id == "isinstance" and not expression.keywords
                     and len(expression.args) == 2):
                 helpers = _isinstance_helper_names(expression.args[1])
-                if helpers is None:
-                    return None
                 lowered_value = _render_expression_with_prelude(
                     statement=statement, expression=expression.args[0], prefix=prefix,
                     indent=indent, in_function=in_function,
@@ -9706,7 +10818,20 @@ def _render_expression_with_prelude(
                 value_temp = f"__ct_arg_{line}_{col}_0"
                 prelude.extend(value_prelude)
                 prelude.append(f"{prefix}Set {value_temp} to {value_text}.")
-                return prelude, _join_isinstance_helpers(helpers, value_temp)
+                if helpers is not None:
+                    return prelude, _join_isinstance_helpers(helpers, value_temp)
+                lowered_type = _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[1], prefix=prefix,
+                    indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_type is None:
+                    return None
+                type_prelude, type_text = lowered_type
+                type_temp = f"__ct_arg_{line}_{col}_1"
+                prelude.extend(type_prelude)
+                prelude.append(f"{prefix}Set {type_temp} to {type_text}.")
+                return prelude, f"isinstance dynamic using {value_temp} and {type_temp}"
             if (function_id == "getattr" and not expression.keywords
                     and len(expression.args) in (2, 3)):
                 getattr_prelude: list[str] = []
@@ -10175,27 +11300,42 @@ def _render_ifexp_statement(
     if condition_result is None:
         return None
     condition_prelude, condition = condition_result
-    then_value = _render_expression(expression.body, local_function_signatures)
-    else_value = _render_expression(expression.orelse, local_function_signatures)
-    if then_value is None or else_value is None:
+    branch_prefix = prefix + "  "
+    then_lowered = _render_expression_with_prelude(
+        statement=statement, expression=expression.body, prefix=branch_prefix,
+        indent=indent, in_function=in_function,
+        local_function_signatures=local_function_signatures,
+    )
+    else_lowered = _render_expression_with_prelude(
+        statement=statement, expression=expression.orelse, prefix=branch_prefix,
+        indent=indent, in_function=in_function,
+        local_function_signatures=local_function_signatures,
+    )
+    if then_lowered is None or else_lowered is None:
         return None
+    then_prelude, then_value = then_lowered
+    else_prelude, else_value = else_lowered
     if target_name is not None:
         temp = f"__ct_val_{statement.lineno}_{statement.col_offset}"
         return [
             *condition_prelude,
             f"{prefix}Set {temp} to nil.",
             f"{prefix}If {condition}:",
-            f"{prefix}  Set {temp} to {then_value}.",
+            *then_prelude,
+            f"{branch_prefix}Set {temp} to {then_value}.",
             f"{prefix}Otherwise:",
-            f"{prefix}  Set {temp} to {else_value}.",
+            *else_prelude,
+            f"{branch_prefix}Set {temp} to {else_value}.",
             f"{prefix}{target_prefix}{temp}{suffix}",
         ]
     return [
         *condition_prelude,
         f"{prefix}If {condition}:",
-        f"{prefix}  {target_prefix}{then_value}{suffix}",
+        *then_prelude,
+        f"{branch_prefix}{target_prefix}{then_value}{suffix}",
         f"{prefix}Otherwise:",
-        f"{prefix}  {target_prefix}{else_value}{suffix}",
+        *else_prelude,
+        f"{branch_prefix}{target_prefix}{else_value}{suffix}",
     ]
 
 
@@ -11101,6 +12241,7 @@ def _reset_project_state() -> None:
     _PROJECT_MODULES.clear()
     _PROJECT_MODULE_BINDINGS.clear()
     _PROJECT_IMPORT_RENAMES.clear()
+    _PROJECT_LOCAL_RENAMES.clear()
     _PROJECT_IMPORTED_NAMES.clear()
 
 
@@ -11254,6 +12395,42 @@ def _rewrite_project_imports(
     tree: ast.Module,
     unsupported: list[UnsupportedPattern],
 ) -> ast.Module:
+    project_attributes: set[str] = set()
+    for candidate in ast.walk(tree):
+        if (isinstance(candidate, ast.Attribute)
+                and isinstance(candidate.value, ast.Name)
+                and candidate.value.id in _PROJECT_MODULE_BINDINGS):
+            project_attributes.add(candidate.attr)
+    local_function_names = {
+        candidate.name
+        for candidate in ast.walk(tree)
+        if isinstance(candidate, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    local_conflicts = local_function_names & project_attributes
+    if local_conflicts:
+        for conflict_name in sorted(local_conflicts):
+            _PROJECT_LOCAL_RENAMES[conflict_name] = f"__ct_local_{conflict_name}"
+
+        class _LocalRenamer(ast.NodeTransformer):
+            def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+                if node.name in _PROJECT_LOCAL_RENAMES:
+                    node.name = _PROJECT_LOCAL_RENAMES[node.name]
+                self.generic_visit(node)
+                return node
+
+            def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
+                if node.name in _PROJECT_LOCAL_RENAMES:
+                    node.name = _PROJECT_LOCAL_RENAMES[node.name]
+                self.generic_visit(node)
+                return node
+
+            def visit_Name(self, node: ast.Name) -> ast.AST:
+                if node.id in _PROJECT_LOCAL_RENAMES:
+                    node.id = _PROJECT_LOCAL_RENAMES[node.id]
+                return node
+
+        tree = _LocalRenamer().visit(tree)
+        ast.fix_missing_locations(tree)
     for node in ast.walk(tree):
         if (isinstance(node, ast.Attribute)
                 and isinstance(node.value, ast.Attribute)
@@ -11762,7 +12939,11 @@ def _collect_class_signatures(
             arguments = child.args
             if arguments.posonlyargs:
                 continue
-            parameters = arguments.args[1:]
+            is_static_method = any(
+                _decorator_target_name(decorator) == "staticmethod"
+                for decorator in child.decorator_list
+            )
+            parameters = arguments.args if is_static_method else arguments.args[1:]
             parameter_names = tuple(
                 argument.arg
                 for argument in [*parameters, *arguments.kwonlyargs]
@@ -11830,12 +13011,17 @@ def _plan_variadic_call(
             if isinstance(argument.value, (ast.List, ast.Tuple)):
                 expanded_positional.extend(argument.value.elts)
             else:
-                return None
+                expanded_positional.append(argument)
         else:
             expanded_positional.append(argument)
     varargs: list[ast.expr] = []
     position_index = 0
     for argument in expanded_positional:
+        if isinstance(argument, ast.Starred):
+            if position_index < fixed_count or signature.vararg_name is None:
+                return None
+            varargs.append(argument)
+            continue
         if position_index < fixed_count:
             slots[position_index] = argument
             position_index += 1
@@ -11924,6 +13110,8 @@ def _render_variadic_call_direct(
             return None
         rendered.append(rendered_fixed)
     if vararg_exprs is not None:
+        if any(isinstance(vararg_expr, ast.Starred) for vararg_expr in vararg_exprs):
+            return None
         vararg_texts: list[str] = []
         for vararg_expr in vararg_exprs:
             rendered_vararg = _render_expression(vararg_expr, local_function_signatures)
@@ -11994,17 +13182,42 @@ def _render_variadic_call_prelude(
             return None
         rendered.append(hoisted)
     if vararg_exprs is not None:
-        hoisted_varargs: list[str] = []
-        for vararg_expr in vararg_exprs:
-            hoisted = hoist(vararg_expr)
-            if hoisted is None:
-                return None
-            hoisted_varargs.append(hoisted)
         vararg_temp = f"__ct_arg_{line}_{col}_{temp_index}_va"
         temp_index += 1
-        prelude.append(
-            f"{prefix}Set {vararg_temp} to [" + ", ".join(hoisted_varargs) + "]."
-        )
+        if any(isinstance(vararg_expr, ast.Starred) for vararg_expr in vararg_exprs):
+            prelude.append(f"{prefix}Set {vararg_temp} to [].")
+            for vararg_expr in vararg_exprs:
+                if isinstance(vararg_expr, ast.Starred):
+                    hoisted = hoist(vararg_expr.value)
+                    if hoisted is None:
+                        return None
+                    star_temp = f"__ct_arg_{line}_{col}_{temp_index}_vas"
+                    temp_index += 1
+                    prelude.append(
+                        f"{prefix}Set {star_temp} to list from using {hoisted}."
+                    )
+                    prelude.append(
+                        f"{prefix}Set {vararg_temp} to list joined using "
+                        f"{vararg_temp} and {star_temp}."
+                    )
+                else:
+                    hoisted = hoist(vararg_expr)
+                    if hoisted is None:
+                        return None
+                    prelude.append(
+                        f"{prefix}Set {vararg_temp} to list joined using "
+                        f"{vararg_temp} and [{hoisted}]."
+                    )
+        else:
+            hoisted_varargs: list[str] = []
+            for vararg_expr in vararg_exprs:
+                hoisted = hoist(vararg_expr)
+                if hoisted is None:
+                    return None
+                hoisted_varargs.append(hoisted)
+            prelude.append(
+                f"{prefix}Set {vararg_temp} to [" + ", ".join(hoisted_varargs) + "]."
+            )
         rendered.append(vararg_temp)
     if signature.kwarg_name is not None:
         if not kw_items:
@@ -12188,8 +13401,6 @@ def _render_slice_expression(
 ) -> str | None:
     if not _slice_operand_is_simple(rendered_collection):
         return None
-    if not _slice_step_is_one(slice_node.step):
-        return None
     bounds: list[str] = []
     for bound in (slice_node.lower, slice_node.upper):
         if bound is None:
@@ -12199,6 +13410,14 @@ def _render_slice_expression(
         if rendered_bound is None or not _slice_operand_is_simple(rendered_bound):
             return None
         bounds.append(rendered_bound)
+    if not _slice_step_is_one(slice_node.step):
+        rendered_step = _render_expression(slice_node.step, local_function_signatures)
+        if rendered_step is None or not _slice_operand_is_simple(rendered_step):
+            return None
+        return (
+            f"slice step of using {rendered_collection} and {bounds[0]} and "
+            f"{bounds[1]} and {rendered_step}"
+        )
     return f"slice of using {rendered_collection} and {bounds[0]} and {bounds[1]}"
 
 
@@ -12216,7 +13435,15 @@ def _isinstance_helper_name_for(type_name: str) -> str | None:
 
 def _single_isinstance_helper(type_node: ast.expr) -> str | None:
     if isinstance(type_node, ast.Name):
-        return _isinstance_helper_name_for(type_node.id)
+        helper = _isinstance_helper_name_for(type_node.id)
+        if helper is not None:
+            return helper
+        from_import = _FROM_IMPORTS.get(type_node.id)
+        if from_import is not None:
+            from_module, from_attribute = from_import
+            if from_module.split(".", 1)[0] in _TRANSLATED_MODULES:
+                return f"__isinstance__:{from_module}.{from_attribute}"
+        return None
     if isinstance(type_node, ast.Attribute):
         module_path = _imported_module_path(type_node)
         if module_path and "." in module_path:

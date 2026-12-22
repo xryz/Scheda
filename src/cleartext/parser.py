@@ -806,6 +806,26 @@ class Parser:
                     ),
                     span=span,
                 )
+        if text.startswith("yield all from "):
+            inner_text = text[len("yield all from "):]
+            return nodes.YieldFromExpression(
+                expression=self._parse_expression(
+                    inner_text,
+                    _offset_span(span, len("yield all from ")),
+                ),
+                span=span,
+            )
+        if text == "yield nothing":
+            return nodes.YieldExpression(expression=None, span=span)
+        if text.startswith("yield value "):
+            inner_text = text[len("yield value "):]
+            return nodes.YieldExpression(
+                expression=self._parse_expression(
+                    inner_text,
+                    _offset_span(span, len("yield value ")),
+                ),
+                span=span,
+            )
         if text.startswith("await value "):
             inner_text = text[len("await value "):]
             return nodes.AwaitExpression(

@@ -252,6 +252,16 @@ class AwaitExpression(Node):
     expression: Expression
 
 
+@dataclass(frozen=True)
+class YieldExpression(Node):
+    expression: Expression | None
+
+
+@dataclass(frozen=True)
+class YieldFromExpression(Node):
+    expression: Expression
+
+
 Expression = Union[
     StringLiteral,
     IntegerLiteral,
@@ -267,4 +277,6 @@ Expression = Union[
     MethodCall,
     FunctionCall,
     AwaitExpression,
+    YieldExpression,
+    YieldFromExpression,
 ]

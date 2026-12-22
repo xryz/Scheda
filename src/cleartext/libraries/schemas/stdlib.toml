@@ -92,6 +92,90 @@ def _ct_call_base_method(instance, class_name, method_name, args, kwargs):
     return getattr(super(target_class, instance), method_name)(*list(args), **dict(kwargs))
 
 
+def _ct_call_with_keyword_map(callback, names, has_kwarg, mapping):
+    values = []
+    used = set()
+    for name in names:
+        if name not in mapping:
+            raise TypeError("missing required argument: " + str(name))
+        values.append(mapping[name])
+        used.add(name)
+    extra = {key: value for key, value in mapping.items() if key not in used}
+    if extra and not has_kwarg:
+        raise TypeError("unexpected keyword arguments")
+    if has_kwarg:
+        values.append(extra)
+    return callback(*values)
+
+
+def _ct_call_keyword_only(callback, positional_args, options):
+    if positional_args:
+        raise TypeError("unexpected positional arguments")
+    return callback(dict(options))
+
+
+def _ct_typing_generic(name, arguments):
+    import typing
+    target = getattr(typing, name)
+    values = list(arguments)
+    if len(values) == 1:
+        return target[values[0]]
+    return target[tuple(values)]
+
+
+def _ct_callback_adapter(callback, spec):
+    import inspect
+    positional_names = list(spec.get("positional") or [])
+    defaults = dict(spec.get("defaults") or {})
+    vararg_name = spec.get("vararg") or None
+    kwarg_name = spec.get("kwarg") or None
+    kwonly_names = list(spec.get("kwonly") or [])
+    kwonly_defaults = dict(spec.get("kwonly_defaults") or {})
+    parameters = []
+    for name in positional_names:
+        default = defaults.get(name, inspect.Parameter.empty) if name in defaults else inspect.Parameter.empty
+        parameters.append(
+            inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD, default=default)
+        )
+    if vararg_name:
+        parameters.append(inspect.Parameter(vararg_name, inspect.Parameter.VAR_POSITIONAL))
+    for name in kwonly_names:
+        default = kwonly_defaults[name] if name in kwonly_defaults else inspect.Parameter.empty
+        parameters.append(
+            inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=default)
+        )
+    if kwarg_name:
+        parameters.append(inspect.Parameter(kwarg_name, inspect.Parameter.VAR_KEYWORD))
+    signature = inspect.Signature(parameters)
+
+    def wrapper(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        call_args = [bound.arguments[name] for name in positional_names]
+        if vararg_name:
+            call_args.append(tuple(bound.arguments.get(vararg_name, ())))
+        if kwarg_name:
+            call_args.append(dict(bound.arguments.get(kwarg_name, {})))
+        for name in kwonly_names:
+            call_args.append(bound.arguments[name])
+        return callback(*call_args)
+
+    return wrapper
+
+
+def _ct_current_locals():
+    import inspect
+    frame = inspect.currentframe()
+    frame = frame.f_back if frame is not None else None
+    while frame is not None:
+        frame_name = frame.f_code.co_name
+        if (frame_name not in {"_ct_current_locals", "_cleartext_interop_guard", "<lambda>"}
+                and not frame_name.startswith("_ct_")):
+            return dict(frame.f_locals)
+        frame = frame.f_back
+    return {}
+
+
 def _ct_isinstance_of(value, name):
     target = globals().get(name)
     if target is None:
@@ -7103,3 +7187,143 @@ symbol_name = "stdlib.stop_async_iteration"
 parameter_types = []
 return_type = "unknown"
 python_expression = "_ct_stop_async_iteration()"
+
+
+[[functions]]
+source_name = "path as uri"
+category = "module story"
+concepts = ["pathlib Path.as_uri"]
+keywords = ["path", "uri", "file"]
+examples = ["Set uri to path as uri using db_path."]
+symbol_name = "stdlib.path_as_uri"
+parameter_types = ["string"]
+return_type = "string"
+python_expression = "pathlib.Path({arg0}).as_uri()"
+
+[[functions]]
+source_name = "current locals"
+category = "module story"
+concepts = ["python locals() of the calling frame"]
+keywords = ["locals", "frame", "scope"]
+examples = ["Set values to current locals."]
+symbol_name = "stdlib.current_locals"
+parameter_types = []
+return_type = "unknown"
+python_expression = "_ct_current_locals()"
+
+
+[[functions]]
+source_name = "path is relative to"
+category = "module story"
+concepts = ["pathlib Path.is_relative_to"]
+keywords = ["path", "relative", "parent"]
+examples = ["Set inside to path is relative to using path and root."]
+symbol_name = "stdlib.path_is_relative_to"
+parameter_types = ["string", "string"]
+return_type = "boolean"
+python_expression = "pathlib.Path({arg0}).is_relative_to({arg1})"
+
+
+[[functions]]
+source_name = "callback adapter"
+category = "module story"
+concepts = ["python signature adapter for ClearText callbacks"]
+keywords = ["callback", "adapter", "defaults", "variadic"]
+examples = ["Set cb to callback adapter using callback handle and {\"positional\": [\"x\"], \"defaults\": {}, \"vararg\": nil, \"kwarg\": nil, \"kwonly\": [], \"kwonly_defaults\": {}}."]
+symbol_name = "stdlib.callback_adapter"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_callback_adapter({arg0}, {arg1})"
+
+
+[[functions]]
+source_name = "isinstance dynamic"
+category = "module story"
+concepts = ["python isinstance with a runtime type object"]
+keywords = ["isinstance", "type", "dynamic"]
+examples = ["Set ok to isinstance dynamic using value and type_value."]
+symbol_name = "stdlib.isinstance_dynamic"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = "isinstance({arg0}, {arg1})"
+
+
+[[functions]]
+source_name = "largest of list"
+category = "module story"
+concepts = ["python max over a list of arguments"]
+keywords = ["max", "largest", "list"]
+examples = ["Set top to largest of list using items."]
+symbol_name = "stdlib.largest_of_list"
+parameter_types = ["iterable[unknown]"]
+return_type = "unknown"
+python_expression = "max({arg0})"
+
+[[functions]]
+source_name = "smallest of list"
+category = "module story"
+concepts = ["python min over a list of arguments"]
+keywords = ["min", "smallest", "list"]
+examples = ["Set low to smallest of list using items."]
+symbol_name = "stdlib.smallest_of_list"
+parameter_types = ["iterable[unknown]"]
+return_type = "unknown"
+python_expression = "min({arg0})"
+
+
+[[functions]]
+source_name = "typing generic"
+category = "module story"
+concepts = ["python typing generic subscription at runtime"]
+keywords = ["typing", "generic", "optional", "union"]
+examples = ["Set t to typing generic using \"Optional\" and [value]."]
+symbol_name = "stdlib.typing_generic"
+parameter_types = ["string", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_typing_generic({arg0}, {arg1})"
+
+
+[[functions]]
+source_name = "call keyword only callback"
+category = "module story"
+concepts = ["call a ClearText kwargs-only callback"]
+keywords = ["callback", "keyword", "kwargs"]
+examples = ["Set out to call keyword only callback using callback handle and [] and options."]
+symbol_name = "stdlib.call_keyword_only_callback"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_call_keyword_only({arg0}, {arg1}, {arg2})"
+
+[[functions]]
+source_name = "python slice"
+category = "module story"
+concepts = ["python slice object for array subscripts"]
+keywords = ["slice", "index", "array"]
+examples = ["Set s to python slice using nil and nil and nil."]
+symbol_name = "stdlib.python_slice"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "slice({arg0}, {arg1}, {arg2})"
+
+
+[[functions]]
+source_name = "call callback keyword map"
+category = "module story"
+concepts = ["call a ClearText callback with a keyword mapping"]
+keywords = ["callback", "keyword", "map", "options"]
+examples = ["Set out to call callback keyword map using callback handle and [\"x\"] and true and options."]
+symbol_name = "stdlib.call_callback_keyword_map"
+parameter_types = ["unknown", "unknown", "boolean", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_call_with_keyword_map({arg0}, {arg1}, {arg2}, {arg3})"
+
+[[functions]]
+source_name = "percent formatting"
+category = "text"
+concepts = ["python percent formatting for text or bytes"]
+keywords = ["percent", "format", "text", "bytes"]
+examples = ["Set out to percent formatting using b\"%d\" and values."]
+symbol_name = "stdlib.percent_formatting"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_bytes({arg0}) % ({arg1})"
