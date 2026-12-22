@@ -1605,6 +1605,8 @@ class PythonBackend:
             self._collect_expression_symbols(statement.expression, used)
             return
         if isinstance(statement, ir.IRFunction):
+            for decorator in statement.decorators:
+                self._collect_expression_symbols(decorator, used)
             for child in statement.body:
                 self._collect_statement_symbols(child, used)
             return
@@ -1621,15 +1623,23 @@ class PythonBackend:
                 if field.default is not None:
                     self._collect_expression_symbols(field.default, used)
             if statement.constructor is not None:
+                for decorator in statement.constructor.decorators:
+                    self._collect_expression_symbols(decorator, used)
                 for child in statement.constructor.body:
                     self._collect_statement_symbols(child, used)
             for method in statement.methods:
+                for decorator in method.decorators:
+                    self._collect_expression_symbols(decorator, used)
                 for child in method.body:
                     self._collect_statement_symbols(child, used)
             for prop in statement.properties:
+                for decorator in prop.decorators:
+                    self._collect_expression_symbols(decorator, used)
                 for child in prop.body:
                     self._collect_statement_symbols(child, used)
             for class_method in statement.class_methods:
+                for decorator in class_method.decorators:
+                    self._collect_expression_symbols(decorator, used)
                 for child in class_method.body:
                     self._collect_statement_symbols(child, used)
             return
@@ -1755,6 +1765,7 @@ class PythonBackend:
                 label=statement.symbol_name,
                 span=statement.span,
                 is_async=statement.is_async,
+                decorators=statement.decorators,
             )
         if isinstance(statement, ir.IRSetProperty):
             target_text = self._compile_expression(statement.target)
@@ -1812,6 +1823,7 @@ class PythonBackend:
                         label=f"{statement.python_name}.{def_name}",
                         span=member.span,
                         is_async=member.is_async,
+                        decorators=member.decorators,
                     )
                 )
                 emitted_any = True
@@ -1873,6 +1885,7 @@ class PythonBackend:
         label: str,
         span: SourceSpan,
         is_async: bool = False,
+        decorators: list[ir.IRExpression] | None = None,
     ) -> list[str]:
         prefix = " " * indent
         saved_state = (self._byte_vars, self._current_function, self._returns_byte)
@@ -1884,7 +1897,10 @@ class PythonBackend:
         self._returns_byte = self._body_returns_byte(body)
         parameters_text = ", ".join(parameter.name for parameter in parameters)
         def_prefix = "async def" if is_async else "def"
-        lines = [f"{prefix}{def_prefix} {def_name}({parameters_text}):"]
+        lines = []
+        for decorator in decorators or []:
+            lines.append(f"{prefix}@{self._compile_expression(decorator)}")
+        lines.append(f"{prefix}{def_prefix} {def_name}({parameters_text}):")
         lines.append(f"{prefix}    try:")
         for parameter in parameters:
             if parameter.type_name == "byte":
@@ -2031,6 +2047,11 @@ class PythonBackend:
         if isinstance(statement, ir.IRReturn):
             return self._expression_uses_interop_guard(statement.expression)
         if isinstance(statement, ir.IRFunction):
+            if any(
+                self._expression_uses_interop_guard(decorator)
+                for decorator in statement.decorators
+            ):
+                return True
             return any(self._statement_uses_interop_guard(child) for child in statement.body)
         if isinstance(statement, ir.IRSetProperty):
             return (
@@ -2052,6 +2073,11 @@ class PythonBackend:
             for member in ([statement.constructor] if statement.constructor else []) + list(
                 statement.methods
             ) + list(statement.properties) + list(statement.class_methods):
+                if any(
+                    self._expression_uses_interop_guard(decorator)
+                    for decorator in member.decorators
+                ):
+                    return True
                 if any(self._statement_uses_interop_guard(child) for child in member.body):
                     return True
             return False

@@ -72,6 +72,7 @@ class FunctionDef(Node):
     expects: list[Expect]
     body: list[Statement]
     is_async: bool = False
+    decorators: list[Expression] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

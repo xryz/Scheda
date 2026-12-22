@@ -7327,3 +7327,14 @@ symbol_name = "stdlib.percent_formatting"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = "_ct_bytes({arg0}) % ({arg1})"
+
+[[functions]]
+source_name = "invoke module attribute"
+category = "module story"
+concepts = ["call an attribute of a Python module", "dynamic decorator factory call"]
+keywords = ["module", "attribute", "call", "decorator"]
+examples = ["Set decorated to invoke module attribute using \"functools\" and \"wraps\" and [func] and {}."]
+symbol_name = "stdlib.invoke_module_attribute"
+parameter_types = ["string", "string", "unknown", "object"]
+return_type = "unknown"
+python_expression = "getattr(__import__({arg0}, fromlist=[{arg1}]), {arg1})(*{arg2}, **{arg3})"

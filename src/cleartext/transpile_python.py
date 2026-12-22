@@ -3241,6 +3241,7 @@ def _render_class_statement(
     members: list[ast.FunctionDef] = []
     properties: list[ast.FunctionDef] = []
     class_methods: list[ast.FunctionDef] = []
+    custom_decorators: dict[str, list[ast.expr]] = {}
     for child in statement.body:
         if isinstance(child, ast.Pass):
             continue
@@ -3312,7 +3313,7 @@ def _render_class_statement(
             if child.decorator_list:
                 static_child = False
                 overload_child = False
-                decorators_supported = True
+                custom_nodes: list[ast.expr] = []
                 for decorator in child.decorator_list:
                     decorator_name = _decorator_target_name(decorator)
                     if decorator_name == "staticmethod" and not isinstance(decorator, ast.Call):
@@ -3326,15 +3327,9 @@ def _render_class_statement(
                     elif decorator_name in _NOOP_FUNCTION_DECORATORS and not isinstance(decorator, ast.Call):
                         continue
                     else:
-                        decorators_supported = False
-                        break
-                if not decorators_supported:
-                    _add_unsupported(
-                        unsupported,
-                        child,
-                        "Function decorators are not supported in transpile subset.",
-                    )
-                    return None
+                        custom_nodes.append(decorator)
+                if custom_nodes:
+                    custom_decorators[child.name] = custom_nodes
                 if overload_child:
                     continue
                 if property_child or class_method_child:
@@ -3519,6 +3514,18 @@ def _render_class_statement(
     _RENDERING_CLASS_METHODS = own_class_methods
     _RENDERING_CLASS_FIELDS = own_class_fields
     for member in ordered_members:
+        for custom_decorator in custom_decorators.get(member.name, []):
+            rendered_decorator = _render_decorator_expression(
+                custom_decorator, local_function_signatures
+            )
+            if rendered_decorator is None:
+                _add_unsupported(
+                    unsupported,
+                    member,
+                    "Function decorators are not supported in transpile subset.",
+                )
+                return None
+            lines.append(f"{member_prefix}Decorate {rendered_decorator}.")
         if member.name in property_members:
             lines.append(f"{member_prefix}Property {member.name}:")
         elif member.name in class_method_members:
@@ -4702,9 +4709,10 @@ def _render_statement(
         return None
 
     if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        decorator_lines: list[str] = []
         if statement.decorator_list:
             skip_overload = False
-            decorators_supported = True
+            custom_decorators = []
             for decorator in statement.decorator_list:
                 decorator_name = _decorator_target_name(decorator)
                 if decorator_name == "overload":
@@ -4713,20 +4721,27 @@ def _render_statement(
                 if (decorator_name in _NOOP_FUNCTION_DECORATORS
                         and not isinstance(decorator, ast.Call)):
                     continue
-                decorators_supported = False
-                break
+                custom_decorators.append(decorator)
             if skip_overload:
                 return []
-            if not decorators_supported:
-                _add_unsupported(
-                    unsupported,
-                    statement,
-                    "Function decorators are not supported in transpile subset.",
+            for decorator in custom_decorators:
+                rendered_decorator = _render_decorator_expression(
+                    decorator, local_function_signatures
                 )
-                return None
+                if rendered_decorator is None:
+                    _add_unsupported(
+                        unsupported,
+                        statement,
+                        "Function decorators are not supported in transpile subset.",
+                    )
+                    return None
+                decorator_lines.append(f"{prefix}Decorate {rendered_decorator}.")
         function_name = _cleartext_function_name(statement.name)
         function_keyword = "Async to" if isinstance(statement, ast.AsyncFunctionDef) else "To"
-        lines: list[str] = [f"{prefix}{function_keyword} {function_name}:"]
+        lines: list[str] = [
+            *decorator_lines,
+            f"{prefix}{function_keyword} {function_name}:",
+        ]
         for argument in [*statement.args.posonlyargs, *statement.args.args]:
             lines.append(f"{prefix}  expect {argument.arg} as unknown.")
         if statement.args.vararg is not None:
@@ -11791,6 +11806,72 @@ def _render_invoke_callback_options(
         "invoke callback options using "
         + _join_call_arguments([function_id, arguments_text, options_text])
     )
+
+
+def _decorator_module_call_parts(
+    func: ast.expr,
+) -> tuple[str, str] | None:
+    if isinstance(func, ast.Name):
+        mapping = _FROM_IMPORTS.get(func.id)
+        if mapping is not None:
+            module_path, attribute = mapping
+            if (module_path.split(".", 1)[0] in _TRANSLATED_MODULES
+                    and not (module_path == "sys" and attribute == "stdin")):
+                return module_path, attribute
+    if isinstance(func, ast.Attribute):
+        module_path = _imported_module_path(func)
+        if module_path is not None and "." in module_path:
+            module, attribute = module_path.rsplit(".", 1)
+            if module.split(".", 1)[0] in _TRANSLATED_MODULES:
+                return module, attribute
+    return None
+
+
+def _render_decorator_expression(
+    expression: ast.expr,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
+    if isinstance(expression, ast.Call):
+        module_parts = _decorator_module_call_parts(expression.func)
+        if module_parts is not None:
+            rendered_args: list[str] = []
+            for argument in expression.args:
+                if isinstance(argument, ast.Starred):
+                    return None
+                rendered_argument = _render_expression(
+                    argument, local_function_signatures
+                )
+                if rendered_argument is None:
+                    return None
+                rendered_args.append(rendered_argument)
+            rendered_options: list[str] = []
+            for keyword in expression.keywords:
+                if keyword.arg is None:
+                    return None
+                rendered_keyword = _render_expression(
+                    keyword.value, local_function_signatures
+                )
+                if rendered_keyword is None:
+                    return None
+                rendered_options.append(
+                    f"{json.dumps(keyword.arg)}: {rendered_keyword}"
+                )
+            args_text = "[" + ", ".join(rendered_args) + "]"
+            options_text = _render_option_map(rendered_options)
+            return (
+                "invoke module attribute using "
+                + _join_call_arguments([
+                    json.dumps(module_parts[0]),
+                    json.dumps(module_parts[1]),
+                    args_text,
+                    options_text,
+                ])
+            )
+        rendered_call = _render_expression(expression, local_function_signatures)
+        if rendered_call is not None:
+            return rendered_call
+        return None
+    return _render_expression(expression, local_function_signatures)
 
 
 def _type_attribute_parts(expression: ast.Attribute) -> tuple[str, ast.expr] | None:

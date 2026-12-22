@@ -69,6 +69,7 @@ class IRFunction(IRNode):
     parameters: list[IRParameter]
     body: list[IRStatement]
     is_async: bool = False
+    decorators: list[IRExpression] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -421,6 +422,9 @@ class IRLowerer:
             )
             for expect in member.expects
         ]
+        lowered_decorators = [
+            self._lower_expression(decorator) for decorator in member.decorators
+        ]
         saved_vars = self._local_vars
         member_vars = {"self", "cls"}
         member_vars.update(expect.name for expect in member.expects)
@@ -435,6 +439,7 @@ class IRLowerer:
             parameters=parameters,
             body=lowered_body,
             is_async=member.is_async,
+            decorators=lowered_decorators,
             span=member.span,
             node_id=self._new_node_id("function", member.span),
         )
@@ -481,6 +486,9 @@ class IRLowerer:
                 )
                 for expect in statement.expects
             ]
+            lowered_decorators = [
+                self._lower_expression(decorator) for decorator in statement.decorators
+            ]
             saved_vars = self._local_vars
             function_vars = {expect.name for expect in statement.expects}
             function_vars.update(self._collect_assigned_names(statement.body))
@@ -494,6 +502,7 @@ class IRLowerer:
                 parameters=parameters,
                 body=lowered_body,
                 is_async=statement.is_async,
+                decorators=lowered_decorators,
                 span=statement.span,
                 node_id=self._new_node_id("function", statement.span),
             )

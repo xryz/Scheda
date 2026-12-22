@@ -476,6 +476,8 @@ class TypeChecker:
                         is_constructor=False,
                     )
                 for property_member in statement.properties:
+                    for decorator in property_member.decorators:
+                        self._check_expression(decorator, env, functions)
                     property_env = dict(env)
                     property_env["self"] = statement.name
                     for property_statement in property_member.body:
@@ -486,6 +488,8 @@ class TypeChecker:
                             loaded_libraries,
                         )
                 for class_method in statement.class_methods:
+                    for decorator in class_method.decorators:
+                        self._check_expression(decorator, env, functions)
                     class_method_env = dict(env)
                     class_method_env["self"] = statement.name
                     class_method_env["cls"] = "unknown"
@@ -502,6 +506,8 @@ class TypeChecker:
                 self._current_class_base = previous_base
             return None
         if isinstance(statement, nodes.FunctionDef):
+            for decorator in statement.decorators:
+                self._check_expression(decorator, env, functions)
             for expect in statement.expects:
                 self._validate_declared_type(expect.type_name, expect.span)
             local_env = dict(env)
@@ -684,6 +690,8 @@ class TypeChecker:
         *,
         is_constructor: bool,
     ) -> None:
+        for decorator in member.decorators:
+            self._check_expression(decorator, env, functions)
         local_env = dict(env)
         local_env["self"] = class_def.name
         for expect in member.expects:

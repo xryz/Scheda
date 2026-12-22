@@ -5390,3 +5390,65 @@ def test_transpile_python_source_lowers_remaining_assignment_value_shapes() -> N
         [1, 2, [], 9, {"extra": True}], "dcba", "ac", 4, [1, 4, 3],
         4, "typing.Optional[int]", [1, "s", "k", False, {}],
     ]
+
+
+def test_transpile_python_source_lowers_function_decorators() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import functools\n"
+        "from contextlib import contextmanager\n"
+        "\n"
+        "def make_route(path):\n"
+        "    def decorator(fn):\n"
+        "        fn.route = path\n"
+        "        return fn\n"
+        "    return decorator\n"
+        "\n"
+        "@make_route(\"/x\")\n"
+        "def target():\n"
+        "    return 1\n"
+        "\n"
+        "@functools.lru_cache(maxsize=8)\n"
+        "def square(x):\n"
+        "    return x * x\n"
+        "\n"
+        "def tag(fn):\n"
+        "    return fn\n"
+        "\n"
+        "class Box:\n"
+        "    @tag\n"
+        "    def value(self):\n"
+        "        return 3\n"
+        "\n"
+        "def run():\n"
+        "    box = Box()\n"
+        "    return [target.route, square(4), square(4), box.value()]\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert "Decorate callback tag.\n" in result.cleartext
+    assert 'invoke module attribute using "functools", "lru_cache"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["/x", 16, 16, 3]
+
+
+def test_transpile_python_source_accepts_contextmanager_decorator() -> None:
+    source = (
+        "from contextlib import contextmanager\n"
+        "\n"
+        "@contextmanager\n"
+        "def managed(value):\n"
+        "    yield value\n"
+    )
+
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    assert (
+        'Decorate module attribute using "contextlib" and "contextmanager".'
+        in result.cleartext
+    )

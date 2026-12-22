@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from cleartext import ast_nodes as nodes
 from cleartext.errors import SourceSpan, syntax_error
@@ -92,6 +92,19 @@ class Parser:
             return self._parse_base_call(self._advance())
         if line.text.startswith("Call "):
             return self._parse_call(self._advance())
+        if line.text.startswith("Decorate "):
+            decorators = self._collect_decorators(indent)
+            if (self._at_end() or self._peek().indent != indent
+                    or not (self._peek().text.startswith("To ")
+                            or self._peek().text.startswith("Async to "))):
+                raise syntax_error(
+                    "Expected a function definition after `Decorate`.",
+                    line.span,
+                )
+            return replace(
+                self._parse_function(indent),
+                decorators=decorators,
+            )
         if line.text.startswith("To ") or line.text.startswith("Async to "):
             return self._parse_function(indent)
         if line.text.startswith("Class "):
@@ -121,6 +134,24 @@ class Parser:
                 raise syntax_error("`continue.` is only valid inside a Repeat block.", line.span)
             return nodes.ContinueStatement(span=line.span)
         raise syntax_error("This line does not match ClearText grammar.", line.span)
+
+    def _collect_decorators(self, indent: int) -> list[nodes.Expression]:
+        decorators: list[nodes.Expression] = []
+        while (not self._at_end()
+               and self._peek().indent == indent
+               and self._peek().text.startswith("Decorate ")):
+            line = self._advance()
+            match = re.fullmatch(r"Decorate (.+)\.", line.text)
+            if not match:
+                raise syntax_error("Expected `Decorate expression.`.", line.span)
+            expression_text = match.group(1)
+            decorators.append(
+                self._parse_expression(
+                    expression_text,
+                    self._span_for(line, expression_text),
+                )
+            )
+        return decorators
 
     def _parse_using(self, line: LexedLine) -> nodes.Using:
         match = re.fullmatch(
@@ -238,7 +269,74 @@ class Parser:
             and self._peek().indent == body_indent
         ):
             member_line = self._peek()
-            if member_line.text.startswith("Field "):
+            if member_line.text.startswith("Decorate "):
+                decorators = self._collect_decorators(body_indent)
+                if self._at_end() or self._peek().indent != body_indent:
+                    raise syntax_error(
+                        "Expected a method or property after `Decorate`.",
+                        member_line.span,
+                    )
+                decorated_line = self._advance()
+                if (decorated_line.text.startswith("To ")
+                        or decorated_line.text.startswith("Async to ")):
+                    methods.append(replace(
+                        self._parse_method(decorated_line),
+                        decorators=decorators,
+                    ))
+                elif decorated_line.text.startswith("Class method "):
+                    class_method_match = re.fullmatch(
+                        r"Class method ([A-Za-z_][A-Za-z0-9_]*):",
+                        decorated_line.text,
+                    )
+                    if not class_method_match:
+                        raise syntax_error(
+                            "Expected `Class method name:`. Method names must be one word.",
+                            decorated_line.span,
+                        )
+                    class_method_name = class_method_match.group(1)
+                    class_methods.append(replace(
+                        self._parse_class_callable(
+                            decorated_line, class_method_name, class_method_name
+                        ),
+                        decorators=decorators,
+                    ))
+                elif decorated_line.text.startswith("Property "):
+                    property_match = re.fullmatch(
+                        r"Property ([A-Za-z_][A-Za-z0-9_]*):",
+                        decorated_line.text,
+                    )
+                    if not property_match:
+                        raise syntax_error(
+                            "Expected `Property name:`. Property names must be one word.",
+                            decorated_line.span,
+                        )
+                    property_name = property_match.group(1)
+                    property_member = replace(
+                        self._parse_class_callable(
+                            decorated_line, property_name, property_name
+                        ),
+                        decorators=decorators,
+                    )
+                    if property_member.expects:
+                        raise syntax_error(
+                            "Property getters take no parameters.",
+                            decorated_line.span,
+                        )
+                    properties.append(property_member)
+                elif decorated_line.text == "When created:":
+                    constructor = replace(
+                        self._parse_class_callable(
+                            decorated_line, "created", "__init__"
+                        ),
+                        decorators=decorators,
+                    )
+                else:
+                    raise syntax_error(
+                        "Expected `To`, `Async to`, `Class method`, `Property`, "
+                        "or `When created:` after `Decorate`.",
+                        decorated_line.span,
+                    )
+            elif member_line.text.startswith("Field "):
                 fields.append(self._parse_field(self._advance()))
             elif member_line.text == "When created:":
                 if constructor is not None:
