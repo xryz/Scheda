@@ -172,6 +172,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("collections", "defaultdict"), ("collections", "OrderedDict"),
     ("dataclasses", "replace"), ("dataclasses", "asdict"),
     ("dataclasses", "is_dataclass"), ("dataclasses", "fields"),
+    ("dataclasses", "astuple"),
     ("urllib.parse", "urlparse"), ("urllib.parse", "urlsplit"),
     ("urllib.parse", "quote"), ("urllib.parse", "unquote"),
     ("urllib.parse", "urlencode"), ("urllib.parse", "parse_qs"),
@@ -945,6 +946,8 @@ def _module_call_shape(
         return "is dataclass", arguments
     if key == ("dataclasses", "fields") and count == 1:
         return "dataclass fields", arguments
+    if key == ("dataclasses", "astuple") and count == 1:
+        return "dataclass tuple", arguments
     if key == ("urllib.parse", "urlparse") and count == 1:
         return "parse url", arguments
     if key == ("urllib.parse", "urlparse") and count == 2:
@@ -1133,6 +1136,10 @@ def _collect_path_names_in_block(
         name for name, value in assignments
         if not _path_like_expression(value)
     }
+    non_path_assigned.update(
+        name for name, iterable in loops
+        if not _path_iterable_expression(iterable)
+    )
     collected = set(_PATH_NAMES) - non_path_assigned
     _PATH_NAMES.clear()
     _PATH_NAMES.update(saved)
@@ -1557,6 +1564,10 @@ def _collect_path_names(tree: ast.Module) -> set[str]:
         name for name, value in assignments
         if not _path_like_expression(value)
     }
+    non_path_assigned.update(
+        name for name, iterable in loops
+        if not _path_iterable_expression(iterable)
+    )
     collected = set(_PATH_NAMES) - non_path_assigned
     _PATH_NAMES.clear()
     _PATH_NAMES.update(saved)
@@ -1707,6 +1718,29 @@ def _path_method_call_text(
         return f"path link stat result using {receiver_text}"
     if attribute == "samefile" and len(positional_texts) == 1 and not keywords:
         return f"path samefile using {receiver_text} and {positional_texts[0]}"
+    if attribute == "rename" and len(positional_texts) == 1 and not keywords:
+        return f"path rename using {receiver_text} and {positional_texts[0]}"
+    if attribute == "replace" and len(positional_texts) == 1 and not keywords:
+        return f"path replace using {receiver_text} and {positional_texts[0]}"
+    if attribute == "rmdir" and not positional_texts and not keywords:
+        return f"path rmdir using {receiver_text}"
+    if attribute == "symlink_to" and len(positional_texts) == 1 and not keywords:
+        return f"path symlink to using {receiver_text} and {positional_texts[0]}"
+    if attribute == "symlink_to" and len(positional_texts) == 1 and keywords:
+        return (
+            "path symlink to options using "
+            + _join_call_arguments([
+                receiver_text, positional_texts[0],
+                _render_keyword_options(rendered_keywords),
+            ])
+        )
+    if attribute == "touch" and keywords:
+        return (
+            "touch file path options using "
+            + _join_call_arguments([
+                receiver_text, _render_keyword_options(rendered_keywords),
+            ])
+        )
     if attribute == "lstat" and not positional_texts and not keywords:
         return f"path link stat result using {receiver_text}"
     if attribute == "chmod" and len(positional_texts) == 1 and not keywords:
@@ -2087,6 +2121,9 @@ class LocalFunctionSignature:
     kwarg_name: str | None = None
 
 
+_LOCAL_SIGNATURE_SCOPES: dict[str, list[tuple[int, int, LocalFunctionSignature]]] = {}
+
+
 def transpile_python_source(
     source: str,
     *,
@@ -2104,6 +2141,7 @@ def transpile_python_source(
         else (_infer_project_root(source_path_obj) if source_path_obj is not None else None)
     )
     _reset_project_state()
+    _LOCAL_SIGNATURE_SCOPES.clear()
     _IMPORTED_MODULE_NAMES.clear()
     for import_node in ast.walk(tree):
         if isinstance(import_node, ast.Import):
@@ -8310,7 +8348,7 @@ def _render_expression(
                 return _render_invoke_callback(function_id, callback_arguments)
             function_name = _render_function_name(function_id)
             variadic_signature = _lookup_call_signature(
-                local_function_signatures, function_id
+                local_function_signatures, function_id, expression
             )
             if (variadic_signature is not None
                     and (variadic_signature.vararg_name is not None
@@ -8383,7 +8421,7 @@ def _render_expression(
                     if rendered is None or _has_nesting_hazard(rendered):
                         return None
                     rendered_args.append(f"{keyword.arg} as {rendered}")
-                signature = _lookup_call_signature(local_function_signatures, function_id)
+                signature = _lookup_call_signature(local_function_signatures, function_id, expression)
                 if signature is not None:
                     keyword_expanded = _apply_local_keyword_defaults(
                         signature=signature,
@@ -8403,7 +8441,7 @@ def _render_expression(
                     function_name = "range numbers step"
                 elif len(rendered_args) != 2:
                     return None
-            signature = _lookup_call_signature(local_function_signatures, function_id)
+            signature = _lookup_call_signature(local_function_signatures, function_id, expression)
             if signature is not None and not expression.keywords:
                 rendered_args = _apply_local_function_defaults(
                     signature=signature,
@@ -11716,7 +11754,7 @@ def _render_expression_with_prelude(
                 )
             function_name = _render_function_name(function_id)
             variadic_signature = _lookup_call_signature(
-                local_function_signatures, function_id
+                local_function_signatures, function_id, expression
             )
             if (variadic_signature is not None
                     and variadic_signature.kwarg_name is not None
@@ -11958,7 +11996,7 @@ def _render_expression_with_prelude(
                     function_name = "range numbers step"
                 elif len(rendered_args) != 2:
                     return None
-            signature = _lookup_call_signature(local_function_signatures, function_id)
+            signature = _lookup_call_signature(local_function_signatures, function_id, expression)
             if signature is not None and not expression.keywords:
                 rendered_args = _apply_local_function_defaults(
                     signature=signature,
@@ -13705,7 +13743,7 @@ def _collect_imported_libraries(
                 local_name = alias.asname or alias.name
                 if alias.name in {"dataclass", "field"}:
                     continue
-                if alias.name in {"replace", "asdict", "is_dataclass", "fields"}:
+                if alias.name in {"replace", "asdict", "is_dataclass", "fields", "astuple"}:
                     _FROM_IMPORTS[local_name] = ("dataclasses", alias.name)
                     imported.add("stdlib")
                     continue
@@ -13925,60 +13963,77 @@ def _build_using_lines(imported_libraries: tuple[str, ...]) -> tuple[str, ...]:
 def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunctionSignature]:
     signatures: dict[str, LocalFunctionSignature] = {}
 
-    def visit_statements(statements: list[ast.stmt]) -> None:
+    def visit_statements(
+        statements: list[ast.stmt],
+        scope: tuple[int, int],
+    ) -> None:
         for statement in statements:
             if isinstance(statement, ast.ClassDef):
                 continue
-            if isinstance(statement, ast.FunctionDef):
-                if statement.name not in signatures:
-                    parameter_names = tuple(
-                        argument.arg for argument in
-                        [*statement.args.posonlyargs, *statement.args.args,
-                         *statement.args.kwonlyargs]
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                parameter_names = tuple(
+                    argument.arg for argument in
+                    [*statement.args.posonlyargs, *statement.args.args,
+                     *statement.args.kwonlyargs]
+                )
+                default_values = tuple(statement.args.defaults)
+                positional_count = (
+                    len(statement.args.posonlyargs) + len(statement.args.args)
+                )
+                required_kwonly = sum(
+                    1 for default in statement.args.kw_defaults if default is None
+                )
+                required_count = positional_count - len(default_values) + required_kwonly
+                keyword_defaults = tuple(
+                    (argument.arg, default)
+                    for argument, default in zip(
+                        statement.args.kwonlyargs, statement.args.kw_defaults
                     )
-                    default_values = tuple(statement.args.defaults)
-                    positional_count = (
-                        len(statement.args.posonlyargs) + len(statement.args.args)
-                    )
-                    required_kwonly = sum(
-                        1 for default in statement.args.kw_defaults if default is None
-                    )
-                    required_count = positional_count - len(default_values) + required_kwonly
-                    keyword_defaults = tuple(
-                        (argument.arg, default)
-                        for argument, default in zip(
-                            statement.args.kwonlyargs, statement.args.kw_defaults
-                        )
-                        if default is not None
-                    )
-                    signatures[statement.name] = LocalFunctionSignature(
-                        parameter_names=parameter_names,
-                        required_parameter_count=required_count,
-                        default_values=default_values,
-                        keyword_defaults=keyword_defaults,
-                        positional_parameter_count=positional_count,
-                        required_positional_count=positional_count - len(default_values),
-                        vararg_name=(
-                            statement.args.vararg.arg
-                            if statement.args.vararg is not None else None
-                        ),
-                        kwarg_name=(
-                            statement.args.kwarg.arg
-                            if statement.args.kwarg is not None else None
-                        ),
-                    )
-                visit_statements(statement.body)
+                    if default is not None
+                )
+                candidate = LocalFunctionSignature(
+                    parameter_names=parameter_names,
+                    required_parameter_count=required_count,
+                    default_values=default_values,
+                    keyword_defaults=keyword_defaults,
+                    positional_parameter_count=positional_count,
+                    required_positional_count=positional_count - len(default_values),
+                    vararg_name=(
+                        statement.args.vararg.arg
+                        if statement.args.vararg is not None else None
+                    ),
+                    kwarg_name=(
+                        statement.args.kwarg.arg
+                        if statement.args.kwarg is not None else None
+                    ),
+                )
+                _LOCAL_SIGNATURE_SCOPES.setdefault(statement.name, []).append(
+                    (scope[0], scope[1], candidate)
+                )
+                existing = signatures.get(statement.name)
+                if existing is None:
+                    signatures[statement.name] = candidate
+                elif (
+                    candidate.positional_parameter_count
+                    >= existing.positional_parameter_count
+                    and candidate.required_positional_count
+                    <= existing.required_positional_count
+                ):
+                    signatures[statement.name] = candidate
+                visit_statements(
+                    statement.body,
+                    (statement.lineno, statement.end_lineno or statement.lineno),
+                )
                 continue
             for attribute_name in ("body", "orelse", "finalbody"):
                 child_block = getattr(statement, attribute_name, None)
                 if isinstance(child_block, list):
-                    visit_statements(child_block)
+                    visit_statements(child_block, scope)
             for handler in getattr(statement, "handlers", []) or []:
-                visit_statements(handler.body)
+                visit_statements(handler.body, scope)
 
-    visit_statements(tree.body)
+    visit_statements(tree.body, (0, 10**9))
     return signatures
-
 
 def _collect_class_signatures(
     tree: ast.Module,
@@ -14089,7 +14144,20 @@ def _collect_class_signatures(
 def _lookup_call_signature(
     local_function_signatures: dict[str, LocalFunctionSignature],
     function_id: str,
+    call_node: ast.AST | None = None,
 ) -> LocalFunctionSignature | None:
+    scoped = _LOCAL_SIGNATURE_SCOPES.get(function_id)
+    if scoped and call_node is not None:
+        call_line = getattr(call_node, "lineno", None)
+        if isinstance(call_line, int):
+            matches = [
+                (end_line - start_line, signature)
+                for start_line, end_line, signature in scoped
+                if start_line <= call_line <= end_line
+            ]
+            if matches:
+                matches.sort(key=lambda item: item[0])
+                return matches[0][1]
     signature = local_function_signatures.get(function_id)
     if signature is not None:
         return signature

@@ -276,6 +276,18 @@ def _ct_dataclass_as_dict(value):
     raise TypeError("asdict() should be called on dataclass instances")
 
 
+def _ct_dataclass_tuple(value):
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.astuple(value)
+    if hasattr(value, "__dict__"):
+        return tuple(
+            _ct_plain_value(item)
+            for key, item in vars(value).items()
+            if key != "ct_dataclass_marker"
+        )
+    raise TypeError("astuple() should be called on dataclass instances")
+
+
 def _ct_replace_dataclass(value, changes):
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return dataclasses.replace(value, **dict(changes))
@@ -4556,6 +4568,17 @@ return_type = "boolean"
 python_expression = '_ct_is_dataclass({arg0})'
 
 [[functions]]
+source_name = "dataclass tuple"
+category = "module story"
+concepts = ["dataclasses.astuple"]
+keywords = ["dataclasses", "astuple"]
+examples = ["Set entries to dataclass tuple using obj."]
+symbol_name = "stdlib.dataclass_tuple"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = '_ct_dataclass_tuple({arg0})'
+
+[[functions]]
 source_name = "dataclass fields"
 category = "module story"
 concepts = ["dataclasses.fields"]
@@ -7228,6 +7251,72 @@ symbol_name = "stdlib.path_samefile"
 parameter_types = ["unknown", "unknown"]
 return_type = "boolean"
 python_expression = 'os.path.samefile({arg0}, {arg1})'
+
+[[functions]]
+source_name = "path rename"
+category = "filesystem"
+concepts = ["path rename"]
+keywords = ["path", "rename"]
+examples = ['Set moved to path rename using p and q.']
+symbol_name = "stdlib.path_rename"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'str(pathlib.Path({arg0}).rename({arg1}))'
+
+[[functions]]
+source_name = "path replace"
+category = "filesystem"
+concepts = ["path replace"]
+keywords = ["path", "replace"]
+examples = ['Set moved to path replace using p and q.']
+symbol_name = "stdlib.path_replace"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'str(pathlib.Path({arg0}).replace({arg1}))'
+
+[[functions]]
+source_name = "path rmdir"
+category = "filesystem"
+concepts = ["empty directory removal"]
+keywords = ["path", "rmdir"]
+examples = ['Call path rmdir using p.']
+symbol_name = "stdlib.path_rmdir"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).rmdir() or True)'
+
+[[functions]]
+source_name = "path symlink to"
+category = "filesystem"
+concepts = ["create symbolic link"]
+keywords = ["path", "symlink"]
+examples = ['Call path symlink to using p and q.']
+symbol_name = "stdlib.path_symlink_to"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).symlink_to({arg1}) or True)'
+
+[[functions]]
+source_name = "path symlink to options"
+category = "filesystem"
+concepts = ["create symbolic link with options"]
+keywords = ["path", "symlink", "options"]
+examples = ['Call path symlink to options using p, q, and {"target_is_directory": true}.']
+symbol_name = "stdlib.path_symlink_to_options"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).symlink_to({arg1}, **dict({arg2})) or True)'
+
+[[functions]]
+source_name = "touch file path options"
+category = "filesystem"
+concepts = ["touch with keyword options"]
+keywords = ["path", "touch", "options"]
+examples = ['Call touch file path options using p and {"exist_ok": true}.']
+symbol_name = "stdlib.touch_file_path_options"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = '(pathlib.Path({arg0}).touch(**dict({arg1})) or True)'
 
 [[functions]]
 source_name = "path as uri"

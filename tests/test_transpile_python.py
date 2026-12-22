@@ -5814,3 +5814,65 @@ def test_transpile_python_source_lowers_path_attributes_and_reflags() -> None:
     assert namespace["run"]({"params": {"type": "z"}}, "(a)", 2) == 2
     assert namespace["run"]({"s": "A"}, "(a)", 2) == "A"
     assert namespace["run"]({"s": "b"}, "(a)", 0) == 2
+
+
+def test_transpile_python_source_lowers_path_statement_methods_and_astuple() -> None:
+    from cleartext.compiler import compile_source
+    import tempfile
+    from pathlib import Path
+
+    source = (
+        "from pathlib import Path\n"
+        "from dataclasses import dataclass, astuple\n"
+        "@dataclass\n"
+        "class Point:\n"
+        "    x: int\n"
+        "    y: int\n"
+        "def run(tmp):\n"
+        "    root = Path(tmp)\n"
+        "    p = root / \"a.txt\"\n"
+        "    p.touch(exist_ok=True)\n"
+        "    q = p.with_suffix(\".bak\")\n"
+        "    p.rename(q)\n"
+        "    target = root / \"b.txt\"\n"
+        "    q.replace(target)\n"
+        "    link = root / \"link\"\n"
+        "    link.symlink_to(target)\n"
+        "    d = root / \"d\"\n"
+        "    d.mkdir()\n"
+        "    d.rmdir()\n"
+        "    point = Point(1, 2)\n"
+        "    return [astuple(point), target.exists(), link.is_symlink()]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    with tempfile.TemporaryDirectory() as tmp:
+        assert namespace["run"](tmp) == [(1, 2), True, True]
+
+
+def test_transpile_python_source_selects_flexible_duplicate_local_signature() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def outer1():\n"
+        "    def _finish(status, **fields):\n"
+        "        return [status, fields]\n"
+        "    return _finish(\"a\", x=1)\n"
+        "\n"
+        "def outer2():\n"
+        "    def _finish(status, extra=None, **fields):\n"
+        "        return [status, extra, fields]\n"
+        "    return _finish(\"cancelled\", {\"x\": 1})\n"
+        "\n"
+        "def run():\n"
+        "    return [outer1(), outer2()]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [["a", {"x": 1}], ["cancelled", {"x": 1}, {}]]
