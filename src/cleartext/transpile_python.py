@@ -6919,24 +6919,25 @@ def _render_statement(
                 )
                 return None
             prelude_lines, condition = lowered_condition
+        while_else_flag: str | None = None
         if statement.orelse:
-            _add_unsupported(
-                unsupported,
-                statement,
-                "While-loop else blocks are not supported.",
-            )
-            return None
+            while_else_flag = f"__ct_while_else_{statement.lineno}_{statement.col_offset}"
+            statement.body = _inject_for_else_break_flags(statement.body, while_else_flag)
         wrapped = bool(prelude_lines)
         body_indent = indent + (2 if wrapped else 1)
         body_prefix = prefix + "  " * (body_indent - indent)
+        if while_else_flag is not None:
+            lines = [f"{prefix}Set {while_else_flag} to true."]
+        else:
+            lines = []
         if wrapped:
-            lines = [
+            lines.extend([
                 f"{prefix}Repeat while true:",
                 *prelude_lines,
                 f"{prefix}  If {condition}:",
-            ]
+            ])
         else:
-            lines = [f"{prefix}Repeat while {condition}:"]
+            lines.append(f"{prefix}Repeat while {condition}:")
         body_lines: list[str] = []
         for child in statement.body:
             rendered_child = _render_statement(
@@ -6955,6 +6956,47 @@ def _render_statement(
         if wrapped:
             lines.append(f"{prefix}  Otherwise:")
             lines.append(f"{prefix}    break.")
+        if statement.orelse and while_else_flag is not None:
+            guard_expression = ast.Compare(
+                left=ast.Name(id=while_else_flag, ctx=ast.Load()),
+                ops=[ast.Eq()],
+                comparators=[ast.Constant(value=True)],
+            )
+            ast.copy_location(guard_expression, statement)
+            ast.fix_missing_locations(guard_expression)
+            guard_result = _render_condition_with_prelude(
+                statement=statement,
+                expression=guard_expression,
+                prefix=prefix,
+                indent=indent,
+                in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
+            if guard_result is None:
+                _add_unsupported(
+                    unsupported,
+                    statement,
+                    "While-loop else blocks are not supported.",
+                )
+                return None
+            guard_prelude, guard_condition = guard_result
+            lines.extend(guard_prelude)
+            lines.append(f"{prefix}If {guard_condition}:")
+            else_lines: list[str] = []
+            for child in statement.orelse:
+                rendered_child = _render_statement(
+                    statement=child,
+                    unsupported=unsupported,
+                    indent=indent + 1,
+                    in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if rendered_child is None:
+                    continue
+                else_lines.extend(rendered_child)
+            if not else_lines:
+                else_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
+            lines.extend(else_lines)
         return lines
 
     if isinstance(statement, ast.Try):

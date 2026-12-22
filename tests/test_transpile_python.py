@@ -6619,3 +6619,41 @@ def test_transpile_python_source_lowers_extended_return_expressions() -> None:
     assert namespace["is_under"]("/a/b", "/c") is False
     assert namespace["startup"]("/home/u") == "/home/u/AppData/Roaming/Startup"
     assert namespace["run_moves"]() == ["T", ["a", "b"], ("p",), False]
+
+
+def test_transpile_python_source_lowers_while_else_blocks() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(mode):\n"
+        "    i = 0\n"
+        "    while i < 3:\n"
+        "        if mode == \"first\" and i == 1:\n"
+        "            break\n"
+        "        i += 1\n"
+        "    else:\n"
+        "        return \"else:\" + str(i)\n"
+        "    return \"broke:\" + str(i)\n"
+        "def nested(mode):\n"
+        "    total = 0\n"
+        "    while total < 2:\n"
+        "        for x in [1, 2]:\n"
+        "            total += x\n"
+        "            if mode == \"inner\" and x == 1:\n"
+        "                break\n"
+        "        if mode == \"outer\":\n"
+        "            break\n"
+        "    else:\n"
+        "        return \"else:\" + str(total)\n"
+        "    return \"broke:\" + str(total)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Set __ct_while_else_3_4 to true." in result.cleartext
+    assert "If __ct_while_else_3_4 is equal to true:" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]("none") == "else:3"
+    assert namespace["run"]("first") == "broke:1"
+    assert namespace["nested"]("inner") == "else:2"
+    assert namespace["nested"]("outer") == "broke:3"
