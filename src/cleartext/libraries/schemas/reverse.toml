@@ -124,7 +124,7 @@ concepts = ["left shift"]
 keywords = ["shift", "left", "<<"]
 examples = ["Set v to shift left using a and 3."]
 symbol_name = "reverse.shift_left"
-parameter_types = ["integer", "integer"]
+parameter_types = ["number", "number"]
 return_type = "integer"
 python_expression = '({arg0}) << ({arg1})'
 

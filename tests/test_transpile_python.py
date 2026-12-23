@@ -7515,3 +7515,32 @@ def test_transpile_python_source_lowers_walrus_comparisons_and_collection_helper
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [3, 3, 4, (1, 1), (1, 1), 3, [1, 2, 3]]
+
+
+def test_transpile_python_source_skips_kw_only_and_lowers_fromkeys_loop_and_star_call() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from dataclasses import dataclass, KW_ONLY\n"
+        "@dataclass\n"
+        "class Holder:\n"
+        "    a: int\n"
+        "    _: KW_ONLY\n"
+        "    b: int = 2\n"
+        "def take(*items):\n"
+        "    return list(items)\n"
+        "def run():\n"
+        "    h = Holder(1)\n"
+        "    owners = [\"x\", \"y\", \"x\"]\n"
+        "    out = []\n"
+        "    for owner in dict.fromkeys(owners):\n"
+        "        out.append(owner)\n"
+        "    return [h.a, h.b, out, take(*owners)]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Field _ as unknown." not in result.cleartext
+    assert "Repeat for each owner in iterate using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [1, 2, ["x", "y"], ["x", "y", "x"]]

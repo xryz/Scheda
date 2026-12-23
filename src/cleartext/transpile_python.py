@@ -3400,10 +3400,20 @@ def _dataclass_field_call_without_default(value: ast.expr | None) -> bool:
     )
 
 
+def _is_kw_only_annotation(annotation: ast.expr | None) -> bool:
+    if isinstance(annotation, ast.Name):
+        return annotation.id == "KW_ONLY"
+    if isinstance(annotation, ast.Attribute):
+        return annotation.attr == "KW_ONLY"
+    return False
+
+
 def _dataclass_annotated_field(child: ast.stmt) -> tuple[str, ast.expr | None] | None:
     if not (isinstance(child, ast.AnnAssign)
             and isinstance(child.target, ast.Name)
             and child.simple != 0):
+        return None
+    if _is_kw_only_annotation(child.annotation):
         return None
     return (child.target.id, _dataclass_field_default_node(child.value))
 
@@ -4220,6 +4230,8 @@ def _render_class_statement(
                 )
                 return None
             target_name = child.target.id
+            if dataclass_mode and _is_kw_only_annotation(child.annotation):
+                continue
             if target_name not in field_order:
                 field_order.append(target_name)
             if dataclass_mode:
@@ -11053,6 +11065,14 @@ def _is_pure_module_constant(statement: ast.stmt) -> bool:
 def _loop_source_needs_iterate(node: ast.expr) -> bool:
     if isinstance(node, ast.BinOp):
         return True
+    if isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Attribute) and node.func.attr in {
+            "keys", "values", "items", "fromkeys",
+        }:
+            return True
+        if (isinstance(node.func, ast.Name) and node.func.id == "dict"
+                and not node.args and node.keywords):
+            return True
     if isinstance(node, ast.Name):
         return (
             node.id in _ENUM_CLASS_NAMES
@@ -16352,7 +16372,30 @@ def _rewrite_project_imports(
         for candidate in ast.walk(tree)
         if isinstance(candidate, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
-    local_conflicts = local_function_names & project_attributes
+    top_level_local_names: set[str] = set()
+    for top_local in tree.body:
+        if isinstance(top_local, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            top_level_local_names.add(top_local.name)
+        elif isinstance(top_local, ast.Assign):
+            for top_target in top_local.targets:
+                if isinstance(top_target, ast.Name):
+                    top_level_local_names.add(top_target.id)
+        elif (isinstance(top_local, ast.AnnAssign)
+              and isinstance(top_local.target, ast.Name)):
+            top_level_local_names.add(top_local.target.id)
+    imported_project_names = {
+        attribute
+        for attributes in _PROJECT_IMPORTED_NAMES.values()
+        for attribute in attributes
+    }
+    project_defined_names: set[str] = set()
+    for project_module_path in _PROJECT_MODULES.values():
+        project_defined_names.update(_module_kinds(project_module_path).keys())
+    internal_conflicts = (
+        top_level_local_names
+        & (project_defined_names - imported_project_names)
+    )
+    local_conflicts = (local_function_names & project_attributes) | internal_conflicts
     if local_conflicts:
         for conflict_name in sorted(local_conflicts):
             _PROJECT_LOCAL_RENAMES[conflict_name] = f"__ct_local_{conflict_name}"
@@ -16365,6 +16408,12 @@ def _rewrite_project_imports(
                 return node
 
             def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
+                if node.name in _PROJECT_LOCAL_RENAMES:
+                    node.name = _PROJECT_LOCAL_RENAMES[node.name]
+                self.generic_visit(node)
+                return node
+
+            def visit_ClassDef(self, node: ast.ClassDef) -> ast.AST:
                 if node.name in _PROJECT_LOCAL_RENAMES:
                     node.name = _PROJECT_LOCAL_RENAMES[node.name]
                 self.generic_visit(node)
@@ -17312,6 +17361,10 @@ def _render_variadic_call_prelude(
             return None
         star_prelude, star_text = lowered_star
         prelude.extend(star_prelude)
+        if _has_nesting_hazard(star_text):
+            star_value_temp = f"__ct_arg_{line}_{col}_starval"
+            prelude.append(f"{prefix}Set {star_value_temp} to {star_text}.")
+            star_text = star_value_temp
         star_list_temp = f"__ct_arg_{line}_{col}_star"
         prelude.append(f"{prefix}Set {star_list_temp} to list from using {star_text}.")
         rendered_star: list[str] = []
