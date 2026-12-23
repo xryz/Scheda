@@ -2167,6 +2167,7 @@ _MODULE_LEVEL_NAMES: set[str] = set()
 _MODULE_STRING_CONSTANTS: dict[str, str] = {}
 _ENUM_CLASS_NAMES: set[str] = set()
 _STRING_LIKE_NAMES: set[str] = set()
+_LOOP_TARGET_NAMES: set[str] = set()
 
 
 @dataclass(frozen=True)
@@ -2555,6 +2556,12 @@ def transpile_python_source(
             for pattern_target in pattern_targets:
                 if isinstance(pattern_target, ast.Name):
                     _COMPILED_PATTERN_NAMES.add(pattern_target.id)
+    _LOOP_TARGET_NAMES.clear()
+    for loop_node in ast.walk(tree):
+        if isinstance(loop_node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            for target_node in ast.walk(loop_node.target):
+                if isinstance(target_node, ast.Name):
+                    _LOOP_TARGET_NAMES.add(target_node.id)
     _ENUM_CLASS_NAMES.clear()
     for enum_class in ast.walk(tree):
         if isinstance(enum_class, ast.ClassDef):
@@ -10279,6 +10286,16 @@ def _render_expression(
                 if (rendered_prompt is not None
                         and not _has_nesting_hazard(rendered_prompt)):
                     return "read input line with prompt using " + rendered_prompt
+            if (function_id == "zip"
+                    and len(expression.args) == 1
+                    and isinstance(expression.args[0], ast.Starred)
+                    and not expression.keywords):
+                rendered_zip = _render_expression(
+                    expression.args[0].value, local_function_signatures
+                )
+                if (rendered_zip is not None
+                        and not _has_nesting_hazard(rendered_zip)):
+                    return f"zipped from using {rendered_zip}"
             if _is_callback_call_name(function_id, local_function_signatures):
                 if expression.keywords:
                     return None
@@ -11042,6 +11059,7 @@ def _loop_source_needs_iterate(node: ast.expr) -> bool:
             or node.id in _STRING_LIKE_NAMES
             or node.id in _PROJECT_IMPORTED_CLASS_NAMES
             or node.id in _CLASS_NAMES
+            or node.id in _LOOP_TARGET_NAMES
         )
     if isinstance(node, ast.Attribute):
         return False
@@ -11696,7 +11714,7 @@ def _render_expression_with_prelude(
             return None
         named_prelude, named_text = lowered
         named_prelude.append(f"{prefix}Set {expression.target.id} to {named_text}.")
-        return named_prelude, f"check any using [{expression.target.id}]"
+        return named_prelude, expression.target.id
     if isinstance(expression, ast.IfExp):
         condition_result = _render_condition_with_prelude(
             statement=statement,
@@ -13889,6 +13907,41 @@ def _render_expression_with_prelude(
                     prelude.append(f"{prefix}Set {prompt_temp} to {prompt_text}.")
                     prompt_text = prompt_temp
                 return prelude, "read input line with prompt using " + prompt_text
+            if (function_id in {"max", "min"}
+                    and expression.keywords
+                    and len(expression.args) == 1
+                    and not isinstance(expression.args[0], ast.Starred)
+                    and len(expression.keywords) == 1
+                    and expression.keywords[0].arg == "key"):
+                lowered_max_arg = _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[0],
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_max_arg is None:
+                    return None
+                max_arg_prelude, max_arg_text = lowered_max_arg
+                prelude.extend(max_arg_prelude)
+                max_arg_temp = f"__ct_arg_{line}_{col}_0"
+                prelude.append(f"{prefix}Set {max_arg_temp} to {max_arg_text}.")
+                key_node = expression.keywords[0].value
+                if isinstance(key_node, ast.Attribute):
+                    key_node = _bound_method_lambda(key_node) or key_node
+                lowered_max_key = _render_expression_with_prelude(
+                    statement=statement, expression=key_node,
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if lowered_max_key is None:
+                    return None
+                max_key_prelude, max_key_text = lowered_max_key
+                prelude.extend(max_key_prelude)
+                if _has_nesting_hazard(max_key_text):
+                    max_key_temp = f"__ct_arg_{line}_{col}_key"
+                    prelude.append(f"{prefix}Set {max_key_temp} to {max_key_text}.")
+                    max_key_text = max_key_temp
+                helper = "largest item by" if function_id == "max" else "smallest item by"
+                return prelude, f"{helper} using {max_arg_temp}, and {max_key_text}"
             if _is_callback_call_name(function_id, local_function_signatures):
                 has_starred = any(
                     isinstance(argument, ast.Starred) for argument in expression.args
@@ -15956,12 +16009,29 @@ def _rendered_call_function_name(function_id: str, expression: ast.Call) -> str:
             )
         if not any(name is not None and name != "key" for name in keyword_names):
             return "largest of list" if function_id == "max" else "smallest of list"
+    if (function_id in {"max", "min"}
+            and len(expression.args) == 3
+            and not expression.keywords
+            and not any(isinstance(argument, ast.Starred)
+                        for argument in expression.args)):
+        return (
+            "largest of three" if function_id == "max"
+            else "smallest of three"
+        )
     if (function_id == "round"
             and len(expression.args) == 2
             and not expression.keywords
             and not any(isinstance(argument, ast.Starred)
                         for argument in expression.args)):
         return "round number places"
+    if (function_id == "enumerate"
+            and len(expression.args) == 2
+            and not expression.keywords):
+        return "indexed items from"
+    if (function_id == "zip"
+            and len(expression.args) == 2
+            and [keyword.arg for keyword in expression.keywords] == ["strict"]):
+        return "zipped items strict"
     if function_id == "bytes" and not expression.keywords:
         if not expression.args:
             return "empty bytes"

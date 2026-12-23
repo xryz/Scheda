@@ -1117,6 +1117,29 @@ parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = "min({arg0}, {arg1})"
 
+
+[[functions]]
+source_name = "largest of three"
+category = "comparison"
+concepts = ["three value maximum"]
+keywords = ["max", "largest", "three"]
+examples = ["Set big to largest of three using a, b, and c."]
+symbol_name = "reverse.largest_of_three"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "max({arg0}, {arg1}, {arg2})"
+
+[[functions]]
+source_name = "smallest of three"
+category = "comparison"
+concepts = ["three value minimum"]
+keywords = ["min", "smallest", "three"]
+examples = ["Set low to smallest of three using a, b, and c."]
+symbol_name = "reverse.smallest_of_three"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "min({arg0}, {arg1}, {arg2})"
+
 [[functions]]
 source_name = "absolute of"
 category = "number"
@@ -1348,6 +1371,18 @@ parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = "list(enumerate({arg0}))"
 
+
+[[functions]]
+source_name = "indexed items from"
+category = "collections"
+concepts = ["index item pairs starting at an offset"]
+keywords = ["enumerate", "indexed", "start"]
+examples = ["Set pairs to indexed items from using items and 1."]
+symbol_name = "reverse.indexed_items_from"
+parameter_types = ["unknown", "integer"]
+return_type = "unknown"
+python_expression = "list(enumerate({arg0}, {arg1}))"
+
 [[functions]]
 source_name = "zipped items"
 category = "collections"
@@ -1358,6 +1393,31 @@ symbol_name = "reverse.zipped_items"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = "list(zip({arg0}, {arg1}))"
+
+
+
+[[functions]]
+source_name = "zipped items strict"
+category = "collections"
+concepts = ["paired items with strict length checking"]
+keywords = ["zip", "pair", "strict"]
+examples = ["Set pairs to zipped items strict using left, right, and strict as false."]
+symbol_name = "reverse.zipped_items_strict"
+parameter_names = ["left", "right", "strict"]
+parameter_types = ["unknown", "unknown", "boolean"]
+return_type = "unknown"
+python_expression = "list(zip({arg0}, {arg1}, strict={arg2}))"
+
+[[functions]]
+source_name = "zipped from"
+category = "collections"
+concepts = ["paired items from a sequence of iterables"]
+keywords = ["zip", "pair", "starred", "iterables"]
+examples = ["Set pairs to zipped from using groups."]
+symbol_name = "reverse.zipped_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "list(zip(*{arg0}))"
 
 [[functions]]
 source_name = "next item"

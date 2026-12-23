@@ -7483,3 +7483,35 @@ def test_transpile_python_source_lowers_bytes_join() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == "ab"
+
+
+def test_transpile_python_source_lowers_walrus_comparisons_and_collection_helpers() -> None:
+    import tempfile
+    from pathlib import Path
+    from cleartext.compiler import compile_source
+    from cleartext.transpile_python import transpile_python_source as transpile
+    from cleartext.compiler import compile_file
+
+    source = (
+        "def run():\n"
+        "    items = [1, 2, 3]\n"
+        "    if 0 <= (n := len(items)) < 5:\n"
+        "        pass\n"
+        "    rows = [[1, 2], [3]]\n"
+        "    out = []\n"
+        "    for row in rows:\n"
+        "        for x in row:\n"
+        "            out.append(x)\n"
+        "    return [n, max(1, 2, 3), min(4, 5, 6), list(zip(items, items, strict=False))[0], "
+        "list(enumerate(items, 1))[0], min(items, key=lambda x: -x), out]\n"
+    )
+    result = transpile(source, verify=True)
+    assert result.unsupported == ()
+    assert "iterate using row:" in result.cleartext
+    assert "largest of three using" in result.cleartext
+    assert "zipped items strict using" in result.cleartext
+    assert "indexed items from using" in result.cleartext
+    assert "smallest item by using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [3, 3, 4, (1, 1), (1, 1), 3, [1, 2, 3]]
