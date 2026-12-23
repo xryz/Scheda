@@ -7804,3 +7804,18 @@ def test_transpile_python_source_allows_declared_class_return_union() -> None:
     )
     result = transpile_python_source(source, verify=True)
     assert result.unsupported == ()
+
+
+def test_transpile_python_source_allows_dynamic_map_method_calls() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(values):\n"
+        "    values.setdefault('a', 1)\n"
+        "    return values.setdefault('b', 2)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]({}) == 2

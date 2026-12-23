@@ -1108,7 +1108,12 @@ class TypeChecker:
                         functions,
                     ),
                 )
-            if collection_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+            dynamic_method_target = (
+                collection_type in OBJECT_LIKE_TYPE_NAMES
+                | {"unknown", "map", "list", "set", "tuple"}
+                or collection_type.startswith("iterable[")
+            )
+            if not dynamic_method_target:
                 raise type_error(
                     "Method calls require an object value.",
                     expression.collection.span,
