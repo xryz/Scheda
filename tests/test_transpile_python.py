@@ -7267,3 +7267,53 @@ def test_transpile_python_source_supports_dingtalk_dynamic_imports_and_condition
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = module
+
+
+def test_transpile_python_source_lowers_async_for_comprehensions() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import asyncio\n"
+        "class Counter:\n"
+        "    def __init__(self):\n"
+        "        self.n = 0\n"
+        "    def __aiter__(self):\n"
+        "        return self\n"
+        "    async def __anext__(self):\n"
+        "        self.n += 1\n"
+        "        if self.n > 2:\n"
+        "            raise StopAsyncIteration\n"
+        "        return self.n\n"
+        "async def main():\n"
+        "    values = [n * 2 async for n in Counter()]\n"
+        "    return values\n"
+        "def run():\n"
+        "    return asyncio.run(main())\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Async repeat for each n in Counter:" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [2, 4]
+
+
+def test_transpile_python_source_forwards_print_options_to_destination_stream() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import io\n"
+        "def say(text, stream, **kw):\n"
+        "    print(text, file=stream, **kw)\n"
+        "def run():\n"
+        "    stream = io.StringIO()\n"
+        "    say(\"a\", stream, end=\"\")\n"
+        "    say(\"b\", stream)\n"
+        "    return stream.getvalue()\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Call print forwarded to destination using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == "ab\n"

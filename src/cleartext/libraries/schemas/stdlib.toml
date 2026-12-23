@@ -594,6 +594,12 @@ def _ct_class_choose(items):
     return when_true if condition else when_false
 
 
+def _ct_print_forwarded_to_destination(values, options, destination):
+    forwarded_options = dict(options)
+    forwarded_options["file"] = destination
+    print(*list(values), **forwarded_options)
+
+
 def _ct_module_attribute(module_name, attribute):
     import importlib
     parts = [
@@ -8033,3 +8039,15 @@ symbol_name = "stdlib.class_choose"
 parameter_types = ["iterable[unknown]"]
 return_type = "unknown"
 python_expression = "_ct_class_choose({arg0})"
+
+
+[[functions]]
+source_name = "print forwarded to destination"
+category = "module story"
+concepts = ["python print forwarding dynamic options to an explicit stream"]
+keywords = ["print", "forward", "destination", "stream", "options"]
+examples = ["Call print forwarded to destination using values, options, and stream."]
+symbol_name = "stdlib.print_forwarded_to_destination"
+parameter_types = ["iterable[unknown]", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_print_forwarded_to_destination({arg0}, {arg1}, {arg2})"

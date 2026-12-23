@@ -10895,9 +10895,6 @@ def _render_comprehension_statement(
 ) -> list[str] | None:
     if not expression.generators:
         return None
-    for generator in expression.generators:
-        if generator.is_async:
-            return None
     acc = acc_name or f"__ct_comp_{statement.lineno}"
     is_dict = isinstance(expression, ast.DictComp)
     is_set = isinstance(expression, ast.SetComp)
@@ -11005,7 +11002,8 @@ def _render_comprehension_statement(
                 return False
             collection_prelude, collection = collected
             lines.extend(collection_prelude)
-        lines.append(f"{pad}Repeat for each {loop_target} in {collection}:")
+        repeat_keyword = "Async repeat" if generator.is_async else "Repeat"
+        lines.append(f"{pad}{repeat_keyword} for each {loop_target} in {collection}:")
         body_pad = pad + "  "
         if unpack_needed and not emit_unpack_target(generator.target, loop_target, body_pad):
             return False
@@ -15358,7 +15356,10 @@ def _render_print_lines_with_prelude(
             return None
     line = statement.lineno
     if forwarded_kwargs is not None:
-        if len(call.keywords) > 1:
+        explicit_keywords = [
+            keyword for keyword in call.keywords if keyword.arg is not None
+        ]
+        if any(keyword.arg != "file" for keyword in explicit_keywords):
             return None
         args_temp = f"__ct_print_args_{line}"
         has_starred = any(isinstance(argument, ast.Starred) for argument in call.args)
@@ -15424,9 +15425,16 @@ def _render_print_lines_with_prelude(
         prelude.extend(kwargs_prelude)
         kwargs_temp = f"__ct_print_kwargs_{line}"
         prelude.append(f"{prefix}Set {kwargs_temp} to {kwargs_text}.")
+        if destination is None:
+            if error_output:
+                return None
+            return [
+                *prelude,
+                f"{prefix}Call print forwarded values using {args_temp} and {kwargs_temp}.",
+            ]
         return [
             *prelude,
-            f"{prefix}Call print forwarded values using {args_temp} and {kwargs_temp}.",
+            f"{prefix}Call print forwarded to destination using {args_temp}, {kwargs_temp}, and {destination}.",
         ]
     temps: list[str] = []
     has_starred_args = any(isinstance(argument, ast.Starred) for argument in call.args)
