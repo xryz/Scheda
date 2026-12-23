@@ -7849,11 +7849,11 @@ def test_transpile_python_source_allows_forward_nested_function_calls() -> None:
 
     source = (
         "def outer():\n"
-        "    def first():\n"
-        "        return second()\n"
-        "    def second():\n"
-        "        return 7\n"
-        "    return first()\n"
+        "    def first(value):\n"
+        "        return second(value)\n"
+        "    def second(value):\n"
+        "        return value\n"
+        "    return first(7)\n"
     )
     result = transpile_python_source(source, verify=True)
     assert result.unsupported == ()
