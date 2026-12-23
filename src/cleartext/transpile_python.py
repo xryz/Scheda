@@ -1594,10 +1594,13 @@ def _path_like_expression(node: ast.expr) -> bool:
                     and _path_iterable_expression(node.args[0])):
                 return True
             return (_FROM_IMPORTS.get(func.id) in _PATH_CLASS_KEYS
-                    or func.id in _PATH_NAMES
-                    or func.id.endswith(("_path", "_dir", "_home")))
+                    or func.id in _PATH_NAMES)
         if isinstance(func, ast.Attribute):
-            if func.attr.endswith(("_path", "_dir", "_home")):
+            if (func.attr.endswith(("_path", "_dir", "_home"))
+                    and isinstance(func.value, ast.Name)
+                    and (func.value.id in _PROJECT_MODULE_BINDINGS
+                         or func.value.id in _IMPORTED_MODULE_BINDINGS
+                         or func.value.id in _MODULE_ALIASES)):
                 return True
             if isinstance(func.value, ast.Name):
                 if _FROM_IMPORTS.get(func.value.id) in _PATH_CLASS_KEYS:
@@ -11094,6 +11097,13 @@ def _render_expression(
                     rendered_args[len(expression.args):],
                 )
                 if path_call is None:
+                    string_fallback = _render_string_method_call(
+                        expression.func.attr,
+                        rendered_collection,
+                        rendered_args,
+                    )
+                    if string_fallback is not None:
+                        return string_fallback
                     return None
                 return path_call
             method_signature = _method_signature_for_call(expression)
