@@ -212,7 +212,7 @@ concepts = ["logical negation"]
 keywords = ["not", "negate"]
 examples = ["Set ok to negate using a."]
 symbol_name = "reverse.negate"
-parameter_types = ["boolean"]
+parameter_types = ["unknown"]
 return_type = "boolean"
 python_expression = 'not bool({arg0})'
 
@@ -2008,3 +2008,15 @@ symbol_name = "reverse.integer_from_base"
 parameter_types = ["unknown", "integer"]
 return_type = "integer"
 python_expression = "int({arg0}, {arg1})"
+
+
+[[functions]]
+source_name = "iterator from with sentinel"
+category = "collection"
+concepts = ["iterator over callable or sentinel"]
+keywords = ["iter", "iterator", "sentinel"]
+examples = ["Set cursor to iterator from with sentinel using value and \"\\n\"."]
+symbol_name = "reverse.iterator_from_with_sentinel"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "iter({arg0}, {arg1})"

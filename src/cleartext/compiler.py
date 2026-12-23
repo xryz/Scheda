@@ -3,7 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, replace
+import dataclasses
+from dataclasses import asdict, dataclass, fields as dataclass_fields, replace
 from dataclasses import field as dataclass_field
 from pathlib import Path
 
@@ -313,6 +314,78 @@ def _collect_module_set_statements(
     return collected
 
 
+def _module_node_equivalent(left: object, right: object) -> bool:
+    def strip(value: object) -> object:
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            return tuple(
+                (field.name, strip(getattr(value, field.name)))
+                for field in dataclass_fields(value)
+                if field.name != "span"
+            )
+        if isinstance(value, list):
+            return tuple(strip(item) for item in value)
+        if isinstance(value, tuple):
+            return tuple(strip(item) for item in value)
+        return value
+
+    return strip(left) == strip(right)
+
+
+def _module_node_same_origin(left: object, right: object) -> bool:
+    if type(left) is not type(right):
+        return False
+    if getattr(left, "name", None) != getattr(right, "name", None):
+        return False
+    left_span = getattr(left, "span", None)
+    right_span = getattr(right, "span", None)
+    if left_span is None or right_span is None:
+        return False
+    return (
+        getattr(left_span, "line", None) == getattr(right_span, "line", None)
+        and getattr(left_span, "column", None) == getattr(right_span, "column", None)
+    )
+
+
+def _collect_module_class_defs(statements: list[nodes.Statement]) -> list[nodes.ClassDef]:
+    collected: list[nodes.ClassDef] = []
+    for statement in statements:
+        if isinstance(statement, nodes.ClassDef):
+            collected.append(statement)
+        elif isinstance(statement, nodes.IfStatement):
+            collected.extend(_collect_module_class_defs(statement.then_body))
+            collected.extend(_collect_module_class_defs(statement.otherwise_body))
+        elif isinstance(statement, nodes.TryStatement):
+            collected.extend(_collect_module_class_defs(statement.try_body))
+            collected.extend(_collect_module_class_defs(statement.otherwise_body))
+            for handler in statement.handlers:
+                collected.extend(_collect_module_class_defs(handler.body))
+        elif isinstance(statement, nodes.WithStatement):
+            collected.extend(_collect_module_class_defs(statement.body))
+    return collected
+
+
+def _collect_module_defined_names(statements: list[nodes.Statement]) -> set[str]:
+    names: set[str] = set()
+    for statement in statements:
+        if isinstance(statement, (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement)):
+            names.add(statement.name)
+        elif isinstance(statement, nodes.IfStatement):
+            names |= _collect_module_defined_names(statement.then_body)
+            names |= _collect_module_defined_names(statement.otherwise_body)
+        elif isinstance(statement, nodes.RepeatStatement):
+            names |= _collect_module_defined_names(statement.body)
+        elif isinstance(statement, nodes.WhileStatement):
+            names |= _collect_module_defined_names(statement.body)
+        elif isinstance(statement, nodes.TryStatement):
+            names |= _collect_module_defined_names(statement.try_body)
+            names |= _collect_module_defined_names(statement.otherwise_body)
+            for handler in statement.handlers:
+                names |= _collect_module_defined_names(handler.body)
+        elif isinstance(statement, nodes.WithStatement):
+            names |= _collect_module_defined_names(statement.body)
+    return names
+
+
 def _resolve_program_modules(
     program: nodes.Program,
     source_path: Path | None,
@@ -335,6 +408,7 @@ def _resolve_program_modules(
     imported_usings: list[nodes.Using] = []
     imported_statements: list[nodes.Statement] = []
     extra_imported_statements: list[nodes.Statement] = []
+    extra_imported_representations: set[str] = set()
     known_functions: dict[str, nodes.FunctionDef] = {
         statement.name: statement
         for statement in program.statements
@@ -350,32 +424,64 @@ def _resolve_program_modules(
         for statement in program.statements
         if isinstance(statement, nodes.SetStatement)
     }
+    resolved_entries: list[tuple[nodes.ModuleUse, _ResolvedModule]] = []
     for module_use in program.module_uses:
-        resolved_module = _resolve_single_module(
-            module_use=module_use,
-            module_root=module_root,
-            module_cache=module_cache,
-            stack=[],
+        resolved_entries.append(
+            (
+                module_use,
+                _resolve_single_module(
+                    module_use=module_use,
+                    module_root=module_root,
+                    module_cache=module_cache,
+                    stack=[],
+                ),
+            )
         )
+    program_names = {
+        statement.name
+        for statement in program.statements
+        if isinstance(statement, (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement))
+    }
+    module_node_maps: list[dict[str, list[object]]] = []
+    for _, resolved_module in resolved_entries:
+        node_map: dict[str, list[object]] = {}
+        for node in [*resolved_module.functions, *resolved_module.classes, *resolved_module.values]:
+            node_map.setdefault(node.name, []).append(node)
+        module_node_maps.append(node_map)
+
+    def has_conflicting_foreign(name: str, node: object, entry_index: int) -> bool:
+        if name in program_names and not any(
+            _module_node_equivalent(node, statement)
+            for statement in program.statements
+            if getattr(statement, "name", None) == name
+        ):
+            return True
+        for other_index, other_map in enumerate(module_node_maps):
+            if other_index == entry_index:
+                continue
+            for other_node in other_map.get(name, []):
+                if not _module_node_equivalent(node, other_node):
+                    return True
+        return False
+    for entry_index, (module_use, resolved_module) in enumerate(resolved_entries):
         imported_usings.extend(resolved_module.usings)
-        extra_imported_statements.extend(resolved_module.extra_statements)
+        resolved_extra_statements = list(resolved_module.extra_statements)
         resolved_functions = list(resolved_module.functions)
         resolved_classes = list(resolved_module.classes)
         resolved_values = list(resolved_module.values)
+        exported_names = set(resolved_module.exported_function_names)
         duplicate_names = {
             function.name
             for function in resolved_functions
-            if function.name in known_functions
-            and known_functions[function.name] != function
-            and function.name not in resolved_module.exported_function_names
+            if function.name not in exported_names
             and not function.name.startswith("__ct")
+            and has_conflicting_foreign(function.name, function, entry_index)
         }
         duplicate_value_names = {
             value.name
             for value in resolved_values
-            if value.name in known_values
-            and known_values[value.name] != value
-            and value.name not in resolved_module.exported_function_names
+            if value.name not in exported_names
+            and has_conflicting_foreign(value.name, value, entry_index)
         }
         if duplicate_names or duplicate_value_names:
             module_slug = resolved_module.module_name.replace(".", "_")
@@ -405,10 +511,21 @@ def _resolve_program_modules(
                 _rewrite_statement_call_names(value, duplicate_renames, set())
                 for value in resolved_values
             ]
+            resolved_extra_statements = [
+                _rewrite_statement_call_names(statement, duplicate_renames, set())
+                for statement in resolved_extra_statements
+            ]
+        for extra_statement in resolved_extra_statements:
+            if repr(extra_statement) not in extra_imported_representations:
+                extra_imported_representations.add(repr(extra_statement))
+                extra_imported_statements.append(extra_statement)
         for function in resolved_functions:
             existing = known_functions.get(function.name)
             if existing is not None:
-                if existing == function or function.name.startswith("__ct"):
+                if (existing == function
+                        or _module_node_equivalent(existing, function)
+                        or _module_node_same_origin(existing, function)
+                        or function.name.startswith("__ct")):
                     continue
                 raise type_error(
                     (
@@ -422,7 +539,9 @@ def _resolve_program_modules(
         for class_def in resolved_classes:
             existing_class = known_classes.get(class_def.name)
             if existing_class is not None:
-                if existing_class == class_def:
+                if (existing_class == class_def
+                        or _module_node_equivalent(existing_class, class_def)
+                        or _module_node_same_origin(existing_class, class_def)):
                     continue
                 raise type_error(
                     (
@@ -442,7 +561,9 @@ def _resolve_program_modules(
             module_value_names_seen.add(value.name)
             existing_value = known_values.get(value.name)
             if existing_value is not None:
-                if existing_value == value:
+                if (existing_value == value
+                        or _module_node_equivalent(existing_value, value)
+                        or _module_node_same_origin(existing_value, value)):
                     continue
                 raise type_error(
                     (
@@ -516,6 +637,7 @@ def _resolve_module_path(
     next_stack = [*stack, normalized_path]
     imported_usings: list[nodes.Using] = []
     imported_statements: list[nodes.Statement] = []
+    extra_imported_representations: set[str] = set()
     known_functions: dict[str, nodes.FunctionDef] = {
         statement.name: statement
         for statement in module_program.statements
@@ -531,22 +653,115 @@ def _resolve_module_path(
         for statement in module_program.statements
         if isinstance(statement, nodes.SetStatement)
     }
+    nested_entries: list[tuple[nodes.ModuleUse, _ResolvedModule]] = []
     for nested_use in module_program.module_uses:
         nested_path = _module_path_from_use(nested_use.name, module_root)
-        nested_module = _resolve_module_path(
-            module_name=nested_use.name,
-            module_path=nested_path,
-            module_use_span=nested_use.span,
-            module_root=module_root,
-            module_cache=module_cache,
-            stack=next_stack,
+        nested_entries.append(
+            (
+                nested_use,
+                _resolve_module_path(
+                    module_name=nested_use.name,
+                    module_path=nested_path,
+                    module_use_span=nested_use.span,
+                    module_root=module_root,
+                    module_cache=module_cache,
+                    stack=next_stack,
+                ),
+            )
         )
+    own_names = {
+        statement.name
+        for statement in module_program.statements
+        if isinstance(statement, (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement))
+    }
+    nested_node_maps: list[dict[str, list[object]]] = []
+    for _, nested_module in nested_entries:
+        node_map: dict[str, list[object]] = {}
+        for node in [*nested_module.functions, *nested_module.classes, *nested_module.values]:
+            node_map.setdefault(node.name, []).append(node)
+        nested_node_maps.append(node_map)
+
+    def has_conflicting_nested_foreign(
+        name: str, node: object, nested_index: int
+    ) -> bool:
+        if name in own_names and not any(
+            _module_node_equivalent(node, statement)
+            for statement in module_program.statements
+            if getattr(statement, "name", None) == name
+        ):
+            return True
+        for other_index, other_map in enumerate(nested_node_maps):
+            if other_index == nested_index:
+                continue
+            for other_node in other_map.get(name, []):
+                if not _module_node_equivalent(node, other_node):
+                    return True
+        return False
+    for nested_index, (nested_use, nested_module) in enumerate(nested_entries):
         imported_usings.extend(nested_module.usings)
-        imported_statements.extend(nested_module.extra_statements)
-        for function in nested_module.functions:
+        nested_extra_statements = list(nested_module.extra_statements)
+        nested_functions = list(nested_module.functions)
+        nested_classes = list(nested_module.classes)
+        nested_values = list(nested_module.values)
+        exported_names = set(nested_module.exported_function_names)
+        nested_duplicate_functions = {
+            function.name
+            for function in nested_functions
+            if function.name not in exported_names
+            and not function.name.startswith("__ct")
+            and has_conflicting_nested_foreign(
+                function.name, function, nested_index
+            )
+        }
+        nested_duplicate_values = {
+            value.name
+            for value in nested_values
+            if value.name not in exported_names
+            and has_conflicting_nested_foreign(value.name, value, nested_index)
+        }
+        if nested_duplicate_functions or nested_duplicate_values:
+            nested_slug = nested_module.module_name.replace(".", "_")
+            nested_renames = {
+                name: f"__ct_dup_{nested_slug}_{name}"
+                for name in (nested_duplicate_functions | nested_duplicate_values)
+            }
+            nested_functions = [
+                replace(
+                    function,
+                    name=nested_renames[function.name],
+                    python_name=nested_renames[function.name].replace(" ", "_"),
+                )
+                if function.name in nested_renames
+                else function
+                for function in nested_functions
+            ]
+            nested_functions = [
+                _rewrite_statement_call_names(function, nested_renames, set())
+                for function in nested_functions
+            ]
+            nested_classes = [
+                _rewrite_statement_call_names(class_def, nested_renames, set())
+                for class_def in nested_classes
+            ]
+            nested_values = [
+                _rewrite_statement_call_names(value, nested_renames, set())
+                for value in nested_values
+            ]
+            nested_extra_statements = [
+                _rewrite_statement_call_names(statement, nested_renames, set())
+                for statement in nested_extra_statements
+            ]
+        for extra_statement in nested_extra_statements:
+            if repr(extra_statement) not in extra_imported_representations:
+                extra_imported_representations.add(repr(extra_statement))
+                imported_statements.append(extra_statement)
+        for function in nested_functions:
             existing = known_functions.get(function.name)
             if existing is not None:
-                if existing == function or function.name.startswith("__ct"):
+                if (existing == function
+                        or _module_node_equivalent(existing, function)
+                        or _module_node_same_origin(existing, function)
+                        or function.name.startswith("__ct")):
                     continue
                 raise type_error(
                     (
@@ -557,10 +772,12 @@ def _resolve_module_path(
                 )
             known_functions[function.name] = function
             imported_statements.append(function)
-        for class_def in nested_module.classes:
+        for class_def in nested_classes:
             existing_class = known_classes.get(class_def.name)
             if existing_class is not None:
-                if existing_class == class_def:
+                if (existing_class == class_def
+                        or _module_node_equivalent(existing_class, class_def)
+                        or _module_node_same_origin(existing_class, class_def)):
                     continue
                 raise type_error(
                     (
@@ -572,7 +789,7 @@ def _resolve_module_path(
             known_classes[class_def.name] = class_def
             imported_statements.append(class_def)
         nested_value_names_seen: set[str] = set()
-        for value in nested_module.values:
+        for value in nested_values:
             if value.name in nested_value_names_seen:
                 known_values[value.name] = value
                 imported_statements.append(value)
@@ -580,7 +797,9 @@ def _resolve_module_path(
             nested_value_names_seen.add(value.name)
             existing_value = known_values.get(value.name)
             if existing_value is not None:
-                if existing_value == value:
+                if (existing_value == value
+                        or _module_node_equivalent(existing_value, value)
+                        or _module_node_same_origin(existing_value, value)):
                     continue
                 raise type_error(
                     (
@@ -606,8 +825,7 @@ def _resolve_module_path(
     }
     local_classes = {
         statement.name: statement
-        for statement in merged_module.statements
-        if isinstance(statement, nodes.ClassDef)
+        for statement in _collect_module_class_defs(merged_module.statements)
     }
     local_values = {
         statement.name: statement
@@ -679,10 +897,7 @@ def _resolve_module_path(
     for statement in merged_module.statements:
         if isinstance(statement, (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement)):
             continue
-        assigned_in_statement = {
-            assigned.name
-            for assigned in _collect_module_set_statements([statement])
-        }
+        assigned_in_statement = _collect_module_defined_names([statement])
         if assigned_in_statement & reachable:
             extra_statements.append(statement)
     selected_functions = [
@@ -959,6 +1174,8 @@ def _collect_called_names_in_statement(statement: nodes.Statement, called: set[s
         return
     if isinstance(statement, nodes.WithStatement):
         _collect_called_names_in_expression(statement.manager, called)
+        if isinstance(statement.manager, nodes.Identifier):
+            called.add(statement.manager.name)
         for child in statement.body:
             _collect_called_names_in_statement(child, called)
         return

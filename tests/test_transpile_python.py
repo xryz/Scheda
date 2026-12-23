@@ -1427,7 +1427,7 @@ def test_transpile_python_source_lowers_compiled_regex_patterns() -> None:
         'Set _WORD to compile regular expression with flags using "[a-z]+" and 10.'
         in result.cleartext
     )
-    assert "Set __ct_cond_6 to pattern search using _WORD, text." in result.cleartext
+    assert "Set __ct_cond_6_7 to pattern search using _WORD, text." in result.cleartext
     assert 'return pattern replace using _WORD, "X", and text.' in result.cleartext
     assert "return pattern find all using _WORD, text." in result.cleartext
 
@@ -7763,3 +7763,44 @@ def test_transpile_python_source_lowers_integer_from_base() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]("ff") == 255
+
+
+def test_transpile_python_source_lowers_sentinel_iterator_and_forward_globals() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def current_limit():\n"
+        "    return LIMIT\n"
+        "\n"
+        "LIMIT = 4\n"
+        "\n"
+        "def stopped():\n"
+        "    return 0\n"
+        "\n"
+        "def run():\n"
+        "    values = iter(stopped, 0)\n"
+        "    return next(values, 9)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["current_limit"]() == 4
+    assert namespace["run"]() == 9
+
+
+def test_transpile_python_source_allows_declared_class_return_union() -> None:
+    source = (
+        "class First:\n"
+        "    pass\n"
+        "\n"
+        "class Second:\n"
+        "    pass\n"
+        "\n"
+        "def choose(flag):\n"
+        "    if flag:\n"
+        "        return First()\n"
+        "    return Second()\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()

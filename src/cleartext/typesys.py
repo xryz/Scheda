@@ -111,6 +111,54 @@ class TypeCheckResult:
     expression_types: dict[int, str]
 
 
+def _collect_top_level_assigned_names(statements: list[nodes.Statement]) -> set[str]:
+    names: set[str] = set()
+    for statement in statements:
+        if isinstance(statement, nodes.SetStatement):
+            names.add(statement.name)
+        elif isinstance(statement, nodes.IfStatement):
+            names |= _collect_top_level_assigned_names(statement.then_body)
+            names |= _collect_top_level_assigned_names(statement.otherwise_body)
+        elif isinstance(statement, nodes.TryStatement):
+            names |= _collect_top_level_assigned_names(statement.try_body)
+            names |= _collect_top_level_assigned_names(statement.otherwise_body)
+            for handler in statement.handlers:
+                names |= _collect_top_level_assigned_names(handler.body)
+        elif isinstance(statement, nodes.WithStatement):
+            names |= _collect_top_level_assigned_names(statement.body)
+        elif isinstance(statement, (nodes.RepeatStatement, nodes.WhileStatement)):
+            names |= _collect_top_level_assigned_names(statement.body)
+    return names
+
+
+def _class_def_bases(class_def: nodes.ClassDef) -> list[object]:
+    if class_def.bases:
+        return list(class_def.bases)
+    if class_def.base is not None:
+        return [class_def.base]
+    if class_def.base_expression is not None:
+        return [class_def.base_expression]
+    return []
+
+
+def _collect_module_class_defs(statements: list[nodes.Statement]) -> list[nodes.ClassDef]:
+    collected: list[nodes.ClassDef] = []
+    for statement in statements:
+        if isinstance(statement, nodes.ClassDef):
+            collected.append(statement)
+        elif isinstance(statement, nodes.IfStatement):
+            collected.extend(_collect_module_class_defs(statement.then_body))
+            collected.extend(_collect_module_class_defs(statement.otherwise_body))
+        elif isinstance(statement, nodes.TryStatement):
+            collected.extend(_collect_module_class_defs(statement.try_body))
+            collected.extend(_collect_module_class_defs(statement.otherwise_body))
+            for handler in statement.handlers:
+                collected.extend(_collect_module_class_defs(handler.body))
+        elif isinstance(statement, nodes.WithStatement):
+            collected.extend(_collect_module_class_defs(statement.body))
+    return collected
+
+
 def _collect_function_local_names(statements: list[nodes.Statement]) -> set[str]:
     names: set[str] = set()
     for statement in statements:
@@ -159,14 +207,13 @@ class TypeChecker:
         }
         _DECLARED_CLASS_NAMES.clear()
         _DECLARED_CLASS_BASES.clear()
+        self._top_level_value_names = _collect_top_level_assigned_names(self.program.statements)
         self._class_defs: dict[str, nodes.ClassDef] = {}
         self._class_fields: dict[str, dict[str, str]] = {}
         self._class_methods: dict[str, dict[str, FunctionSignature]] = {}
         self._class_constructors: dict[str, FunctionSignature] = {}
         seen_class_names: set[str] = set()
-        for statement in self.program.statements:
-            if not isinstance(statement, nodes.ClassDef):
-                continue
+        for statement in _collect_module_class_defs(self.program.statements):
             if statement.name in SUPPORTED_TYPE_NAMES:
                 raise type_error(
                     f"Class name `{statement.name}` collides with a built-in type.",
@@ -491,6 +538,10 @@ class TypeChecker:
         if isinstance(statement, nodes.BaseCallStatement):
             base_names = list(getattr(self, "_current_class_bases", []) or [])
             if not base_names:
+                if getattr(self, "_current_class_has_dynamic_base", False):
+                    for argument in statement.arguments:
+                        self._check_expression(argument, env, functions)
+                    return None
                 raise type_error(
                     "Base class calls require a class with a base class.",
                     statement.span,
@@ -534,9 +585,35 @@ class TypeChecker:
                     default_type = self._check_expression(field.default, env, functions)
                     self._ensure_assignable(field.type_name, default_type, field.default.span)
             previous_base = getattr(self, "_current_class_bases", None)
+            previous_dynamic_base = getattr(self, "_current_class_has_dynamic_base", False)
             self._current_class_bases = [
                 entry for entry in class_entries if isinstance(entry, str)
             ]
+            self._current_class_has_dynamic_base = any(
+                not isinstance(entry, str) for entry in class_entries
+            )
+            if statement.name not in functions:
+                constructor_member = statement.constructor
+                constructor_expects = (
+                    constructor_member.expects if constructor_member is not None else []
+                )
+                functions[statement.name] = FunctionSignature(
+                    name=statement.name,
+                    symbol_name=statement.python_name,
+                    parameter_names=[expect.name for expect in constructor_expects],
+                    parameter_types=[expect.type_name for expect in constructor_expects],
+                    required_parameter_count=len(constructor_expects),
+                    return_type=statement.name,
+                )
+            previous_local_fields = self._class_fields.get(statement.name)
+            if previous_local_fields is None:
+                local_field_map: dict[str, str] = {}
+                for base_entry in class_entries:
+                    if isinstance(base_entry, str):
+                        local_field_map.update(self._class_fields.get(base_entry, {}))
+                for field in statement.fields:
+                    local_field_map[field.name] = field.type_name
+                self._class_fields[statement.name] = local_field_map
             try:
                 if statement.constructor is not None:
                     self._check_class_member(
@@ -561,6 +638,8 @@ class TypeChecker:
                         self._check_expression(decorator, env, functions)
                     property_env = dict(env)
                     property_env["self"] = statement.name
+                    for top_name in self._top_level_value_names:
+                        property_env.setdefault(top_name, "unknown")
                     for local_name in _collect_function_local_names(property_member.body):
                         property_env.setdefault(local_name, "unknown")
                     for property_statement in property_member.body:
@@ -576,6 +655,8 @@ class TypeChecker:
                     class_method_env = dict(env)
                     class_method_env["self"] = statement.name
                     class_method_env["cls"] = "unknown"
+                    for top_name in self._top_level_value_names:
+                        class_method_env.setdefault(top_name, "unknown")
                     for expect in class_method.expects:
                         class_method_env[expect.name] = expect.type_name
                     for local_name in _collect_function_local_names(class_method.body):
@@ -589,6 +670,9 @@ class TypeChecker:
                         )
             finally:
                 self._current_class_bases = previous_base
+                self._current_class_has_dynamic_base = previous_dynamic_base
+                if previous_local_fields is None:
+                    self._class_fields.pop(statement.name, None)
             return None
         if isinstance(statement, nodes.FunctionDef):
             for decorator in statement.decorators:
@@ -597,6 +681,8 @@ class TypeChecker:
                 self._validate_declared_type(expect.type_name, expect.span)
             local_env = dict(env)
             local_env.update({expect.name: expect.type_name for expect in statement.expects})
+            for top_name in self._top_level_value_names:
+                local_env.setdefault(top_name, "unknown")
             functions[statement.name] = FunctionSignature(
                 name=statement.name,
                 symbol_name=statement.python_name,
@@ -768,14 +854,22 @@ class TypeChecker:
             )
         if isinstance(statement, nodes.WithStatement):
             manager_type = self._check_expression(statement.manager, env, functions)
+            dynamic_context_class = False
+            if manager_type in self._class_defs:
+                manager_class = self._class_defs.get(manager_type)
+                if manager_class is not None:
+                    dynamic_context_class = any(
+                        not isinstance(entry, str) for entry in _class_def_bases(manager_class)
+                    )
             if (not statement.is_async
-                    and manager_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}):
+                    and manager_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}
+                    and not dynamic_context_class):
                 raise type_error(
                     "`With` requires an object context manager value.",
                     statement.manager.span,
                 )
             with_env = env.copy()
-            with_env[statement.binding_name] = "object"
+            with_env[statement.binding_name] = "unknown"
             return_types: list[str] = []
             for child in statement.body:
                 current_return = self._check_statement(
@@ -806,6 +900,8 @@ class TypeChecker:
             self._check_expression(decorator, env, functions)
         local_env = dict(env)
         local_env["self"] = class_def.name
+        for top_name in self._top_level_value_names:
+            local_env.setdefault(top_name, "unknown")
         for expect in member.expects:
             local_env[expect.name] = expect.type_name
         for local_name in _collect_function_local_names(member.body):
@@ -1160,6 +1256,12 @@ class TypeChecker:
                     resolved = current
                 continue
             if "object" in {resolved, current}:
+                resolved = "unknown"
+                continue
+            if (
+                resolved in _DECLARED_CLASS_NAMES
+                and current in _DECLARED_CLASS_NAMES
+            ):
                 resolved = "unknown"
                 continue
             if (

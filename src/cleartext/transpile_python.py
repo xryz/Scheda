@@ -3134,6 +3134,7 @@ def transpile_python_source(
 
     hoisted_constants: list[ast.stmt] = []
     remaining_statements: list[ast.stmt] = []
+    forward_assigned_names: set[str] = set()
     seen_definition = False
     for statement in tree.body:
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -3142,7 +3143,30 @@ def transpile_python_source(
         elif seen_definition and _is_pure_module_constant(statement):
             hoisted_constants.append(statement)
         else:
+            if seen_definition:
+                _collect_module_assigned_names([statement], forward_assigned_names)
             remaining_statements.append(statement)
+    referenced_in_definitions: set[str] = set()
+    for definition_node in tree.body:
+        if isinstance(
+            definition_node,
+            (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+        ):
+            for inner_node in ast.walk(definition_node):
+                if isinstance(inner_node, ast.Name) and isinstance(inner_node.ctx, ast.Load):
+                    referenced_in_definitions.add(inner_node.id)
+    forward_assigned_names &= referenced_in_definitions
+    if forward_assigned_names:
+        if "reverse" not in imported_libraries:
+            imported_libraries = tuple(
+                sorted(set(imported_libraries) | {"reverse"})
+            )
+            using_lines = _build_using_lines(imported_libraries)
+            lines = [*using_lines, *module_use_lines, ""]
+            for unbound_cell_name in sorted(_CELL_NAMES - module_assigned_names):
+                lines.append(f"Set {unbound_cell_name} to [nil].")
+        for forward_name in sorted(forward_assigned_names):
+            lines.append(f"Set {forward_name} to nil.")
     for statement in [*hoisted_constants, *remaining_statements]:
         rendered = _render_statement(
             statement=statement,
@@ -10921,6 +10945,9 @@ def _render_expression(
             if (function_id == "int" and len(rendered_args) == 2
                     and not expression.keywords):
                 function_name = "integer from base"
+            if (function_id == "iter" and len(rendered_args) == 2
+                    and not expression.keywords):
+                function_name = "iterator from with sentinel"
             if function_id == "range":
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
@@ -14970,6 +14997,9 @@ def _render_expression_with_prelude(
             if (function_id == "int" and len(rendered_args) == 2
                     and not expression.keywords):
                 function_name = "integer from base"
+            if (function_id == "iter" and len(rendered_args) == 2
+                    and not expression.keywords):
+                function_name = "iterator from with sentinel"
             if function_id == "range":
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
@@ -15696,8 +15726,12 @@ def _render_condition_with_prelude(
         if lowered is None:
             return None
         call_prelude, call_text = lowered
-        if " using " in call_text:
-            temp_name = f"__ct_cond_{statement.lineno}"
+        if (
+            " using " in call_text
+            or "," in call_text
+            or " with " in call_text
+        ):
+            temp_name = f"__ct_cond_{statement.lineno}_{expression.col_offset}"
             call_prelude = [*call_prelude, f"{prefix}Set {temp_name} to {call_text}."]
             return call_prelude, f"check any using [{temp_name}]"
         return call_prelude, f"check any using [{call_text}]"
@@ -15710,8 +15744,8 @@ def _render_condition_with_prelude(
     if lowered is None:
         return None
     expr_prelude, expr_text = lowered
-    if " using " in expr_text:
-        temp_name = f"__ct_cond_{statement.lineno}"
+    if " using " in expr_text or "," in expr_text or " with " in expr_text:
+        temp_name = f"__ct_cond_{statement.lineno}_{expression.col_offset}"
         expr_prelude = [*expr_prelude, f"{prefix}Set {temp_name} to {expr_text}."]
         return expr_prelude, f"check any using [{temp_name}]"
     return expr_prelude, f"check any using [{expr_text}]"
