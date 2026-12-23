@@ -589,6 +589,11 @@ def _ct_class_bases(items):
     return type("_CtCombinedBase", tuple(bases), {})
 
 
+def _ct_class_choose(items):
+    condition, when_true, when_false = list(items)
+    return when_true if condition else when_false
+
+
 def _ct_module_attribute(module_name, attribute):
     import importlib
     parts = [
@@ -8016,3 +8021,15 @@ symbol_name = "stdlib.class_from_parts"
 parameter_types = ["string", "iterable[unknown]", "unknown"]
 return_type = "unknown"
 python_expression = "_ct_class_from_parts({arg0}, {arg1}, {arg2})"
+
+
+[[functions]]
+source_name = "class choose"
+category = "module story"
+concepts = ["python conditional class base expression"]
+keywords = ["class", "base", "conditional", "choose"]
+examples = ["Set cls to class choose using [flag, class_a, class_b]."]
+symbol_name = "stdlib.class_choose"
+parameter_types = ["iterable[unknown]"]
+return_type = "unknown"
+python_expression = "_ct_class_choose({arg0})"

@@ -7225,3 +7225,45 @@ def test_transpile_python_source_lowers_attribute_class_bases() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() is True
+
+
+def test_transpile_python_source_supports_dingtalk_dynamic_imports_and_conditional_base() -> None:
+    import sys
+    import types
+    from cleartext.compiler import compile_source
+
+    fake_stream = types.ModuleType("dingtalk_stream")
+    fake_handler = type("ChatbotHandler", (object,), {})
+    fake_stream.ChatbotHandler = fake_handler
+    fake_frames = types.ModuleType("dingtalk_stream.frames")
+    fake_frames.Frame = type("Frame", (object,), {})
+    previous = {name: sys.modules.get(name) for name in (
+        "dingtalk_stream", "dingtalk_stream.frames", "_thread",
+    )}
+    sys.modules["dingtalk_stream"] = fake_stream
+    sys.modules["dingtalk_stream.frames"] = fake_frames
+    try:
+        source = (
+            "import _thread\n"
+            "import dingtalk_stream\n"
+            "from dingtalk_stream.frames import Frame\n"
+            "flag = True\n"
+            "class Handler(dingtalk_stream.ChatbotHandler if flag else object):\n"
+            "    pass\n"
+            "def run():\n"
+            "    return [isinstance(Handler(), dingtalk_stream.ChatbotHandler), "
+            "isinstance(Frame(), Frame), isinstance(_thread.get_ident(), int)]\n"
+        )
+        result = transpile_python_source(source, verify=True)
+        assert result.unsupported == ()
+        assert "class choose using [flag," in result.cleartext
+        assert 'module function using "_thread" and "get_ident"' in result.cleartext
+        namespace: dict[str, object] = {}
+        exec(compile_source(result.cleartext), namespace)
+        assert namespace["run"]() == [True, True, True]
+    finally:
+        for name, module in previous.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module

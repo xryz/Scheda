@@ -129,6 +129,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "modal", "snowballstemmer", "mistralai", "faster_whisper", "piper", "elevenlabs", "cairosvg", "svglib",
     "pyopen_wakeword", "pvporcupine",
     "compression", "sandbox", "parallel", "hermes_undo", "authority_controls_peer", "authority_clarify_peer", "pm", "tui_gateway",
+    "_thread", "socketserver", "dingtalk_stream", "alibabacloud_dingtalk", "alibabacloud_tea_openapi", "alibabacloud_tea_util", "concurrent_log_handler",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -3847,6 +3848,21 @@ def _render_class_base_expression(
                 + json.dumps(dotted[-1])
             )
         return None
+    if isinstance(base, ast.IfExp):
+        rendered_test = _render_expression(base.test, local_function_signatures)
+        rendered_body = _render_class_base_expression(
+            base.body, local_function_signatures
+        )
+        rendered_else = _render_class_base_expression(
+            base.orelse, local_function_signatures
+        )
+        if (rendered_test is None or rendered_body is None
+                or rendered_else is None):
+            return None
+        return (
+            "class choose using ["
+            + rendered_test + ", " + rendered_body + ", " + rendered_else + "]"
+        )
     if isinstance(base, ast.Call):
         rendered = _render_expression(base, local_function_signatures)
         if rendered is not None and " using " in rendered:
