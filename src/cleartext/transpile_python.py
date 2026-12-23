@@ -2257,6 +2257,81 @@ class LocalFunctionSignature:
 _LOCAL_SIGNATURE_SCOPES: dict[str, list[tuple[int, int, LocalFunctionSignature]]] = {}
 
 
+class _DescriptorCallUnwrapper(ast.NodeTransformer):
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id in {"staticmethod", "classmethod"}
+            and len(node.args) == 1
+            and not node.keywords
+        ):
+            return node.args[0]
+        return node
+
+
+def _unwrap_descriptor_calls(tree: ast.Module) -> None:
+    _DescriptorCallUnwrapper().visit(tree)
+    ast.fix_missing_locations(tree)
+
+
+def _hoist_branch_functions(tree: ast.Module) -> None:
+    functions = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef)
+    ]
+    for function_node in functions:
+        hoisted: list[ast.stmt] = []
+        new_body: list[ast.stmt] = []
+        for statement in function_node.body:
+            if isinstance(statement, ast.If):
+                body_defs = {
+                    child.name: (index, child)
+                    for index, child in enumerate(statement.body)
+                    if isinstance(child, ast.FunctionDef)
+                }
+                else_defs = {
+                    child.name: (index, child)
+                    for index, child in enumerate(statement.orelse)
+                    if isinstance(child, ast.FunctionDef)
+                }
+                for shared_name in sorted(set(body_defs) & set(else_defs)):
+                    for branch_list, defs_map in (
+                        (statement.body, body_defs),
+                        (statement.orelse, else_defs),
+                    ):
+                        branch_index, original_def = defs_map[shared_name]
+                        hoisted_name = (
+                            f"__ct_branch_{shared_name}_{original_def.lineno}_"
+                            f"{original_def.col_offset}"
+                        )
+                        hoisted_def = copy.deepcopy(original_def)
+                        hoisted_def.name = hoisted_name
+                        hoisted.append(hoisted_def)
+                        assignment = ast.Assign(
+                            targets=[ast.Name(id=shared_name, ctx=ast.Store())],
+                            value=ast.Name(id=hoisted_name, ctx=ast.Load()),
+                        )
+                        ast.copy_location(assignment, original_def)
+                        branch_list[branch_index] = assignment
+            new_body.append(statement)
+        if hoisted:
+            docstring_count = 0
+            if (
+                new_body
+                and isinstance(new_body[0], ast.Expr)
+                and isinstance(new_body[0].value, ast.Constant)
+                and isinstance(new_body[0].value.value, str)
+            ):
+                docstring_count = 1
+            function_node.body = [
+                *new_body[:docstring_count],
+                *hoisted,
+                *new_body[docstring_count:],
+            ]
+            ast.fix_missing_locations(function_node)
+
+
 def transpile_python_source(
     source: str,
     *,
@@ -2269,6 +2344,8 @@ def transpile_python_source(
 ) -> TranspileResult:
     tree = ast.parse(source)
     _hoist_class_body_constructs(tree)
+    _hoist_branch_functions(tree)
+    _unwrap_descriptor_calls(tree)
     source_path_obj = Path(source_path) if source_path is not None else None
     project_root_obj = (
         Path(project_root)
@@ -10707,6 +10784,9 @@ def _needs_reverse_library(tree: ast.Module) -> bool:
                 and node.id not in _ASSIGNED_NAMES):
             return True
         if isinstance(node, (ast.Assert, ast.BoolOp, ast.Raise)):
+            return True
+        if (isinstance(node, (ast.If, ast.While, ast.IfExp))
+                and isinstance(node.test, (ast.Name, ast.Attribute))):
             return True
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return True

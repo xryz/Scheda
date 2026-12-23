@@ -7569,3 +7569,67 @@ def test_transpile_python_source_namespaces_project_module_lambda_helpers() -> N
     )
     assert result.unsupported == ()
     assert "To __ctlambda_agent_demo_mod_1:" in result.cleartext
+
+
+def test_transpile_python_source_hoists_branch_local_functions_and_unwraps_staticmethod() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def make(flag):\n"
+        "    if flag:\n"
+        "        def inner():\n"
+        "            return \"yes\"\n"
+        "    else:\n"
+        "        def inner():\n"
+        "            return \"no\"\n"
+        "    inner.__doc__ = \"doc\"\n"
+        "    return staticmethod(inner)\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return [make(True)(), make(False)()]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "To __ct_branch_inner_" in result.cleartext
+    assert "staticmethod" not in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["yes", "no"]
+
+
+def test_transpile_python_source_allows_string_and_iterable_return_mix() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def choose(flag):\n"
+        "    if flag:\n"
+        "        return \"x\"\n"
+        "    return [1]\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return [choose(True), choose(False)]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["x", [1]]
+
+
+def test_transpile_python_source_binds_exception_message_wrapper_with_attributes() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run():\n"
+        "    try:\n"
+        "        raise ValueError(\"bad\")\n"
+        "    except Exception as error:\n"
+        "        return [\"bad\" in error.args[0], \"bad\" in str(error)]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [True, True]

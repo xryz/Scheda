@@ -442,6 +442,8 @@ class TypeChecker:
                     "Property assignment requires an object value.",
                     statement.span,
                 )
+            else:
+                expected_type = "unknown"
             self._ensure_assignable(expected_type, value_type, statement.expression.span)
             return None
         if isinstance(statement, nodes.ShowStatement):
@@ -700,7 +702,7 @@ class TypeChecker:
                     self._check_expression(type_expression, env, functions)
                 handler_env = env.copy()
                 if error_name is not None:
-                    handler_env[error_name] = "string"
+                    handler_env[error_name] = "object"
                     exclude.add(error_name)
                 for child in handler_body:
                     current_return = self._check_statement(
@@ -1104,6 +1106,12 @@ class TypeChecker:
                     resolved = current
                 continue
             if "object" in {resolved, current}:
+                resolved = "unknown"
+                continue
+            if (
+                (resolved == "string" and current.startswith("iterable["))
+                or (current == "string" and resolved.startswith("iterable["))
+            ):
                 resolved = "unknown"
                 continue
             raise type_error("Function returns must use a consistent type.", span)

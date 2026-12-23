@@ -1527,6 +1527,19 @@ class PythonBackend:
         "        )",
         "    return value",
     ]
+    _ERROR_TEXT_HELPER: list[str] = [
+        "class _CTErrorText(str):",
+        "    def __new__(cls, error):",
+        "        text = super().__new__(cls, str(error))",
+        "        text._cleartext_error = error",
+        "        return text",
+        "    def __getattr__(self, name):",
+        "        error = object.__getattribute__(self, \"_cleartext_error\")",
+        "        return getattr(error, name)",
+        "",
+        "def _ct_error_text(error):",
+        "    return _CTErrorText(error)",
+    ]
     _INTEROP_GUARD_HELPER: list[str] = [
         "def _cleartext_interop_guard(label, thunk):",
         "    try:",
@@ -1593,6 +1606,9 @@ class PythonBackend:
                 helper_lines.append("")
         if "core" in program.libraries:
             helper_lines.extend(self._BYTE_CHECK_HELPER)
+            helper_lines.append("")
+        if self._uses_error_text(program.statements):
+            helper_lines.extend(self._ERROR_TEXT_HELPER)
             helper_lines.append("")
         if self._uses_interop_guard(program.statements):
             helper_lines.extend(self._INTEROP_GUARD_HELPER)
@@ -1948,14 +1964,14 @@ class PythonBackend:
                                 f"{prefix}except {exception_type} as __ct_error:"
                             )
                             lines.append(
-                                f"{prefix}    {handler.error_name} = str(__ct_error)"
+                                f"{prefix}    {handler.error_name} = _ct_error_text(__ct_error)"
                             )
                         else:
                             lines.append(f"{prefix}except {exception_type}:")
                     elif handler.error_name:
                         lines.append(f"{prefix}except Exception as __ct_error:")
                         lines.append(
-                            f"{prefix}    {handler.error_name} = str(__ct_error)"
+                            f"{prefix}    {handler.error_name} = _ct_error_text(__ct_error)"
                         )
                     else:
                         lines.append(f"{prefix}except Exception:")
@@ -1966,7 +1982,7 @@ class PythonBackend:
                 if statement.error_name:
                     lines.append(f"{prefix}except Exception as __ct_error:")
                     lines.append(
-                        f"{prefix}    {statement.error_name} = str(__ct_error)"
+                        f"{prefix}    {statement.error_name} = _ct_error_text(__ct_error)"
                     )
                 else:
                     lines.append(f"{prefix}except Exception:")
@@ -2136,6 +2152,52 @@ class PythonBackend:
                     default_value,
                 )
         return rendered
+
+    def _uses_error_text(self, statements: list[IRStatement]) -> bool:
+        for statement in statements:
+            if isinstance(statement, ir.IRTry):
+                if statement.error_name:
+                    return True
+                if any(handler.error_name for handler in statement.handlers):
+                    return True
+                for child in [
+                    *statement.try_body,
+                    *statement.otherwise_body,
+                    *[
+                        child_statement
+                        for handler in statement.handlers
+                        for child_statement in handler.body
+                    ],
+                ]:
+                    if self._uses_error_text([child]):
+                        return True
+            elif isinstance(statement, ir.IRIf):
+                if self._uses_error_text(statement.then_body) or self._uses_error_text(
+                    statement.otherwise_body
+                ):
+                    return True
+            elif isinstance(statement, (ir.IRWhileLoop, ir.IRRepeat)):
+                if self._uses_error_text(statement.body):
+                    return True
+            elif isinstance(statement, ir.IRWith):
+                if self._uses_error_text(statement.body):
+                    return True
+            elif isinstance(statement, ir.IRFunction):
+                if self._uses_error_text(statement.body):
+                    return True
+            elif isinstance(statement, ir.IRClass):
+                class_functions = [
+                    statement.constructor,
+                    *statement.methods,
+                    *statement.properties,
+                    *statement.class_methods,
+                ]
+                if any(
+                    function is not None and self._uses_error_text(function.body)
+                    for function in class_functions
+                ):
+                    return True
+        return False
 
     def _uses_interop_guard(self, statements: list[IRStatement]) -> bool:
         return any(self._statement_uses_interop_guard(statement) for statement in statements)
