@@ -3836,7 +3836,7 @@ def _render_class_base_expression(
         return None
     if isinstance(base, ast.Attribute):
         rendered = _render_expression(base, local_function_signatures)
-        if rendered is not None and rendered != base.id:
+        if rendered is not None:
             return rendered
         dotted = _dotted_name_parts(base)
         if dotted is not None and len(dotted) >= 2:

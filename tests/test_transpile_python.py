@@ -7206,3 +7206,22 @@ def test_transpile_python_source_lowers_dynamic_class_bases_and_typing_field_def
         namespace: dict[str, object] = {}
         exec(compile_source(result.cleartext), namespace)
         assert namespace["run"]() == expected_result
+
+
+def test_transpile_python_source_lowers_attribute_class_bases() -> None:
+    from cleartext.compiler import compile_source
+    import logging
+
+    source = (
+        "import logging\n"
+        "class ProbeFilter(logging.Filter):\n"
+        "    pass\n"
+        "def run():\n"
+        "    return isinstance(ProbeFilter(), logging.Filter)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert 'Class ProbeFilter from module attribute using "logging" and "Filter":' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() is True
