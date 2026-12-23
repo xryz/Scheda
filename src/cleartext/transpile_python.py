@@ -7012,6 +7012,17 @@ def _render_statement(
             )
             if conditional is not None:
                 return conditional
+        if (
+            isinstance(statement.value, ast.Name)
+            and statement.value.id == name
+            and name in local_function_signatures
+        ):
+            return _render_name_assignment_lines(
+                name,
+                f"callback {_cleartext_function_name(name)}",
+                prefix,
+                in_function,
+            )
         expression = _render_expression(statement.value, local_function_signatures)
         if expression is None:
             lowered = _render_expression_with_prelude(

@@ -576,7 +576,7 @@ def _resolve_program_modules(
             imported_statements.append(value)
 
     ordered_imports = _order_module_statements(
-        imported_statements,
+        [*extra_imported_statements, *imported_statements],
         program.module_uses[0].span,
     )
     return nodes.Program(
@@ -584,7 +584,7 @@ def _resolve_program_modules(
         usings=_merge_usings(program.usings, imported_usings),
         module_uses=[],
         exports=program.exports,
-        statements=[*extra_imported_statements, *ordered_imports, *program.statements],
+        statements=[*ordered_imports, *program.statements],
     )
 
 
@@ -1010,6 +1010,7 @@ def _statement_reference_names(statement: nodes.Statement) -> set[str]:
     if isinstance(statement, nodes.SetStatement):
         _collect_called_names_in_expression(statement.expression, names)
         return names
+    _collect_called_names_in_statement(statement, names)
     return names
 
 
@@ -1046,7 +1047,9 @@ def _order_module_statements(
         for index, statement in enumerate(pending):
             if pending_deps[index] <= emitted_names:
                 ordered.append(statement)
-                emitted_names.add(statement.name)
+                statement_name = getattr(statement, "name", None)
+                if statement_name is not None:
+                    emitted_names.add(statement_name)
                 pending.pop(index)
                 pending_deps = {
                     (key if key < index else key - 1): value
@@ -1056,7 +1059,10 @@ def _order_module_statements(
                 progressed = True
                 break
         if not progressed:
-            stuck = ", ".join(statement.name for statement in pending)
+            stuck = ", ".join(
+                getattr(statement, "name", type(statement).__name__)
+                for statement in pending
+            )
             raise type_error(
                 f"Cyclic module initialization between: {stuck}.",
                 span,

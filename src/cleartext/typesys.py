@@ -1124,14 +1124,15 @@ class TypeChecker:
         if isinstance(expression, nodes.Identifier):
             if expression.name not in env:
                 signature = functions.get(expression.name)
-                if (
-                    signature is not None
-                    and len(signature.parameter_types) == 0
-                    and signature.required_parameter_count == 0
-                ):
-                    return self._remember_expression_type(
-                        expression, signature.return_type
-                    )
+                if signature is not None:
+                    if (
+                        len(signature.parameter_types) == 0
+                        and signature.required_parameter_count == 0
+                    ):
+                        return self._remember_expression_type(
+                            expression, signature.return_type
+                        )
+                    return self._remember_expression_type(expression, "object")
                 raise unknown_variable(expression.name, expression.span)
             return self._remember_expression_type(expression, env[expression.name])
         if isinstance(expression, nodes.FunctionReference):
