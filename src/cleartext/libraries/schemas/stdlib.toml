@@ -563,6 +563,32 @@ def _ct_class_value(name):
     return target
 
 
+def _ct_class_of(value):
+    return type(value)
+
+
+def _ct_class_from_parts(name, bases, namespace):
+    return type(name, tuple(bases), dict(namespace))
+
+
+def _ct_class_value_from(value):
+    if not isinstance(value, type):
+        raise TypeError("Class base must be a class, not " + str(type(value).__name__))
+    return value
+
+
+def _ct_class_bases(items):
+    bases = []
+    for item in list(items):
+        if isinstance(item, (tuple, list)):
+            bases.extend(item)
+        elif isinstance(item, type):
+            bases.append(item)
+        else:
+            raise TypeError("Class base must be a class or tuple of classes")
+    return type("_CtCombinedBase", tuple(bases), {})
+
+
 def _ct_module_attribute(module_name, attribute):
     import importlib
     parts = [
@@ -7944,3 +7970,49 @@ symbol_name = "stdlib.module_namespace"
 parameter_types = ["string", "object"]
 return_type = "unknown"
 python_expression = "_ct_module_namespace({arg0}, {arg1})"
+
+
+[[functions]]
+source_name = "class of"
+category = "module story"
+concepts = ["python runtime type of a value"]
+keywords = ["type", "class", "runtime"]
+examples = ["Set cls to class of using value."]
+symbol_name = "stdlib.class_of"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "_ct_class_of({arg0})"
+
+[[functions]]
+source_name = "class value from"
+category = "module story"
+concepts = ["python class object held in a local variable"]
+keywords = ["class", "value", "dynamic", "base"]
+examples = ["Set cls to class value from using base_cls."]
+symbol_name = "stdlib.class_value_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "_ct_class_value_from({arg0})"
+
+[[functions]]
+source_name = "class bases"
+category = "module story"
+concepts = ["python combined class bases including dynamic tuples"]
+keywords = ["class", "bases", "dynamic", "tuple"]
+examples = ["Set cls to class bases using [base_a, extra_bases]."]
+symbol_name = "stdlib.class_bases"
+parameter_types = ["iterable[unknown]"]
+return_type = "unknown"
+python_expression = "_ct_class_bases({arg0})"
+
+
+[[functions]]
+source_name = "class from parts"
+category = "module story"
+concepts = ["python three-argument type() dynamic class construction"]
+keywords = ["type", "class", "dynamic", "construct"]
+examples = ["Set cls to class from parts using name, bases, and namespace."]
+symbol_name = "stdlib.class_from_parts"
+parameter_types = ["string", "iterable[unknown]", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_class_from_parts({arg0}, {arg1}, {arg2})"

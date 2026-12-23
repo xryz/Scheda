@@ -7146,3 +7146,63 @@ def test_transpile_python_source_supports_dotted_dynamic_project_imports() -> No
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = module
+
+
+def test_transpile_python_source_lowers_dynamic_class_bases_and_typing_field_defaults() -> None:
+    from cleartext.compiler import compile_source
+
+    cases = [
+        (
+            "from typing import Any\n"
+            "class Mock:\n"
+            "    DEFAULT_TYPE = Any\n"
+            "def run():\n"
+            "    return 1\n",
+            ["Field DEFAULT_TYPE as unknown, default module attribute using \"typing\" and \"Any\"."],
+            1,
+        ),
+        (
+            "class R: pass\n"
+            "def f(request):\n"
+            "    class C(type(request)):\n"
+            "        pass\n"
+            "def run():\n"
+            "    f(R)\n"
+            "    return 1\n",
+            ["Class C from class of using request:"],
+            1,
+        ),
+        (
+            "def f():\n"
+            "    Base = type(\"Base\", (), {\"x\": 1})\n"
+            "    class Child(Base):\n"
+            "        pass\n"
+            "def run():\n"
+            "    f()\n"
+            "    return 1\n",
+            ["Set Base to class from parts using", "Class Child from class value from using Base:"],
+            1,
+        ),
+        (
+            "class Mixin:\n"
+            "    def m(self):\n"
+            "        return 1\n"
+            "extra = (object,)\n"
+            "class Combined(Mixin, *extra):\n"
+            "    def n(self):\n"
+            "        return 2\n"
+            "def run():\n"
+            "    c = Combined()\n"
+            "    return [c.m(), c.n()]\n",
+            ["Class Combined from Mixin, class bases using [extra]:"],
+            [1, 2],
+        ),
+    ]
+    for source, expected_fragments, expected_result in cases:
+        result = transpile_python_source(source, verify=True)
+        assert result.unsupported == ()
+        for fragment in expected_fragments:
+            assert fragment in result.cleartext
+        namespace: dict[str, object] = {}
+        exec(compile_source(result.cleartext), namespace)
+        assert namespace["run"]() == expected_result

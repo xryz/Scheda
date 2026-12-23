@@ -40,6 +40,7 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "setattr": "set property",
     "object": "blank",
     "tuple": "tuple from",
+    "type": "class of",
 }
 
 _ISINSTANCE_HELPERS: dict[str, str] = {
@@ -2701,6 +2702,14 @@ def transpile_python_source(
             and name_node.func.value.id == "self")
         or (isinstance(name_node, ast.ClassDef)
             and _class_requires_stdlib_base(name_node))
+        or (isinstance(name_node, ast.ClassDef)
+            and any(
+                isinstance(child, ast.Assign)
+                and isinstance(child.value, ast.Name)
+                and (child.value.id in _TYPING_ONLY_NAMES
+                     or child.value.id in _TYPING_CAST_NAMES)
+                for child in name_node.body
+            ))
         for name_node in ast.walk(tree)
     )
     if _needs_bytes_literals(tree) or uses_stdlib_value:
@@ -3822,6 +3831,8 @@ def _render_class_base_expression(
                 and base.id not in _ASSIGNED_NAMES
                 and base.id not in _PARAMETER_NAMES):
             return "class value using " + json.dumps(base.id)
+        if base.id in _ASSIGNED_NAMES or base.id in _PARAMETER_NAMES:
+            return "class value from using " + base.id
         return None
     if isinstance(base, ast.Attribute):
         rendered = _render_expression(base, local_function_signatures)
@@ -3835,6 +3846,16 @@ def _render_class_base_expression(
                 + " and "
                 + json.dumps(dotted[-1])
             )
+        return None
+    if isinstance(base, ast.Call):
+        rendered = _render_expression(base, local_function_signatures)
+        if rendered is not None and " using " in rendered:
+            return rendered
+        return None
+    if isinstance(base, ast.Starred):
+        rendered = _render_expression(base.value, local_function_signatures)
+        if rendered is not None:
+            return "class bases using [" + rendered + "]"
         return None
     return None
 
@@ -4462,14 +4483,19 @@ def _render_class_statement(
             lines.append(f"{member_prefix}Field {field_name} as unknown.")
             continue
         rendered_default = _render_expression(default_node, local_function_signatures)
-        if (isinstance(default_node, ast.Name)
-                and (default_node.id in _TYPING_ONLY_NAMES
-                     or default_node.id in _TYPING_CAST_NAMES)):
+        typing_name_default = (
+            isinstance(default_node, ast.Name)
+            and (default_node.id in _TYPING_ONLY_NAMES
+                 or default_node.id in _TYPING_CAST_NAMES)
+        )
+        if typing_name_default:
             rendered_default = (
                 'module attribute using "typing" and '
                 + json.dumps(default_node.id)
             )
-        if rendered_default is None or _has_nesting_hazard(rendered_default):
+        if rendered_default is None or (
+                not typing_name_default
+                and _has_nesting_hazard(rendered_default)):
             lowered_default = _render_expression_with_prelude(
                 statement=statement,
                 expression=default_node,
@@ -10144,7 +10170,13 @@ def _render_expression(
                         return None
                     callback_arguments.append(rendered_argument)
                 return _render_invoke_callback(function_id, callback_arguments)
-            function_name = _render_function_name(function_id)
+            function_name = (
+                "class from parts"
+                if function_id == "type"
+                and len(expression.args) == 3
+                and not expression.keywords
+                else _render_function_name(function_id)
+            )
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id, expression
             )
@@ -13648,7 +13680,13 @@ def _render_expression_with_prelude(
                 return prelude, _render_invoke_callback_options(
                     function_id, callback_arguments_temp, callback_options
                 )
-            function_name = _render_function_name(function_id)
+            function_name = (
+                "class from parts"
+                if function_id == "type"
+                and len(expression.args) == 3
+                and not expression.keywords
+                else _render_function_name(function_id)
+            )
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id, expression
             )
