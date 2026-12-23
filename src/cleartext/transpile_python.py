@@ -2091,9 +2091,14 @@ def _render_module_call(shape: tuple[str, list[str]]) -> str:
 _LAMBDA_HELPERS: list[str] = []
 
 
+_LAMBDA_SLUG = ""
+
+
 def _next_lambda_name() -> str:
     global _LAMBDA_COUNTER
     _LAMBDA_COUNTER += 1
+    if _LAMBDA_SLUG:
+        return f"__ctlambda_{_LAMBDA_SLUG}_{_LAMBDA_COUNTER}"
     return f"__ctlambda{_LAMBDA_COUNTER}"
 _LAMBDA_COUNTER = 0
 
@@ -2260,6 +2265,7 @@ def transpile_python_source(
     project_root: str | Path | None = None,
     build_modules: bool = True,
     _build_module_files: bool = True,
+    _lambda_slug: str = "",
 ) -> TranspileResult:
     tree = ast.parse(source)
     _hoist_class_body_constructs(tree)
@@ -2287,8 +2293,9 @@ def transpile_python_source(
     global _PATH_CALLBACK_REF
     _PATH_CALLBACK_REF = None
     _BUILTIN_HELPER_REFS.clear()
-    global _LAMBDA_COUNTER
+    global _LAMBDA_COUNTER, _LAMBDA_SLUG
     _LAMBDA_COUNTER = 0
+    _LAMBDA_SLUG = _lambda_slug
     _ASSIGNED_NAMES.clear()
     _ASSIGNED_NAMES.update(_collect_assigned_names(tree))
     _CLASS_METHOD_NAMES.clear()
@@ -3010,12 +3017,21 @@ def _cached_module_transpile(
     if cached is not None:
         return cached
     module_source = module_path.read_text(encoding="utf-8", errors="replace")
+    try:
+        relative_module = module_path.resolve().relative_to(project_root.resolve())
+    except Exception:
+        relative_module = module_path
+    lambda_slug = "".join(
+        character if character.isalnum() else "_"
+        for character in relative_module.with_suffix("").as_posix()
+    ).strip("_")
     sub_result = transpile_python_source(
         module_source,
         verify=False,
         source_path=module_path,
         project_root=project_root,
         _build_module_files=False,
+        _lambda_slug=lambda_slug[:80],
     )
     record = (
         sub_result.cleartext,
@@ -9003,9 +9019,7 @@ def _render_expression(
             if lowered_lambda_body is None:
                 return None
             body_prelude, body = lowered_lambda_body
-        global _LAMBDA_COUNTER
-        _LAMBDA_COUNTER += 1
-        name = f"__ctlambda{_LAMBDA_COUNTER}"
+        name = _next_lambda_name()
         helper_lines = [f"To {name}:"]
         for parameter_name in parameter_names:
             helper_lines.append(f"  expect {parameter_name} as unknown.")
@@ -9266,6 +9280,25 @@ def _render_expression(
         return "{" + ", ".join(rendered_entries) + "}"
 
     if isinstance(expression, ast.BinOp):
+        if isinstance(expression.op, ast.BitOr):
+            def _type_union_operand(node: ast.expr) -> str | None:
+                if (isinstance(node, ast.Name)
+                        and (node.id in _BUILTIN_CLASS_BASES
+                             or node.id in _CLASS_NAMES
+                             or node.id in _PROJECT_IMPORTED_CLASS_NAMES)
+                        and node.id not in _ASSIGNED_NAMES
+                        and node.id not in _PARAMETER_NAMES):
+                    return "class value using " + json.dumps(node.id)
+                return _render_expression(node, local_function_signatures)
+            if (isinstance(expression.left, ast.Name)
+                    and isinstance(expression.right, ast.Name)
+                    and (expression.left.id in _BUILTIN_CLASS_BASES
+                         or expression.left.id in _CLASS_NAMES
+                         or expression.left.id in _PROJECT_IMPORTED_CLASS_NAMES)
+                    and (expression.right.id in _BUILTIN_CLASS_BASES
+                         or expression.right.id in _CLASS_NAMES
+                         or expression.right.id in _PROJECT_IMPORTED_CLASS_NAMES)):
+                return None
         if isinstance(expression.left, ast.BinOp) or isinstance(expression.right, ast.BinOp):
             folded_numeric = _fold_numeric_expression(expression)
             if folded_numeric is not None:
@@ -12105,6 +12138,24 @@ def _render_expression_with_prelude(
                 return None
         return prelude, f"join text using [{', '.join(rendered_parts)}] and \"\""
     if isinstance(expression, ast.BinOp):
+        if isinstance(expression.op, ast.BitOr):
+            if (isinstance(expression.left, ast.Name)
+                    and isinstance(expression.right, ast.Name)
+                    and (expression.left.id in _BUILTIN_CLASS_BASES
+                         or expression.left.id in _CLASS_NAMES
+                         or expression.left.id in _PROJECT_IMPORTED_CLASS_NAMES)
+                    and (expression.right.id in _BUILTIN_CLASS_BASES
+                         or expression.right.id in _CLASS_NAMES
+                         or expression.right.id in _PROJECT_IMPORTED_CLASS_NAMES)):
+                left_temp = f"__ct_type_union_{line}_{col}_l"
+                right_temp = f"__ct_type_union_{line}_{col}_r"
+                type_union_prelude = [
+                    f"{prefix}Set {left_temp} to class value using "
+                    + json.dumps(expression.left.id) + ".",
+                    f"{prefix}Set {right_temp} to class value using "
+                    + json.dumps(expression.right.id) + ".",
+                ]
+                return type_union_prelude, f"bitwise or using {left_temp} and {right_temp}"
         op_names = {
             ast.Add: "plus", ast.Sub: "minus", ast.Mult: "times", ast.Div: "divided by",
             ast.Mod: "modulo",

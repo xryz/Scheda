@@ -7544,3 +7544,28 @@ def test_transpile_python_source_skips_kw_only_and_lowers_fromkeys_loop_and_star
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [1, 2, ["x", "y"], ["x", "y", "x"]]
+
+
+def test_transpile_python_source_renders_builtin_union_type_values() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(values):\n"
+        "    return isinstance(values, list | tuple)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert 'class value using "list"' in result.cleartext
+    assert 'class value using "tuple"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert [namespace["run"]([1]), namespace["run"]((1,)), namespace["run"]("x")] == [True, True, False]
+
+
+def test_transpile_python_source_namespaces_project_module_lambda_helpers() -> None:
+    result = transpile_python_source(
+        "def build():\n    return lambda value: value + 1\n",
+        _lambda_slug="agent_demo_mod",
+    )
+    assert result.unsupported == ()
+    assert "To __ctlambda_agent_demo_mod_1:" in result.cleartext
