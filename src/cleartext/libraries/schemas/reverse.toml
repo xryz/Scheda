@@ -2020,3 +2020,38 @@ symbol_name = "reverse.iterator_from_with_sentinel"
 parameter_types = ["unknown", "unknown"]
 return_type = "unknown"
 python_expression = "iter({arg0}, {arg1})"
+
+
+[[functions]]
+source_name = "make property using getter"
+category = "objects"
+concepts = ["python property from getter"]
+keywords = ["property", "getter", "descriptor"]
+examples = ["Set p to make property using getter using callback f."]
+symbol_name = "reverse.make_property_getter"
+parameter_types = ["unknown"]
+return_type = "object"
+python_expression = "property({arg0})"
+
+[[functions]]
+source_name = "make property using getter and doc"
+category = "objects"
+concepts = ["python property with docstring"]
+keywords = ["property", "getter", "doc"]
+examples = ["Set p to make property using getter and doc using callback f and doc as text."]
+symbol_name = "reverse.make_property_getter_doc"
+parameter_names = ["getter", "doc"]
+parameter_types = ["unknown", "unknown"]
+return_type = "object"
+python_expression = "property({arg0}, doc={arg1})"
+
+[[functions]]
+source_name = "print value"
+category = "output"
+concepts = ["python print expression"]
+keywords = ["print", "output"]
+examples = ["Set x to print value using text."]
+symbol_name = "reverse.print_value"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "print({arg0})"

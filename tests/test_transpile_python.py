@@ -7819,3 +7819,26 @@ def test_transpile_python_source_allows_dynamic_map_method_calls() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]({}) == 2
+
+
+def test_transpile_python_source_passes_nested_function_despite_parameter_name_collision() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def helper(fn):\n"
+        "    return fn()\n"
+        "\n"
+        "def collect(read_char):\n"
+        "    return read_char()\n"
+        "\n"
+        "def outer(mask):\n"
+        "    def read_char():\n"
+        "        return mask\n"
+        "    return helper(read_char)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "callback read char" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["outer"]("ok") == "ok"

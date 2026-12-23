@@ -46,6 +46,8 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "callable": "is callable",
     "divmod": "quotient and remainder",
     "id": "object id",
+    "property": "make property using getter",
+    "print": "print value",
 }
 
 _ISINSTANCE_HELPERS: dict[str, str] = {
@@ -9600,12 +9602,12 @@ def _render_expression(
             return _builtin_callback_reference(expression.id)
         if (expression.id in local_function_signatures
                 and expression.id not in _ASSIGNED_NAMES
-                and expression.id not in _PARAMETER_NAMES):
+                and expression.id not in _ACTIVE_PARAMETER_NAMES):
             return f"callback {_cleartext_function_name(expression.id)}"
         if expression.id in _ACTIVE_CELL_NAMES:
             return f"item at using {expression.id} and 0"
         if (expression.id in _IMPORTED_MODULE_BINDINGS
-                and expression.id not in _PARAMETER_NAMES):
+                and expression.id not in _ACTIVE_PARAMETER_NAMES):
             return "import module using " + json.dumps(expression.id)
         return expression.id
 
@@ -10963,6 +10965,13 @@ def _render_expression(
             if (function_id == "iter" and len(rendered_args) == 2
                     and not expression.keywords):
                 function_name = "iterator from with sentinel"
+            if function_id == "property":
+                if len(rendered_args) >= 2 or expression.keywords:
+                    function_name = "make property using getter and doc"
+                    if len(rendered_args) == 1:
+                        rendered_args.append("nil")
+                else:
+                    function_name = "make property using getter"
             if function_id == "range":
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
@@ -15015,6 +15024,13 @@ def _render_expression_with_prelude(
             if (function_id == "iter" and len(rendered_args) == 2
                     and not expression.keywords):
                 function_name = "iterator from with sentinel"
+            if function_id == "property":
+                if len(rendered_args) >= 2 or expression.keywords:
+                    function_name = "make property using getter and doc"
+                    if len(rendered_args) == 1:
+                        rendered_args.append("nil")
+                else:
+                    function_name = "make property using getter"
             if function_id == "range":
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
@@ -18520,23 +18536,7 @@ def _collect_assigned_names(tree: ast.Module) -> set[str]:
             add_target(target.value)
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef):
-            arguments = node.args
-            for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]:
-                names.add(argument.arg)
-            if arguments.vararg is not None:
-                names.add(arguments.vararg.arg)
-            if arguments.kwarg is not None:
-                names.add(arguments.kwarg.arg)
-        elif isinstance(node, ast.Lambda):
-            arguments = node.args
-            for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]:
-                names.add(argument.arg)
-            if arguments.vararg is not None:
-                names.add(arguments.vararg.arg)
-            if arguments.kwarg is not None:
-                names.add(arguments.kwarg.arg)
-        elif isinstance(node, ast.Assign):
+        if isinstance(node, ast.Assign):
             for target in node.targets:
                 add_target(target)
         elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
