@@ -7338,3 +7338,38 @@ def test_transpile_python_source_lowers_callable_divmod_and_single_arg_max_min()
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [(3, 1), 13]
+
+
+def test_transpile_python_source_lowers_compile_helpers_class_properties_and_defaults() -> None:
+    import sys
+    from cleartext.compiler import compile_source
+
+    source = (
+        "import sys\n"
+        "from dataclasses import dataclass, field\n"
+        "from typing import Optional\n"
+        "@dataclass\n"
+        "class Status:\n"
+        "    available: bool\n"
+        "    percent: Optional[int] = None\n"
+        "    type = property(lambda self: \"function\")\n"
+        "def f(callback, value):\n"
+        "    return callback(str(value))\n"
+        "def run():\n"
+        "    s = Status(available=True)\n"
+        "    data = bytearray(b'ab')\n"
+        "    data[0] = 65\n"
+        "    return [round(1.234, 2), s.percent, s.type,\n"
+        "            bytes(data), len(data), f(lambda s: s + \"!\", 3),\n"
+        "            getattr(sys, \"_base_executable\", \"\") is not None]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "round number places using" in result.cleartext
+    assert "Field type as unknown." not in result.cleartext
+    assert "Property type:" in result.cleartext
+    assert "Property default" not in result.cleartext
+    assert 'module attribute or using "sys", "_base_executable", and ""' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [1.23, None, "function", b"Ab", 2, "3!", True]

@@ -598,6 +598,40 @@ def _ct_is_callable(value):
     return callable(value)
 
 
+def _ct_round_places(value, places):
+    return round(value, places)
+
+
+def _ct_new_bytearray():
+    return bytearray()
+
+
+def _ct_bytearray(value):
+    if isinstance(value, bytearray):
+        return value
+    if isinstance(value, (bytes, str)):
+        return bytearray(value)
+    return bytearray(int(item) & 255 for item in value)
+
+
+def _ct_module_attribute_or(module_name, attribute, default):
+    import importlib
+    parts = [
+        part for part in str(module_name).split(".") + str(attribute).split(".")
+        if part
+    ]
+    for split_index in range(len(parts), 0, -1):
+        candidate = ".".join(parts[:split_index])
+        try:
+            target = importlib.import_module(candidate)
+        except Exception:
+            continue
+        for part in parts[split_index:]:
+            target = getattr(target, part)
+        return target
+    return default
+
+
 def _ct_divmod(left, right):
     return divmod(left, right)
 
@@ -8082,3 +8116,70 @@ symbol_name = "stdlib.divmod"
 parameter_types = ["number", "number"]
 return_type = "unknown"
 python_expression = "_ct_divmod({arg0}, {arg1})"
+
+
+[[functions]]
+source_name = "round number places"
+category = "number"
+concepts = ["round to a number of decimal places"]
+keywords = ["round", "places", "decimals"]
+examples = ["Set n to round number places using value and 2."]
+symbol_name = "stdlib.round_number_places"
+parameter_types = ["unknown", "integer"]
+return_type = "unknown"
+python_expression = "_ct_round_places({arg0}, {arg1})"
+
+[[functions]]
+source_name = "new byte array"
+category = "module story"
+concepts = ["empty python bytearray"]
+keywords = ["bytearray", "bytes", "array"]
+examples = ["Set data to new byte array."]
+symbol_name = "stdlib.new_byte_array"
+parameter_types = []
+return_type = "unknown"
+python_expression = "_ct_new_bytearray()"
+
+[[functions]]
+source_name = "bytearray from"
+category = "module story"
+concepts = ["python bytearray conversion"]
+keywords = ["bytearray", "bytes", "convert"]
+examples = ["Set data to bytearray from using value."]
+symbol_name = "stdlib.bytearray_from"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "_ct_bytearray({arg0})"
+
+[[functions]]
+source_name = "bytes value"
+category = "module story"
+concepts = ["python bytes conversion"]
+keywords = ["bytes", "convert"]
+examples = ["Set data to bytes value using value."]
+symbol_name = "stdlib.bytes_value"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "_ct_bytes({arg0})"
+
+[[functions]]
+source_name = "empty bytes"
+category = "module story"
+concepts = ["empty python bytes"]
+keywords = ["bytes", "empty", "value"]
+examples = ["Set data to empty bytes."]
+symbol_name = "stdlib.empty_bytes"
+parameter_types = []
+return_type = "unknown"
+python_expression = "bytes()"
+
+[[functions]]
+source_name = "module attribute or"
+category = "module story"
+concepts = ["python module attribute with default fallback"]
+keywords = ["module", "attribute", "getattr", "default"]
+examples = ["Set v to module attribute or using \"sys\" and \"_base_executable\" and \"\"."]
+symbol_name = "stdlib.module_attribute_or"
+parameter_types = ["string", "string", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_module_attribute_or({arg0}, {arg1}, {arg2})"

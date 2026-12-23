@@ -2622,9 +2622,13 @@ def transpile_python_source(
             and any(isinstance(argument, ast.Starred) for argument in name_node.args))
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
-            and (name_node.func.id in {"callable", "divmod"}
+            and (name_node.func.id in {"callable", "divmod", "bytes", "bytearray"}
                  or (name_node.func.id in {"max", "min"}
-                     and len(name_node.args) == 1)))
+                     and len(name_node.args) == 1)
+                 or (name_node.func.id == "round" and len(name_node.args) == 2)
+                 or (name_node.func.id == "getattr"
+                     and _imported_module_path(name_node.args[0]) is not None
+                     if name_node.args else False)))
         or (isinstance(name_node, ast.Subscript)
             and isinstance(name_node.value, ast.Name)
             and (
@@ -4081,7 +4085,18 @@ def _render_class_statement(
                         "Class special attributes are not supported in transpile subset.",
                     )
                     return None
-            lambda_value = child.value if isinstance(child.value, ast.Lambda) else None
+            property_lambda_value = None
+            if (isinstance(child.value, ast.Call)
+                    and isinstance(child.value.func, ast.Name)
+                    and child.value.func.id == "property"
+                    and len(child.value.args) == 1
+                    and not child.value.keywords
+                    and isinstance(child.value.args[0], ast.Lambda)):
+                property_lambda_value = child.value.args[0]
+            lambda_value = (
+                child.value if isinstance(child.value, ast.Lambda)
+                else property_lambda_value
+            )
             lambda_args = lambda_value.args if lambda_value is not None else None
             if (lambda_value is not None
                     and lambda_args is not None
@@ -4110,7 +4125,11 @@ def _render_class_statement(
                     )
                     ast.copy_location(method_node, child)
                     ast.fix_missing_locations(method_node)
-                    members.append(method_node)
+                    if property_lambda_value is not None:
+                        properties.append(method_node)
+                        property_members.add(target_name)
+                    else:
+                        members.append(method_node)
                 continue
             for target_name in target_names:
                 if target_name not in field_order:
@@ -10055,6 +10074,11 @@ def _render_expression(
                 return "{" + ", ".join(dict_entries) + "}"
             if (function_id == "getattr" and not expression.keywords
                     and len(expression.args) in (2, 3)):
+                module_getattr = _render_module_getattr_expression(
+                    expression, local_function_signatures
+                )
+                if module_getattr is not None:
+                    return module_getattr
                 rendered_arguments: list[str] = []
                 for argument in expression.args:
                     rendered_argument = _render_expression(argument, local_function_signatures)
@@ -10193,23 +10217,7 @@ def _render_expression(
                         return None
                     callback_arguments.append(rendered_argument)
                 return _render_invoke_callback(function_id, callback_arguments)
-            function_name = (
-                "class from parts"
-                if function_id == "type"
-                and len(expression.args) == 3
-                and not expression.keywords
-                else _render_function_name(function_id)
-            )
-            if (function_id in {"max", "min"}
-                    and len(expression.args) == 1
-                    and not any(isinstance(argument, ast.Starred)
-                                for argument in expression.args)
-                    and not any(keyword.arg is not None and keyword.arg != "key"
-                                for keyword in expression.keywords)):
-                function_name = (
-                    "largest of list" if function_id == "max"
-                    else "smallest of list"
-                )
+            function_name = _rendered_call_function_name(function_id, expression)
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id, expression
             )
@@ -13711,13 +13719,7 @@ def _render_expression_with_prelude(
                 return prelude, _render_invoke_callback_options(
                     function_id, callback_arguments_temp, callback_options
                 )
-            function_name = (
-                "class from parts"
-                if function_id == "type"
-                and len(expression.args) == 3
-                and not expression.keywords
-                else _render_function_name(function_id)
-            )
+            function_name = _rendered_call_function_name(function_id, expression)
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id, expression
             )
@@ -14019,6 +14021,11 @@ def _render_expression_with_prelude(
                 return prelude, f"isinstance dynamic using {value_temp} and {type_temp}"
             if (function_id == "getattr" and not expression.keywords
                     and len(expression.args) in (2, 3)):
+                module_getattr = _render_module_getattr_expression(
+                    expression, local_function_signatures
+                )
+                if module_getattr is not None:
+                    return prelude, module_getattr
                 getattr_prelude: list[str] = []
                 getattr_arguments: list[str] = []
                 for argument_index, argument in enumerate(expression.args):
@@ -15662,6 +15669,10 @@ def _flatten_call_chain(
         return None
     if call.func.id in _FROM_IMPORTS or call.func.id in _MODULE_ALIASES:
         return None
+    if _is_callback_call_name(call.func.id, local_function_signatures):
+        return None
+    if call.func.id in {"bytes", "bytearray"}:
+        return None
     current_seed = call.args[0]
     step_names = [_render_function_name(call.func.id)]
     while isinstance(current_seed, ast.Call):
@@ -15674,10 +15685,77 @@ def _flatten_call_chain(
             return None
         if current_seed.func.id in _FROM_IMPORTS or current_seed.func.id in _MODULE_ALIASES:
             return None
+        if _is_callback_call_name(current_seed.func.id, local_function_signatures):
+            return None
+        if current_seed.func.id in {"bytes", "bytearray"}:
+            return None
         step_names.append(_render_function_name(current_seed.func.id))
         current_seed = current_seed.args[0]
     step_names.reverse()
     return current_seed, step_names
+
+
+def _rendered_call_function_name(function_id: str, expression: ast.Call) -> str:
+    if (function_id == "type"
+            and len(expression.args) == 3
+            and not expression.keywords):
+        return "class from parts"
+    if (function_id in {"max", "min"}
+            and len(expression.args) == 1
+            and not any(isinstance(argument, ast.Starred)
+                        for argument in expression.args)
+            and not any(keyword.arg is not None and keyword.arg != "key"
+                        for keyword in expression.keywords)):
+        return "largest of list" if function_id == "max" else "smallest of list"
+    if (function_id == "round"
+            and len(expression.args) == 2
+            and not expression.keywords
+            and not any(isinstance(argument, ast.Starred)
+                        for argument in expression.args)):
+        return "round number places"
+    if function_id == "bytes" and not expression.keywords:
+        if not expression.args:
+            return "empty bytes"
+        if len(expression.args) == 1 and not isinstance(expression.args[0], ast.Starred):
+            return "bytes value"
+    if function_id == "bytearray" and not expression.keywords:
+        if not expression.args:
+            return "new byte array"
+        if len(expression.args) == 1 and not isinstance(expression.args[0], ast.Starred):
+            return "bytearray from"
+    return _render_function_name(function_id)
+
+
+def _render_module_getattr_expression(
+    expression: ast.Call,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> str | None:
+    if not isinstance(expression.func, ast.Name) or expression.func.id != "getattr":
+        return None
+    if expression.keywords or len(expression.args) not in (2, 3):
+        return None
+    module_path = _imported_module_path(expression.args[0])
+    if module_path is None:
+        return None
+    attribute_node = expression.args[1]
+    if not (isinstance(attribute_node, ast.Constant)
+            and isinstance(attribute_node.value, str)):
+        return None
+    if len(expression.args) == 2:
+        return (
+            "module attribute using " + json.dumps(module_path)
+            + " and " + json.dumps(attribute_node.value)
+        )
+    rendered_default = _render_expression(
+        expression.args[2], local_function_signatures
+    )
+    if rendered_default is None or _has_nesting_hazard(rendered_default):
+        return None
+    return (
+        "module attribute or using " + json.dumps(module_path)
+        + ", " + json.dumps(attribute_node.value)
+        + ", and " + rendered_default
+    )
 
 
 def _render_function_name(name: str) -> str:
@@ -17151,6 +17229,31 @@ def _apply_local_keyword_defaults_with_prelude(
         len(expanded) < signature.required_positional_count
     ):
         return expanded
+    positional_provided = max(0, len(rendered_args) - len(provided_names))
+    for default_offset, positional_default in enumerate(signature.default_values):
+        parameter_index = signature.required_positional_count + default_offset
+        if parameter_index >= len(signature.parameter_names):
+            break
+        if parameter_index < positional_provided:
+            continue
+        parameter_name = signature.parameter_names[parameter_index]
+        if parameter_name in provided_names:
+            continue
+        lowered_default = _render_expression_with_prelude(
+            statement=statement,
+            expression=positional_default,
+            prefix=prefix,
+            indent=indent,
+            in_function=in_function,
+            local_function_signatures=local_function_signatures,
+        )
+        if lowered_default is None:
+            return None
+        default_prelude, default_text = lowered_default
+        prelude.extend(default_prelude)
+        default_temp = f"__ct_arg_{line}_{col}_p{parameter_name}"
+        prelude.append(f"{prefix}Set {default_temp} to {default_text}.")
+        expanded.append(f"{parameter_name} as {default_temp}")
     for name, default in signature.keyword_defaults:
         if name in provided_names:
             continue
@@ -17184,6 +17287,22 @@ def _apply_local_keyword_defaults(
         len(expanded) < signature.required_positional_count
     ):
         return expanded
+    positional_provided = max(0, len(rendered_args) - len(provided_names))
+    for default_offset, positional_default in enumerate(signature.default_values):
+        parameter_index = signature.required_positional_count + default_offset
+        if parameter_index >= len(signature.parameter_names):
+            break
+        if parameter_index < positional_provided:
+            continue
+        parameter_name = signature.parameter_names[parameter_index]
+        if parameter_name in provided_names:
+            continue
+        rendered_default = _render_expression(
+            positional_default, local_function_signatures
+        )
+        if rendered_default is None:
+            return None
+        expanded.append(f"{parameter_name} as {rendered_default}")
     for name, default in signature.keyword_defaults:
         if name in provided_names:
             continue
