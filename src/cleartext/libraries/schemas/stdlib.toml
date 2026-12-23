@@ -611,6 +611,14 @@ def _ct_object_id(value):
     return id(value)
 
 
+def _ct_largest_of_list_default(items, default):
+    return max(items, default=default)
+
+
+def _ct_smallest_of_list_default(items, default):
+    return min(items, default=default)
+
+
 def _ct_round_places(value, places):
     return round(value, places)
 
@@ -8232,3 +8240,28 @@ symbol_name = "stdlib.iterate"
 parameter_types = ["unknown"]
 return_type = "iterable[unknown]"
 python_expression = "_ct_iterate({arg0})"
+
+
+[[functions]]
+source_name = "largest of list default"
+category = "module story"
+concepts = ["python max over an iterable with default"]
+keywords = ["max", "largest", "list", "default"]
+examples = ["Set top to largest of list default using items and default as 0."]
+symbol_name = "stdlib.largest_of_list_default"
+parameter_names = ["items", "default"]
+parameter_types = ["iterable[unknown]", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_largest_of_list_default({arg0}, {arg1})"
+
+[[functions]]
+source_name = "smallest of list default"
+category = "module story"
+concepts = ["python min over an iterable with default"]
+keywords = ["min", "smallest", "list", "default"]
+examples = ["Set low to smallest of list default using items and default as 0."]
+symbol_name = "stdlib.smallest_of_list_default"
+parameter_names = ["items", "default"]
+parameter_types = ["iterable[unknown]", "unknown"]
+return_type = "unknown"
+python_expression = "_ct_smallest_of_list_default({arg0}, {arg1})"

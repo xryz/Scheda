@@ -5723,6 +5723,29 @@ def _inject_finally_exits(
     return result
 
 
+def _typing_only_alias_expression(node: ast.expr) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in _TYPING_ONLY_NAMES
+    if isinstance(node, ast.Attribute):
+        return (
+            isinstance(node.value, ast.Name)
+            and node.value.id in {"typing", "typing_extensions"}
+        )
+    if isinstance(node, ast.Subscript):
+        if (isinstance(node.value, ast.Name)
+                and node.value.id in _TYPING_LITERAL_NAMES):
+            return False
+        return _typing_only_alias_expression(node.value)
+    if isinstance(node, ast.Call):
+        return _typing_only_alias_expression(node.func)
+    if isinstance(node, ast.BinOp):
+        return (
+            _typing_only_alias_expression(node.left)
+            or _typing_only_alias_expression(node.right)
+        )
+    return False
+
+
 def _is_typing_only_alias_statement(statement: ast.stmt) -> bool:
     if isinstance(statement, ast.Assign):
         if not statement.targets or not all(
@@ -5736,17 +5759,7 @@ def _is_typing_only_alias_statement(statement: ast.stmt) -> bool:
         value = statement.value
     else:
         return False
-    for node in ast.walk(value):
-        if (isinstance(node, ast.Subscript)
-                and isinstance(node.value, ast.Name)
-                and node.value.id in _TYPING_LITERAL_NAMES):
-            return False
-        if isinstance(node, ast.Name) and node.id in _TYPING_ONLY_NAMES:
-            return True
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            if node.value.id in {"typing", "typing_extensions"}:
-                return True
-    return False
+    return _typing_only_alias_expression(value)
 
 
 def _inject_for_else_break_flags(statements: list[ast.stmt], flag_name: str) -> list[ast.stmt]:
@@ -15927,10 +15940,15 @@ def _rendered_call_function_name(function_id: str, expression: ast.Call) -> str:
     if (function_id in {"max", "min"}
             and len(expression.args) == 1
             and not any(isinstance(argument, ast.Starred)
-                        for argument in expression.args)
-            and not any(keyword.arg is not None and keyword.arg != "key"
-                        for keyword in expression.keywords)):
-        return "largest of list" if function_id == "max" else "smallest of list"
+                        for argument in expression.args)):
+        keyword_names = [keyword.arg for keyword in expression.keywords]
+        if keyword_names == ["default"]:
+            return (
+                "largest of list default" if function_id == "max"
+                else "smallest of list default"
+            )
+        if not any(name is not None and name != "key" for name in keyword_names):
+            return "largest of list" if function_id == "max" else "smallest of list"
     if (function_id == "round"
             and len(expression.args) == 2
             and not expression.keywords

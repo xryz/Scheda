@@ -7447,3 +7447,23 @@ def test_transpile_python_source_lowers_dynamic_loop_sources_and_hoists_constant
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == ["later", ["a", "b", "x", "y"]]
+
+
+def test_transpile_python_source_keeps_runtime_typing_name_assignments_and_max_default() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from collections.abc import Mapping\n"
+        "def run():\n"
+        "    x = {\"a\": 1}\n"
+        "    a = isinstance(x, Mapping)\n"
+        "    b = x.get(\"a\") if isinstance(x, Mapping) else None\n"
+        "    return [a, b, max([], default=0), min([], default=5)]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Set a to is instance of using x" in result.cleartext
+    assert "largest of list default" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [True, 1, 0, 5]
