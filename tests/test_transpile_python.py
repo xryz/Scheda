@@ -7696,3 +7696,55 @@ def test_transpile_python_source_lowers_method_keyword_defaults() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == ["m", None, "alt"]
+
+
+def test_transpile_python_source_calls_callback_parameter_shadowing_function_name() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def other():\n"
+        "    def build(value):\n"
+        "        return value + 1\n"
+        "    return build(5)\n"
+        "\n"
+        "\n"
+        "def apply(build, values):\n"
+        "    return build(values)\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return [other(), apply(len, [1, 2, 3])]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [6, 3]
+
+
+def test_transpile_python_source_checks_builtin_type_and_datetime_values() -> None:
+    from datetime import datetime
+
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from datetime import datetime\n"
+        "\n"
+        "\n"
+        "class Marker:\n"
+        "    pass\n"
+        "\n"
+        "\n"
+        "def check(value):\n"
+        "    return isinstance(value, datetime)\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return [isinstance(Marker, type), isinstance(\"x\", object), check(None)]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [True, True, False]
+    assert namespace["check"](datetime(2020, 1, 1)) is True

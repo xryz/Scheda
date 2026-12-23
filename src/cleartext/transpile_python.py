@@ -9504,6 +9504,9 @@ def _render_expression(
             return "modulename"
         if expression.id == "__file__":
             return "module file path"
+        if (expression.id in _MODULE_ALIASES
+                and _MODULE_ALIASES[expression.id] == "datetime"):
+            return 'module attribute using "datetime" and "datetime"'
         if expression.id in _FROM_IMPORTS:
             from_module, from_attribute = _FROM_IMPORTS[expression.id]
             if from_module == "errno":
@@ -9523,7 +9526,9 @@ def _render_expression(
         if (expression.id in _BUILTIN_VALUE_HELPERS
                 and expression.id not in _ASSIGNED_NAMES):
             return _builtin_callback_reference(expression.id)
-        if expression.id in local_function_signatures:
+        if (expression.id in local_function_signatures
+                and expression.id not in _ASSIGNED_NAMES
+                and expression.id not in _PARAMETER_NAMES):
             return f"callback {_cleartext_function_name(expression.id)}"
         if expression.id in _ACTIVE_CELL_NAMES:
             return f"item at using {expression.id} and 0"
@@ -15839,6 +15844,8 @@ def _is_callback_call_name(
     name: str,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> bool:
+    if name in _PARAMETER_NAMES:
+        return True
     if name in local_function_signatures:
         return False
     if name in _FUNCTION_NAME_MAP or name in _BUILTIN_VALUE_HELPERS:
@@ -18358,6 +18365,8 @@ def _single_isinstance_helper(type_node: ast.expr) -> str | None:
         helper = _isinstance_helper_name_for(type_node.id)
         if helper is not None:
             return helper
+        if type_node.id in _BUILTIN_CLASS_BASES:
+            return f"__isinstance__:{type_node.id}"
         runtime_type = _RUNTIME_ISINSTANCE_TYPES.get(type_node.id)
         if runtime_type is not None:
             return f"__isinstance__:{runtime_type}"

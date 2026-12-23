@@ -343,10 +343,18 @@ def _resolve_program_modules(
             and function.name not in resolved_module.exported_function_names
             and not function.name.startswith("__ct")
         }
-        if duplicate_names:
+        duplicate_value_names = {
+            value.name
+            for value in resolved_values
+            if value.name in known_values
+            and known_values[value.name] != value
+            and value.name not in resolved_module.exported_function_names
+        }
+        if duplicate_names or duplicate_value_names:
             module_slug = resolved_module.module_name.replace(".", "_")
             duplicate_renames = {
-                name: f"__ct_dup_{module_slug}_{name}" for name in duplicate_names
+                name: f"__ct_dup_{module_slug}_{name}"
+                for name in (duplicate_names | duplicate_value_names)
             }
             resolved_functions = [
                 replace(
@@ -398,7 +406,13 @@ def _resolve_program_modules(
                 )
             known_classes[class_def.name] = class_def
             imported_statements.append(class_def)
+        module_value_names_seen: set[str] = set()
         for value in resolved_values:
+            if value.name in module_value_names_seen:
+                known_values[value.name] = value
+                imported_statements.append(value)
+                continue
+            module_value_names_seen.add(value.name)
             existing_value = known_values.get(value.name)
             if existing_value is not None:
                 if existing_value == value:
@@ -529,7 +543,13 @@ def _resolve_module_path(
                 )
             known_classes[class_def.name] = class_def
             imported_statements.append(class_def)
+        nested_value_names_seen: set[str] = set()
         for value in nested_module.values:
+            if value.name in nested_value_names_seen:
+                known_values[value.name] = value
+                imported_statements.append(value)
+                continue
+            nested_value_names_seen.add(value.name)
             existing_value = known_values.get(value.name)
             if existing_value is not None:
                 if existing_value == value:
@@ -604,10 +624,16 @@ def _resolve_module_path(
             )
         exported_names.append(export.function_name)
 
+    value_statement_groups: dict[str, list[nodes.SetStatement]] = {}
+    for value_statement in merged_module.statements:
+        if isinstance(value_statement, nodes.SetStatement):
+            value_statement_groups.setdefault(value_statement.name, []).append(
+                value_statement
+            )
     reachable = _collect_reachable_module_functions(
         local_functions,
         local_classes,
-        local_values,
+        value_statement_groups,
         exported_names,
     )
     selected_statements = _order_module_statements(
@@ -680,7 +706,7 @@ def _using_key(using: nodes.Using) -> str:
 def _collect_reachable_module_functions(
     functions: dict[str, nodes.FunctionDef],
     classes: dict[str, nodes.ClassDef] | None = None,
-    values: dict[str, nodes.SetStatement] | None = None,
+    values: dict[str, object] | None = None,
     exported_names: list[str] | None = None,
 ) -> set[str]:
     class_defs = classes or {}
@@ -701,9 +727,12 @@ def _collect_reachable_module_functions(
         elif current in class_defs:
             referenced = _collect_class_references(class_defs[current])
         elif current in value_statements:
-            _collect_called_names_in_expression(
-                value_statements[current].expression, referenced
-            )
+            value_entry = value_statements[current]
+            value_list = value_entry if isinstance(value_entry, list) else [value_entry]
+            for value_statement in value_list:
+                _collect_called_names_in_expression(
+                    value_statement.expression, referenced
+                )
         else:
             continue
         for called_name in referenced:
@@ -1328,7 +1357,7 @@ def _rewrite_statement_call_names(
 ) -> nodes.Statement:
     if isinstance(statement, nodes.SetStatement):
         return nodes.SetStatement(
-            name=statement.name,
+            name=rewrite_map.get(statement.name, statement.name),
             expression=_rewrite_expression_call_names(
                 statement.expression, rewrite_map, local_function_names
             ),
@@ -1631,6 +1660,13 @@ def _rewrite_expression_call_names(
             argument_names=list(expression.argument_names),
             span=expression.span,
         )
+    if isinstance(expression, nodes.Identifier):
+        target_name = expression.name
+        if target_name in rewrite_map:
+            return nodes.Identifier(
+                name=rewrite_map[target_name], span=expression.span
+            )
+        return expression
     if isinstance(expression, nodes.FunctionReference):
         target_name = expression.source_name
         if target_name in rewrite_map:
