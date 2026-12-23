@@ -43,6 +43,7 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "type": "class of",
     "callable": "is callable",
     "divmod": "quotient and remainder",
+    "id": "object id",
 }
 
 _ISINSTANCE_HELPERS: dict[str, str] = {
@@ -2622,7 +2623,7 @@ def transpile_python_source(
             and any(isinstance(argument, ast.Starred) for argument in name_node.args))
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
-            and (name_node.func.id in {"callable", "divmod", "bytes", "bytearray"}
+            and (name_node.func.id in {"callable", "divmod", "id", "bytes", "bytearray"}
                  or (name_node.func.id in {"max", "min"}
                      and len(name_node.args) == 1)
                  or (name_node.func.id == "round" and len(name_node.args) == 2)
@@ -9005,6 +9006,13 @@ def _render_expression(
     if isinstance(expression, ast.Attribute):
         if (isinstance(expression.value, ast.Name)
                 and expression.value.id == "self"
+                and expression.attr in _RENDERING_CLASS_METHODS):
+            return (
+                "bound method using self and "
+                + json.dumps(expression.attr)
+            )
+        if (isinstance(expression.value, ast.Name)
+                and expression.value.id == "self"
                 and expression.attr not in _RENDERING_CLASS_FIELDS
                 and expression.attr not in _RENDERING_CLASS_METHODS):
             return (
@@ -11610,6 +11618,13 @@ def _render_expression_with_prelude(
             return None
         return lines, temp
     if isinstance(expression, ast.Attribute):
+        if (isinstance(expression.value, ast.Name)
+                and expression.value.id == "self"
+                and expression.attr in _RENDERING_CLASS_METHODS):
+            return prelude, (
+                "bound method using self and "
+                + json.dumps(expression.attr)
+            )
         if (isinstance(expression.value, ast.Name)
                 and expression.value.id == "self"
                 and expression.attr not in _RENDERING_CLASS_FIELDS

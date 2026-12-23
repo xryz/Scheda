@@ -7373,3 +7373,26 @@ def test_transpile_python_source_lowers_compile_helpers_class_properties_and_def
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [1.23, None, "function", b"Ab", 2, "3!", True]
+
+
+def test_transpile_python_source_lowers_bound_method_references_and_object_id() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Worker:\n"
+        "    def _run(self):\n"
+        "        return 7\n"
+        "    def get(self):\n"
+        "        cb = self._run\n"
+        "        return cb()\n"
+        "def run():\n"
+        "    w = Worker()\n"
+        "    return [w.get(), id(w) > 0]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert 'bound method using self and "_run"' in result.cleartext
+    assert "object id using w" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [7, True]

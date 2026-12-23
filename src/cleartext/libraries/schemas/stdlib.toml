@@ -594,8 +594,17 @@ def _ct_class_choose(items):
     return when_true if condition else when_false
 
 
+def _ct_bound_method(value, name):
+    import operator
+    return operator.methodcaller(str(name), *[]) if False else getattr(value, str(name))
+
+
 def _ct_is_callable(value):
     return callable(value)
+
+
+def _ct_object_id(value):
+    return id(value)
 
 
 def _ct_round_places(value, places):
@@ -8183,3 +8192,27 @@ symbol_name = "stdlib.module_attribute_or"
 parameter_types = ["string", "string", "unknown"]
 return_type = "unknown"
 python_expression = "_ct_module_attribute_or({arg0}, {arg1}, {arg2})"
+
+
+[[functions]]
+source_name = "bound method"
+category = "module story"
+concepts = ["python bound method reference as callback"]
+keywords = ["method", "callback", "bound", "reference"]
+examples = ["Set cb to bound method using self and \"_run\"."]
+symbol_name = "stdlib.bound_method"
+parameter_types = ["unknown", "string"]
+return_type = "unknown"
+python_expression = "_ct_bound_method({arg0}, {arg1})"
+
+
+[[functions]]
+source_name = "object id"
+category = "module story"
+concepts = ["python object identity number"]
+keywords = ["id", "identity", "object"]
+examples = ["Set number to object id using value."]
+symbol_name = "stdlib.object_id"
+parameter_types = ["unknown"]
+return_type = "integer"
+python_expression = "_ct_object_id({arg0})"
