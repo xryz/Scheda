@@ -7842,3 +7842,21 @@ def test_transpile_python_source_passes_nested_function_despite_parameter_name_c
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["outer"]("ok") == "ok"
+
+
+def test_transpile_python_source_allows_forward_nested_function_calls() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def outer():\n"
+        "    def first():\n"
+        "        return second()\n"
+        "    def second():\n"
+        "        return 7\n"
+        "    return first()\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["outer"]() == 7

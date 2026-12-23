@@ -1582,15 +1582,23 @@ def _path_iterable_expression(node: ast.expr) -> bool:
 
 def _path_like_expression(node: ast.expr) -> bool:
     if isinstance(node, ast.IfExp):
+        if isinstance(node.orelse, ast.Constant) and node.orelse.value is None:
+            return _path_like_expression(node.body)
         return _path_like_expression(node.body) and _path_like_expression(node.orelse)
     if isinstance(node, ast.Name):
         return node.id in _PATH_NAMES
     if isinstance(node, ast.Call):
         func = node.func
         if isinstance(func, ast.Name):
+            if (func.id == "next" and node.args
+                    and _path_iterable_expression(node.args[0])):
+                return True
             return (_FROM_IMPORTS.get(func.id) in _PATH_CLASS_KEYS
-                    or func.id in _PATH_NAMES)
+                    or func.id in _PATH_NAMES
+                    or func.id.endswith(("_path", "_dir", "_home")))
         if isinstance(func, ast.Attribute):
+            if func.attr.endswith(("_path", "_dir", "_home")):
+                return True
             if isinstance(func.value, ast.Name):
                 if _FROM_IMPORTS.get(func.value.id) in _PATH_CLASS_KEYS:
                     return func.attr in {"home", "cwd"}
@@ -3718,6 +3726,8 @@ _BUILTIN_EXCEPTION_BASES = frozenset({
     "FloatingPointError", "MemoryError", "ReferenceError", "SyntaxError",
     "IndentationError", "TabError", "SystemError", "RecursionError",
     "StopAsyncIteration", "ExceptionGroup", "BaseExceptionGroup",
+    "ProcessLookupError", "ChildProcessError", "ConnectionAbortedError",
+    "ConnectionRefusedError", "ConnectionResetError", "FileExistsError",
 })
 
 
@@ -10968,6 +10978,16 @@ def _render_expression(
             if (function_id == "iter" and len(rendered_args) == 2
                     and not expression.keywords):
                 function_name = "iterator from with sentinel"
+            if (function_id == "enumerate"
+                    and not expression.args == []
+                    and [keyword.arg for keyword in expression.keywords] == ["start"]):
+                function_name = "indexed items from"
+                rendered_args = [
+                    rendered_argument.partition(" as ")[2]
+                    if rendered_argument.startswith("start as ")
+                    else rendered_argument
+                    for rendered_argument in rendered_args
+                ]
             if function_id == "property":
                 if len(rendered_args) >= 4:
                     function_name = "make property using getter setter deleter and doc"
@@ -15029,6 +15049,16 @@ def _render_expression_with_prelude(
             if (function_id == "iter" and len(rendered_args) == 2
                     and not expression.keywords):
                 function_name = "iterator from with sentinel"
+            if (function_id == "enumerate"
+                    and not expression.args == []
+                    and [keyword.arg for keyword in expression.keywords] == ["start"]):
+                function_name = "indexed items from"
+                rendered_args = [
+                    rendered_argument.partition(" as ")[2]
+                    if rendered_argument.startswith("start as ")
+                    else rendered_argument
+                    for rendered_argument in rendered_args
+                ]
             if function_id == "property":
                 if len(rendered_args) >= 4:
                     function_name = "make property using getter setter deleter and doc"
@@ -18720,6 +18750,17 @@ def _render_string_method_call(
         return f"strip text prefix using {receiver} and {rendered_args[0]}"
     if method_name == "removesuffix" and len(rendered_args) == 1:
         return f"strip text suffix using {receiver} and {rendered_args[0]}"
+    if method_name == "format_map" and len(rendered_args) == 1:
+        return f"format text map using {receiver} and {rendered_args[0]}"
+    if method_name == "decode" and not rendered_args:
+        return f"decode bytes using {receiver}"
+    if method_name == "decode" and len(rendered_args) == 1:
+        return f"decode bytes with encoding using {receiver} and {rendered_args[0]}"
+    if method_name == "decode" and len(rendered_args) == 2:
+        return (
+            f"decode bytes with errors using {receiver}, {rendered_args[0]}, "
+            f"and {rendered_args[1]}"
+        )
     return None
 
 

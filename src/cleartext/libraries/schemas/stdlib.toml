@@ -1041,9 +1041,9 @@ concepts = ["exit status", "process exit"]
 keywords = ["finish", "exit", "status", "code"]
 examples = ["Set never to finish with status using 0."]
 symbol_name = "stdlib.finish_with_status"
-parameter_types = ["integer"]
+parameter_types = ["unknown"]
 return_type = "unknown"
-python_expression = '(_ for _ in ()).throw(SystemExit(int({arg0})))'
+python_expression = '(_ for _ in ()).throw(SystemExit({arg0}))'
 
 
 # --- CodexOS lane ledger, group 2 (2026-12-18): binary bytes and fixed-width helpers ---

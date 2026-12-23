@@ -532,7 +532,7 @@ concepts = ["map insert", "new map"]
 keywords = ["map", "insert", "set key"]
 examples = ["Set m to map with using m and \"k\" and 1."]
 symbol_name = "reverse.map_with"
-parameter_types = ["object", "string", "unknown"]
+parameter_types = ["unknown", "unknown", "unknown"]
 return_type = "object"
 python_expression = '{**{arg0}, {arg1}: {arg2}}'
 
@@ -587,7 +587,7 @@ concepts = ["in place map store"]
 keywords = ["update", "put", "map"]
 examples = ["Set m to map put using m and \"k\" and 1."]
 symbol_name = "reverse.map_put"
-parameter_types = ["object", "string", "unknown"]
+parameter_types = ["unknown", "unknown", "unknown"]
 return_type = "object"
 python_expression = '({arg0}).update({ {arg1}: {arg2} }) or ({arg0})'
 
@@ -2092,3 +2092,49 @@ parameter_names = ["getter", "setter", "deleter", "doc"]
 parameter_types = ["unknown", "unknown", "unknown", "unknown"]
 return_type = "object"
 python_expression = "property({arg0}, {arg1}, {arg2}, doc={arg3})"
+
+
+[[functions]]
+source_name = "format text map"
+category = "text"
+concepts = ["python str.format_map with mapping"]
+keywords = ["format", "format_map", "template", "mapping"]
+examples = ["Set out to format text map using template and fields."]
+symbol_name = "reverse.format_text_map"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = "({arg0}).format_map({arg1})"
+
+
+[[functions]]
+source_name = "decode bytes"
+category = "bytes"
+concepts = ["decode bytes using default encoding"]
+keywords = ["decode", "bytes", "utf-8"]
+examples = ["Set text to decode bytes using raw."]
+symbol_name = "reverse.decode_bytes"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "({arg0}).decode()"
+
+[[functions]]
+source_name = "decode bytes with encoding"
+category = "bytes"
+concepts = ["decode bytes with encoding"]
+keywords = ["decode", "bytes", "encoding"]
+examples = ["Set text to decode bytes using raw and \"utf-8\"."]
+symbol_name = "reverse.decode_bytes_encoding"
+parameter_types = ["unknown", "unknown"]
+return_type = "string"
+python_expression = "({arg0}).decode({arg1})"
+
+[[functions]]
+source_name = "decode bytes with errors"
+category = "bytes"
+concepts = ["decode bytes with encoding and errors"]
+keywords = ["decode", "bytes", "encoding", "errors"]
+examples = ["Set text to decode bytes with errors using raw, \"utf-8\", and \"replace\"."]
+symbol_name = "reverse.decode_bytes_encoding_errors"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "string"
+python_expression = "({arg0}).decode({arg1}, {arg2})"

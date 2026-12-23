@@ -693,6 +693,18 @@ class TypeChecker:
             )
             for local_name in _collect_function_local_names(statement.body):
                 local_env.setdefault(local_name, "unknown")
+            for nested_statement in statement.body:
+                if (isinstance(nested_statement, nodes.FunctionDef)
+                        and nested_statement.name not in functions):
+                    nested_expects = nested_statement.expects
+                    functions[nested_statement.name] = FunctionSignature(
+                        name=nested_statement.name,
+                        symbol_name=nested_statement.python_name,
+                        parameter_names=[expect.name for expect in nested_expects],
+                        parameter_types=[expect.type_name for expect in nested_expects],
+                        required_parameter_count=len(nested_expects),
+                        return_type="unknown",
+                    )
             return_types: list[str] = []
             for body_statement in statement.body:
                 current_return = self._check_statement(
@@ -1114,8 +1126,10 @@ class TypeChecker:
                 )
             dynamic_method_target = (
                 collection_type in OBJECT_LIKE_TYPE_NAMES
-                | {"unknown", "map", "list", "set", "tuple", "bytes", "bytearray"}
+                | {"unknown", "map", "list", "set", "tuple", "bytes", "bytearray", "path"}
                 or collection_type.startswith("iterable[")
+                or (collection_type == "string"
+                    and expression.method_name in {"split", "mkdir", "write_bytes", "format"})
             )
             if not dynamic_method_target:
                 raise type_error(
@@ -1421,6 +1435,8 @@ def _is_assignable(expected: str, actual: str) -> bool:
     if expected == actual:
         return True
     if expected == "number" and _is_number(actual):
+        return True
+    if expected == "integer" and _is_number(actual):
         return True
     if expected == "byte" and actual in {"byte", "integer"}:
         return True
