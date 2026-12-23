@@ -2890,6 +2890,17 @@ def _module_export_lines(
 ) -> list[str]:
     kinds = _module_kinds(path)
     export_lines: list[str] = []
+    if not requested:
+        # Side-effect import: ClearText modules must export something.
+        for name, kind in kinds.items():
+            if kind == "function":
+                requested = [name]
+                break
+        if not requested:
+            for name, kind in kinds.items():
+                if kind == "value":
+                    requested = [name]
+                    break
     for name in requested:
         kind = kinds.get(name)
         if kind == "function":
@@ -6264,7 +6275,7 @@ def _render_statement(
                 expression = value_temp
             if collection_name in _ACTIVE_CELL_NAMES and isinstance(
                 target.value, ast.Name
-            ) and _ACTIVE_CELL_NAMES and collection_name in _CELL_NAMES:
+            ):
                 cell_base = f"__ct_cell_base_{statement.lineno}_{statement.col_offset}"
                 cell_lines = [
                     *prelude,
@@ -10550,7 +10561,7 @@ def _augassign_word(operator: ast.operator) -> str | None:
     ):
         basic = {
             ast.Add: "plus", ast.Sub: "minus", ast.Mult: "times", ast.Div: "divided by",
-            ast.Mod: "remainder", ast.FloorDiv: "floor divide", ast.Pow: "power of",
+            ast.Mod: "modulo", ast.FloorDiv: "floor divide", ast.Pow: "power of",
             ast.BitAnd: "bitwise and", ast.BitOr: "bitwise or",
             ast.BitXor: "bitwise xor", ast.LShift: "shift left",
             ast.RShift: "shift right",
@@ -11929,7 +11940,7 @@ def _render_expression_with_prelude(
     if isinstance(expression, ast.BinOp):
         op_names = {
             ast.Add: "plus", ast.Sub: "minus", ast.Mult: "times", ast.Div: "divided by",
-            ast.Mod: "remainder",
+            ast.Mod: "modulo",
             ast.FloorDiv: "floor divide",
             ast.Pow: "power of",
             ast.BitAnd: "bitwise and",
@@ -13642,6 +13653,93 @@ def _render_expression_with_prelude(
                             "{" + ", ".join(import_option_entries) + "}",
                         ])
                     )
+            if (function_id == "sorted" and expression.keywords
+                    and len(expression.args) == 1
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)
+                    and all(keyword.arg in {"key", "reverse"}
+                            for keyword in expression.keywords)):
+                sorted_reverse = False
+                sorted_key_node: ast.expr | None = None
+                sorted_ok = True
+                for sorted_keyword in expression.keywords:
+                    if sorted_keyword.arg == "reverse":
+                        sorted_flag = sorted_keyword.value
+                        if not (isinstance(sorted_flag, ast.Constant)
+                                and isinstance(sorted_flag.value, bool)):
+                            sorted_ok = False
+                            break
+                        sorted_reverse = sorted_flag.value
+                    else:
+                        sorted_key_node = sorted_keyword.value
+                if sorted_ok:
+                    lowered_sorted_items = _render_expression_with_prelude(
+                        statement=statement, expression=expression.args[0],
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_sorted_items is None:
+                        return None
+                    sorted_items_prelude, sorted_items_text = lowered_sorted_items
+                    prelude.extend(sorted_items_prelude)
+                    if _has_nesting_hazard(sorted_items_text):
+                        sorted_items_temp = f"__ct_arg_{line}_{col}_so0"
+                        prelude.append(
+                            f"{prefix}Set {sorted_items_temp} to {sorted_items_text}."
+                        )
+                        sorted_items_text = sorted_items_temp
+                    if sorted_key_node is not None:
+                        sorted_key_target = sorted_key_node
+                        if isinstance(sorted_key_target, ast.Attribute):
+                            sorted_key_target = (
+                                _bound_method_lambda(sorted_key_target)
+                                or sorted_key_target
+                            )
+                        if isinstance(sorted_key_target, ast.Lambda):
+                            direct_key_text = _render_expression(
+                                sorted_key_target, local_function_signatures
+                            )
+                            if direct_key_text is not None:
+                                sorted_key_text = direct_key_text
+                            else:
+                                lowered_sorted_key = _render_expression_with_prelude(
+                                    statement=statement, expression=sorted_key_target,
+                                    prefix=prefix, indent=indent, in_function=in_function,
+                                    local_function_signatures=local_function_signatures,
+                                )
+                                if lowered_sorted_key is None:
+                                    return None
+                                sorted_key_prelude, sorted_key_text = lowered_sorted_key
+                                prelude.extend(sorted_key_prelude)
+                        else:
+                            lowered_sorted_key = _render_expression_with_prelude(
+                                statement=statement, expression=sorted_key_target,
+                                prefix=prefix, indent=indent, in_function=in_function,
+                                local_function_signatures=local_function_signatures,
+                            )
+                            if lowered_sorted_key is None:
+                                return None
+                            sorted_key_prelude, sorted_key_text = lowered_sorted_key
+                            prelude.extend(sorted_key_prelude)
+                        if _has_nesting_hazard(sorted_key_text):
+                            sorted_key_temp = f"__ct_arg_{line}_{col}_so1"
+                            prelude.append(
+                                f"{prefix}Set {sorted_key_temp} to {sorted_key_text}."
+                            )
+                            sorted_key_text = sorted_key_temp
+                        sorted_helper = (
+                            "sorted items descending by" if sorted_reverse
+                            else "sorted items by"
+                        )
+                        return prelude, (
+                            f"{sorted_helper} using {sorted_items_text}, "
+                            f"and {sorted_key_text}"
+                        )
+                    sorted_helper = (
+                        "sorted items descending" if sorted_reverse
+                        else "sorted items"
+                    )
+                    return prelude, f"{sorted_helper} using {sorted_items_text}"
             if (function_id == "input" and not expression.keywords
                     and len(expression.args) <= 1
                     and not any(isinstance(argument, ast.Starred)
@@ -17626,6 +17724,10 @@ def _render_string_method_call(
             f"split text from right limited using {receiver} and {rendered_args[0]} "
             f"and {rendered_args[1]}"
         )
+    if method_name == "partition" and len(rendered_args) == 1:
+        return f"partition text using {receiver} and {rendered_args[0]}"
+    if method_name == "rpartition" and len(rendered_args) == 1:
+        return f"partition text from right using {receiver} and {rendered_args[0]}"
     if method_name == "replace" and len(rendered_args) == 2:
         return (
             f"replace text using {receiver} and {rendered_args[0]} and {rendered_args[1]}"
@@ -17645,6 +17747,8 @@ def _render_string_method_call(
         )
     if method_name == "index" and len(rendered_args) == 1:
         return f"index of item using {receiver} and {rendered_args[0]}"
+    if method_name == "isprintable" and not rendered_args:
+        return f"text is printable using {receiver}"
     if method_name == "removeprefix" and len(rendered_args) == 1:
         return f"strip text prefix using {receiver} and {rendered_args[0]}"
     if method_name == "removesuffix" and len(rendered_args) == 1:

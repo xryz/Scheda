@@ -620,7 +620,7 @@ class TypeChecker:
         if isinstance(statement, nodes.RepeatStatement):
             collection_type = self._check_expression(statement.collection, env, functions)
             if (not statement.is_async
-                    and collection_type != "unknown"
+                    and collection_type not in {"unknown", "string"}
                     and not _is_iterable(collection_type)):
                 raise type_error(
                     "`Repeat` requires a loop source with an explicit iterable contract.",
@@ -629,7 +629,10 @@ class TypeChecker:
             loop_env = env.copy()
             loop_env[statement.item_name] = (
                 "unknown" if statement.is_async
-                else (_iterable_item_type(collection_type) or "unknown")
+                else (
+                    "string" if collection_type == "string"
+                    else (_iterable_item_type(collection_type) or "unknown")
+                )
             )
             return_types: list[str] = []
             for child in statement.body:
@@ -1022,6 +1025,24 @@ class TypeChecker:
                         and (left in STRING_LIKE_TYPE_NAMES
                              or right in STRING_LIKE_TYPE_NAMES)):
                     return self._remember_expression_type(expression, "string")
+                if (expression.operator == "+"
+                        and _is_iterable(left) and _is_iterable(right)):
+                    left_item = _iterable_item_type(left)
+                    right_item = _iterable_item_type(right)
+                    if left_item is not None and right_item is not None:
+                        if not _types_compatible(left_item, right_item):
+                            raise type_error(
+                                "Arithmetic expressions require numbers.",
+                                expression.span,
+                            )
+                        merged_item = (
+                            left_item if left_item == right_item else "unknown"
+                        )
+                        return self._remember_expression_type(
+                            expression, f"iterable[{merged_item}]"
+                        )
+                if "unknown" in {left, right}:
+                    return self._remember_expression_type(expression, "unknown")
                 if not (_is_number(left) and _is_number(right)):
                     raise type_error("Arithmetic expressions require numbers.", expression.span)
                 if "number" in {left, right}:

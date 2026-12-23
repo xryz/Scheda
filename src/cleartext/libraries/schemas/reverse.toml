@@ -730,7 +730,7 @@ keywords = ["nil", "null", "pointer"]
 examples = ["Set p to nil."]
 symbol_name = "reverse.nil"
 parameter_types = []
-return_type = "object"
+return_type = "unknown"
 python_expression = "None"
 
 
@@ -1577,3 +1577,51 @@ symbol_name = "reverse.split_lines"
 parameter_types = ["unknown"]
 return_type = "iterable[string]"
 python_expression = 'list(({arg0}).splitlines())'
+
+
+[[functions]]
+source_name = "partition text"
+category = "text"
+concepts = ["text partition at first separator"]
+keywords = ["partition", "split", "separator", "text"]
+examples = ["Set parts to partition text using text and \"=\"."]
+symbol_name = "reverse.partition_text"
+parameter_types = ["string", "string"]
+return_type = "iterable[string]"
+python_expression = "({arg0}).partition({arg1})"
+
+
+[[functions]]
+source_name = "partition text from right"
+category = "text"
+concepts = ["text partition at last separator"]
+keywords = ["rpartition", "partition", "separator", "text"]
+examples = ["Set parts to partition text from right using text and \"=\"."]
+symbol_name = "reverse.partition_text_from_right"
+parameter_types = ["string", "string"]
+return_type = "iterable[string]"
+python_expression = "({arg0}).rpartition({arg1})"
+
+
+[[functions]]
+source_name = "modulo"
+category = "arithmetic"
+concepts = ["python modulo", "sign follows divisor"]
+keywords = ["modulo", "mod", "%"]
+examples = ["Set r to modulo using a and b."]
+symbol_name = "reverse.modulo"
+parameter_types = ["number", "number"]
+return_type = "unknown"
+python_expression = "({arg0}) % ({arg1})"
+
+
+[[functions]]
+source_name = "text is printable"
+category = "text"
+concepts = ["all characters printable"]
+keywords = ["printable", "text", "check"]
+examples = ["Set ok to text is printable using ch."]
+symbol_name = "reverse.text_is_printable"
+parameter_types = ["string"]
+return_type = "boolean"
+python_expression = "({arg0}).isprintable()"

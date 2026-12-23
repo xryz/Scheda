@@ -699,7 +699,7 @@ def test_transpile_python_source_supports_extra_binary_operators() -> None:
     assert result.unsupported == ()
     assert "using reverse." in result.cleartext
     assert "floor divide using" in result.cleartext
-    assert "remainder using" in result.cleartext
+    assert "modulo using" in result.cleartext
     assert "power of using" in result.cleartext
     assert "bitwise and using" in result.cleartext
     assert "bitwise not using" in result.cleartext
@@ -1490,14 +1490,20 @@ def test_transpile_python_source_lowers_bound_method_sort_keys() -> None:
     assert "return index of item using EFFORT and __ct_bound." in result.cleartext
 
 
-def test_transpile_python_source_refuses_lambdas_that_capture_enclosing_locals() -> None:
+def test_transpile_python_source_lowers_lambdas_that_capture_enclosing_locals() -> None:
     result = transpile_python_source(
         "def build(prefix):\n"
-        "    return sorted(['b', 'a'], key=lambda value: prefix + value)\n",
+        "    return sorted(['b', 'a'], key=lambda value: prefix + value)\n"
+        "def run():\n"
+        "    return build('x')\n",
         verify=True,
     )
 
-    assert result.unsupported
+    assert result.unsupported == ()
+    assert "return prefix plus value." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["a", "b"]
     module_level = transpile_python_source(
         "_ROWS = ['b', 'a']\n"
         "\n"
@@ -3418,7 +3424,7 @@ def test_transpile_python_source_lowers_extended_augmented_assignments() -> None
     result = transpile_python_source(source, verify=True)
 
     assert result.unsupported == ()
-    assert "to remainder using x and 5" in result.cleartext
+    assert "to modulo using x and 5" in result.cleartext
     assert "to bitwise xor using a and 2" in result.cleartext
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
@@ -7396,3 +7402,20 @@ def test_transpile_python_source_lowers_bound_method_references_and_object_id() 
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [7, True]
+
+
+def test_transpile_python_source_lowers_partition_modulo_printable_and_text_loop() -> None:
+    source = (
+        "def run(text):\n"
+        "    head, sep, tail = text.rpartition(':')\n"
+        "    kept = ''.join(ch for ch in text if ch.isprintable())\n"
+        "    return [head, sep, tail, kept, 7 % 4, 7.5 % 2]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "partition text from right using" in result.cleartext
+    assert "text is printable using" in result.cleartext
+    assert "modulo using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]("a:b\tc") == ["a", ":", "b\tc", "a:bc", 3, 1.5]
