@@ -7103,3 +7103,46 @@ def test_transpile_python_source_lowers_positional_only_method_parameters() -> N
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == ["X", "ab"]
+
+
+def test_transpile_python_source_supports_dotted_dynamic_project_imports() -> None:
+    import sys
+    import types
+    from cleartext.compiler import compile_source
+
+    fake_pm = types.ModuleType("pm")
+    fake_pm.__path__ = []
+    fake_shell = types.ModuleType("pm.shell")
+    fake_shell.bash = lambda: "/bin/bash"
+    fake_pm.shell = fake_shell
+    fake_compression = types.ModuleType("compression")
+    fake_zstd = types.ModuleType("compression.zstd")
+    fake_zstd.compress = lambda data: b"z" + data
+    fake_compression.zstd = fake_zstd
+    previous = {name: sys.modules.get(name) for name in (
+        "pm", "pm.shell", "compression", "compression.zstd",
+    )}
+    sys.modules["pm"] = fake_pm
+    sys.modules["pm.shell"] = fake_shell
+    sys.modules["compression"] = fake_compression
+    sys.modules["compression.zstd"] = fake_zstd
+    try:
+        source = (
+            "import pm.shell\n"
+            "from compression import zstd\n"
+            "def run(x):\n"
+            "    return [pm.shell.bash(), zstd.compress(x)]\n"
+        )
+        result = transpile_python_source(source, verify=True)
+        assert result.unsupported == ()
+        assert 'module function using "pm.shell" and "bash"' in result.cleartext
+        assert 'module attribute using "compression" and "zstd"' in result.cleartext
+        namespace: dict[str, object] = {}
+        exec(compile_source(result.cleartext), namespace)
+        assert namespace["run"](b"a") == ["/bin/bash", b"za"]
+    finally:
+        for name, module in previous.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module

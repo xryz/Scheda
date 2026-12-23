@@ -127,6 +127,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "_pytest", "bz2", "pypdfium2", "pymupdf4llm", "pywintypes", "daytona", "fal_client", "neutts",
     "modal", "snowballstemmer", "mistralai", "faster_whisper", "piper", "elevenlabs", "cairosvg", "svglib",
     "pyopen_wakeword", "pvporcupine",
+    "compression", "sandbox", "parallel", "hermes_undo", "authority_controls_peer", "authority_clarify_peer", "pm", "tui_gateway",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -15978,6 +15979,12 @@ def _collect_imported_libraries(
                     _MODULE_ALIASES[bound_name] = "dataclasses"
                     continue
                 bound_name = alias.asname or root
+                if (root in _TRANSLATED_MODULES
+                        and alias.asname is None
+                        and "." in alias.name):
+                    imported.add("stdlib")
+                    _MODULE_ALIASES[bound_name] = root
+                    continue
                 if effective_root is not None:
                     project_path = _resolve_project_module(effective_root, alias.name)
                     if project_path is not None:
