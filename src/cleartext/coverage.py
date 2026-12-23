@@ -258,7 +258,10 @@ def scan(options: CoverageOptions, progress=None) -> dict:
             if any(module.unsupported for module in built.modules):
                 skipped_module_findings += 1
                 continue
-            error = _compile_project(built.cleartext, path, root, built.modules)
+            try:
+                error = _compile_project(built.cleartext, path, root, built.modules)
+            except Exception as exc:  # noqa: BLE001 - a compiler crash is a compile failure
+                error = f"{type(exc).__name__}: {exc}"
         else:
             error = _compile_single(result.cleartext)
         if error is None:

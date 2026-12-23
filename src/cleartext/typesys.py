@@ -775,8 +775,30 @@ class TypeChecker:
                         member.span,
                     )
             return
-        signature = self._class_methods[class_def.name][member.name]
-        self._class_methods[class_def.name][member.name] = FunctionSignature(
+        class_methods = self._class_methods.get(class_def.name)
+        if class_methods is None:
+            class_methods = {}
+            for declared_method in [*class_def.methods, *class_def.class_methods]:
+                class_methods[declared_method.name] = FunctionSignature(
+                    name=declared_method.name,
+                    symbol_name=declared_method.python_name,
+                    parameter_names=[expect.name for expect in declared_method.expects],
+                    parameter_types=[expect.type_name for expect in declared_method.expects],
+                    required_parameter_count=len(declared_method.expects),
+                    return_type="unknown",
+                )
+            self._class_methods[class_def.name] = class_methods
+        signature = class_methods.get(member.name)
+        if signature is None:
+            signature = FunctionSignature(
+                name=member.name,
+                symbol_name=member.python_name,
+                parameter_names=[expect.name for expect in member.expects],
+                parameter_types=[expect.type_name for expect in member.expects],
+                required_parameter_count=len(member.expects),
+                return_type="unknown",
+            )
+        class_methods[member.name] = FunctionSignature(
             name=signature.name,
             symbol_name=signature.symbol_name,
             parameter_names=signature.parameter_names,
