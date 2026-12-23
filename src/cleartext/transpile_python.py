@@ -2132,6 +2132,7 @@ _BUILTIN_VALUE_HELPERS: dict[str, tuple[int, str]] = {
     "all": (1, "check all"),
     "max": (2, "largest of"),
     "min": (2, "smallest of"),
+    "list": (0, "empty list"),
 }
 _BUILTIN_HELPER_LINES: list[str] = []
 _BUILTIN_HELPER_REFS: dict[str, str] = {}
@@ -9559,6 +9560,8 @@ def _render_expression(
             return "class value using " + json.dumps(expression.id)
         if expression.id == "TYPE_CHECKING":
             return "false"
+        if expression.id == "NotImplemented":
+            return "not implemented"
         if expression.id == "__doc__":
             return "module documentation"
         if expression.id in _RUNTIME_ISINSTANCE_TYPES:
@@ -10966,7 +10969,9 @@ def _render_expression(
                     and not expression.keywords):
                 function_name = "iterator from with sentinel"
             if function_id == "property":
-                if len(rendered_args) >= 2 or expression.keywords:
+                if len(rendered_args) >= 4:
+                    function_name = "make property using getter setter deleter and doc"
+                elif len(rendered_args) >= 2 or expression.keywords:
                     function_name = "make property using getter and doc"
                     if len(rendered_args) == 1:
                         rendered_args.append("nil")
@@ -15025,7 +15030,9 @@ def _render_expression_with_prelude(
                     and not expression.keywords):
                 function_name = "iterator from with sentinel"
             if function_id == "property":
-                if len(rendered_args) >= 2 or expression.keywords:
+                if len(rendered_args) >= 4:
+                    function_name = "make property using getter setter deleter and doc"
+                elif len(rendered_args) >= 2 or expression.keywords:
                     function_name = "make property using getter and doc"
                     if len(rendered_args) == 1:
                         rendered_args.append("nil")
@@ -18567,7 +18574,9 @@ def _builtin_callback_reference(function_id: str) -> str:
     arity, helper = _BUILTIN_VALUE_HELPERS[function_id]
     helper_name = f"__ctcall_{function_id}"
     helper_lines = [f"To {helper_name}:"]
-    if arity == 1:
+    if arity == 0:
+        helper_lines.append(f"  return {helper}.")
+    elif arity == 1:
         helper_lines.append("  expect value as unknown.")
         helper_lines.append(f"  return {helper} using value.")
     else:

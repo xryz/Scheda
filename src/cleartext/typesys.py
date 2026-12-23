@@ -755,6 +755,7 @@ class TypeChecker:
             collection_type = self._check_expression(statement.collection, env, functions)
             if (not statement.is_async
                     and collection_type not in {"unknown", "string"}
+                    and collection_type not in _DECLARED_CLASS_NAMES
                     and not _is_iterable(collection_type)):
                 raise type_error(
                     "`Repeat` requires a loop source with an explicit iterable contract.",
@@ -1072,6 +1073,9 @@ class TypeChecker:
             if collection_type in self._class_fields:
                 field_type = self._class_fields[collection_type].get(expression.property_name)
                 if field_type is None:
+                    if (expression.property_name.startswith("__")
+                            and expression.property_name.endswith("__")):
+                        return self._remember_expression_type(expression, "unknown")
                     raise type_error(
                         f"`{collection_type}` has no field `{expression.property_name}`.",
                         expression.span,
@@ -1110,7 +1114,7 @@ class TypeChecker:
                 )
             dynamic_method_target = (
                 collection_type in OBJECT_LIKE_TYPE_NAMES
-                | {"unknown", "map", "list", "set", "tuple"}
+                | {"unknown", "map", "list", "set", "tuple", "bytes", "bytearray"}
                 or collection_type.startswith("iterable[")
             )
             if not dynamic_method_target:
@@ -1207,7 +1211,11 @@ class TypeChecker:
                 return self._remember_expression_type(expression, "integer")
             if expression.operator in {"==", ">", "<"}:
                 if expression.operator == "==":
-                    if not _types_compatible(left, right):
+                    bytes_like_comparison = (
+                        (left in STRING_LIKE_TYPE_NAMES and right.startswith("iterable["))
+                        or (right in STRING_LIKE_TYPE_NAMES and left.startswith("iterable["))
+                    )
+                    if not _types_compatible(left, right) and not bytes_like_comparison:
                         raise type_error(
                             "Equality comparisons require matching types.",
                             expression.span,

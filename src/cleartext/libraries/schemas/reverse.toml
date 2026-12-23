@@ -565,7 +565,7 @@ concepts = ["substring position"]
 keywords = ["find", "search", "position"]
 examples = ["Set i to find text using text and \"x\"."]
 symbol_name = "reverse.find_text"
-parameter_types = ["string", "string"]
+parameter_types = ["unknown", "unknown"]
 return_type = "integer"
 python_expression = '({arg0}).find({arg1})'
 
@@ -2055,3 +2055,40 @@ symbol_name = "reverse.print_value"
 parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = "print({arg0})"
+
+
+[[functions]]
+source_name = "not implemented"
+category = "objects"
+concepts = ["python NotImplemented singleton"]
+keywords = ["NotImplemented", "singleton"]
+examples = ["return not implemented."]
+symbol_name = "reverse.not_implemented"
+parameter_types = []
+return_type = "unknown"
+python_expression = "NotImplemented"
+
+
+[[functions]]
+source_name = "empty list"
+category = "collections"
+concepts = ["new empty list value"]
+keywords = ["list", "empty", "factory"]
+examples = ["Set values to empty list."]
+symbol_name = "reverse.empty_list"
+parameter_types = []
+return_type = "unknown"
+python_expression = "[]"
+
+
+[[functions]]
+source_name = "make property using getter setter deleter and doc"
+category = "objects"
+concepts = ["python property with accessors and docstring"]
+keywords = ["property", "getter", "setter", "deleter", "doc"]
+examples = ["Set p to make property using getter setter deleter and doc using callback f, nil, nil, and doc as text."]
+symbol_name = "reverse.make_property_getter_setter_deleter_doc"
+parameter_names = ["getter", "setter", "deleter", "doc"]
+parameter_types = ["unknown", "unknown", "unknown", "unknown"]
+return_type = "object"
+python_expression = "property({arg0}, {arg1}, {arg2}, doc={arg3})"
