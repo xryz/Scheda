@@ -7419,3 +7419,31 @@ def test_transpile_python_source_lowers_partition_modulo_printable_and_text_loop
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]("a:b\tc") == ["a", ":", "b\tc", "a:bc", 3, 1.5]
+
+
+def test_transpile_python_source_lowers_dynamic_loop_sources_and_hoists_constants() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def f():\n"
+        "    return LATER\n"
+        "LATER = \"later\"\n"
+        "def run():\n"
+        "    raw = \"\".join([\"a\", \"b\"])\n"
+        "    out = []\n"
+        "    for ch in raw:\n"
+        "        out.append(ch)\n"
+        "    a = (\"x\",)\n"
+        "    b = (\"y\",)\n"
+        "    for t in a + b:\n"
+        "        out.append(t)\n"
+        "    return [f(), out]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Repeat for each ch in iterate using raw:" in result.cleartext
+    assert "iterate using __ct_iter_" in result.cleartext
+    assert "Set LATER to \"later\"." in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["later", ["a", "b", "x", "y"]]

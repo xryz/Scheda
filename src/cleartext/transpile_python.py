@@ -2165,6 +2165,8 @@ _CLASS_LINES: dict[str, int] = {}
 _DATACLASS_FIELDS: dict[str, list[tuple[str, ast.expr | None]]] = {}
 _MODULE_LEVEL_NAMES: set[str] = set()
 _MODULE_STRING_CONSTANTS: dict[str, str] = {}
+_ENUM_CLASS_NAMES: set[str] = set()
+_STRING_LIKE_NAMES: set[str] = set()
 
 
 @dataclass(frozen=True)
@@ -2553,6 +2555,24 @@ def transpile_python_source(
             for pattern_target in pattern_targets:
                 if isinstance(pattern_target, ast.Name):
                     _COMPILED_PATTERN_NAMES.add(pattern_target.id)
+    _ENUM_CLASS_NAMES.clear()
+    for enum_class in ast.walk(tree):
+        if isinstance(enum_class, ast.ClassDef):
+            for enum_base in enum_class.bases:
+                if ((isinstance(enum_base, ast.Name) and enum_base.id == "Enum")
+                        or (isinstance(enum_base, ast.Attribute) and enum_base.attr == "Enum")):
+                    _ENUM_CLASS_NAMES.add(enum_class.name)
+    _STRING_LIKE_NAMES.clear()
+    for string_node in ast.walk(tree):
+        if isinstance(string_node, ast.Assign) and _expression_looks_string(string_node.value):
+            for string_target in string_node.targets:
+                if isinstance(string_target, ast.Name):
+                    _STRING_LIKE_NAMES.add(string_target.id)
+        elif (isinstance(string_node, ast.AnnAssign)
+              and string_node.value is not None
+              and isinstance(string_node.target, ast.Name)
+              and _expression_looks_string(string_node.value)):
+            _STRING_LIKE_NAMES.add(string_node.target.id)
     _PATH_NAMES.clear()
     _PATH_NAMES.update(_collect_path_names_in_block(tree.body, set()))
     _SOCKET_NAMES.clear()
@@ -2621,6 +2641,8 @@ def transpile_python_source(
             and isinstance(name_node.func, ast.Name)
             and name_node.func.id in {"max", "min"}
             and any(isinstance(argument, ast.Starred) for argument in name_node.args))
+        or (isinstance(name_node, (ast.For, ast.comprehension))
+            and _loop_source_needs_iterate(name_node.iter))
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
             and (name_node.func.id in {"callable", "divmod", "id", "bytes", "bytearray"}
@@ -2733,7 +2755,18 @@ def transpile_python_source(
     for unbound_cell_name in sorted(_CELL_NAMES - module_assigned_names):
         lines.append(f"Set {unbound_cell_name} to [nil].")
 
+    hoisted_constants: list[ast.stmt] = []
+    remaining_statements: list[ast.stmt] = []
+    seen_definition = False
     for statement in tree.body:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            seen_definition = True
+            remaining_statements.append(statement)
+        elif seen_definition and _is_pure_module_constant(statement):
+            hoisted_constants.append(statement)
+        else:
+            remaining_statements.append(statement)
+    for statement in [*hoisted_constants, *remaining_statements]:
         rendered = _render_statement(
             statement=statement,
             unsupported=unsupported,
@@ -7407,6 +7440,12 @@ def _render_statement(
                 )
                 return None
             loop_prelude, collection = lowered_iter
+        if _loop_source_needs_iterate(statement.iter):
+            if _has_nesting_hazard(collection):
+                iter_temp = f"__ct_iter_{statement.lineno}_{statement.col_offset}"
+                loop_prelude.append(f"{prefix}Set {iter_temp} to {collection}.")
+                collection = iter_temp
+            collection = f"iterate using {collection}"
         for_else_flag: str | None = None
         lines: list[str] = [*loop_prelude]
         if statement.orelse:
@@ -10925,6 +10964,72 @@ def _render_nested_target_assignment(
     return lines
 
 
+def _expression_looks_string(value: ast.expr) -> bool:
+    if isinstance(value, ast.Constant):
+        return isinstance(value.value, str)
+    if isinstance(value, ast.JoinedStr):
+        return True
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Add):
+        return _expression_looks_string(value.left) or _expression_looks_string(value.right)
+    if isinstance(value, ast.Call):
+        if isinstance(value.func, ast.Name) and value.func.id in {"str", "repr", "chr", "format", "input"}:
+            return True
+        if isinstance(value.func, ast.Attribute):
+            if value.func.attr in {
+                "join", "strip", "lstrip", "rstrip", "replace", "format",
+                "lower", "upper", "casefold", "removeprefix", "removesuffix",
+                "decode", "center", "ljust", "rjust", "zfill",
+            }:
+                if value.func.attr == "join":
+                    return (isinstance(value.func.value, ast.Constant)
+                            and isinstance(value.func.value.value, str))
+                return True
+    if isinstance(value, ast.IfExp):
+        return (_expression_looks_string(value.body)
+                and _expression_looks_string(value.orelse))
+    return False
+
+
+def _is_pure_module_constant(statement: ast.stmt) -> bool:
+    if isinstance(statement, ast.Assign):
+        if len(statement.targets) != 1 or not isinstance(statement.targets[0], ast.Name):
+            return False
+        value = statement.value
+    elif isinstance(statement, ast.AnnAssign):
+        if not isinstance(statement.target, ast.Name) or statement.value is None:
+            return False
+        value = statement.value
+    else:
+        return False
+    def literal(node: ast.expr) -> bool:
+        if isinstance(node, ast.Constant):
+            return True
+        if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+            return all(literal(element) for element in node.elts)
+        if isinstance(node, ast.Dict):
+            return all(
+                (key is None or literal(key)) and literal(item)
+                for key, item in zip(node.keys, node.values)
+            )
+        return False
+    return literal(value)
+
+
+def _loop_source_needs_iterate(node: ast.expr) -> bool:
+    if isinstance(node, ast.BinOp):
+        return True
+    if isinstance(node, ast.Name):
+        return (
+            node.id in _ENUM_CLASS_NAMES
+            or node.id in _STRING_LIKE_NAMES
+            or node.id in _PROJECT_IMPORTED_CLASS_NAMES
+            or node.id in _CLASS_NAMES
+        )
+    if isinstance(node, ast.Attribute):
+        return False
+    return False
+
+
 def _render_comprehension_statement(
     *,
     statement: ast.stmt,
@@ -11046,6 +11151,12 @@ def _render_comprehension_statement(
                 return False
             collection_prelude, collection = collected
             lines.extend(collection_prelude)
+        if _loop_source_needs_iterate(generator.iter):
+            if _has_nesting_hazard(collection):
+                iter_temp = f"__ct_iter_{statement.lineno}_{index}"
+                lines.append(f"{pad}Set {iter_temp} to {collection}.")
+                collection = iter_temp
+            collection = f"iterate using {collection}"
         repeat_keyword = "Async repeat" if generator.is_async else "Repeat"
         lines.append(f"{pad}{repeat_keyword} for each {loop_target} in {collection}:")
         body_pad = pad + "  "

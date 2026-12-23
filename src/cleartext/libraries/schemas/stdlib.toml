@@ -599,6 +599,10 @@ def _ct_bound_method(value, name):
     return operator.methodcaller(str(name), *[]) if False else getattr(value, str(name))
 
 
+def _ct_iterate(value):
+    return value
+
+
 def _ct_is_callable(value):
     return callable(value)
 
@@ -8216,3 +8220,15 @@ symbol_name = "stdlib.object_id"
 parameter_types = ["unknown"]
 return_type = "integer"
 python_expression = "_ct_object_id({arg0})"
+
+
+[[functions]]
+source_name = "iterate"
+category = "module story"
+concepts = ["python iterable contract for a dynamic loop source"]
+keywords = ["iterate", "loop", "iterable", "dynamic"]
+examples = ["Repeat for each item in iterate using items:"]
+symbol_name = "stdlib.iterate"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = "_ct_iterate({arg0})"
