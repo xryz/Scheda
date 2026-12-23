@@ -7467,3 +7467,19 @@ def test_transpile_python_source_keeps_runtime_typing_name_assignments_and_max_d
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [True, 1, 0, 5]
+
+
+def test_transpile_python_source_lowers_bytes_join() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run():\n"
+        "    data = b\"\".join([b\"a\", b\"b\"])\n"
+        "    return data.decode(\"utf-8\")\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "join bytes using" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == "ab"

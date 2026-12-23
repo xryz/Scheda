@@ -480,6 +480,18 @@ parameter_types = ["unknown", "string"]
 return_type = "string"
 python_expression = '({arg1}).join({arg0})'
 
+
+[[functions]]
+source_name = "join bytes"
+category = "collections"
+concepts = ["bytes join"]
+keywords = ["join", "bytes", "separator"]
+examples = ["Set data to join bytes using parts and separator."]
+symbol_name = "reverse.join_bytes"
+parameter_types = ["iterable[unknown]", "unknown"]
+return_type = "unknown"
+python_expression = "bytes({arg1}).join([bytes(part) for part in {arg0}])"
+
 [[functions]]
 source_name = "text contains"
 category = "text"

@@ -4847,6 +4847,9 @@ def _render_exception_type_expression(
         tuple_temp = f"{temp_root}_tuple"
         prelude.append(f"{prefix}Set {tuple_temp} to tuple from using {list_temp}.")
         return prelude, tuple_temp
+    if (isinstance(node, ast.Name)
+            and node.id in _PROJECT_IMPORTED_CLASS_NAMES):
+        return [], "class value using " + json.dumps(node.id)
     rendered_direct = _render_expression(node, local_function_signatures)
     if rendered_direct is not None:
         return [], rendered_direct
@@ -10556,7 +10559,9 @@ def _render_expression(
                         f"{helper} using {rendered_collection} and {rendered_args[0]}"
                     )
                 lowered_method = _render_string_method_call(
-                    expression.func.attr, rendered_collection, rendered_args
+                    expression.func.attr, rendered_collection, rendered_args,
+                    isinstance(expression.func.value, ast.Constant)
+                    and isinstance(expression.func.value.value, (bytes, bytearray)),
                 )
                 if lowered_method is not None:
                     return lowered_method
@@ -14652,7 +14657,9 @@ def _render_expression_with_prelude(
                     )
                     return prelude, f"{helper} using {recv_temp} and {rendered_args[0]}"
                 lowered_method = _render_string_method_call(
-                    expression.func.attr, recv_temp, rendered_args
+                    expression.func.attr, recv_temp, rendered_args,
+                    isinstance(expression.func.value, ast.Constant)
+                    and isinstance(expression.func.value.value, (bytes, bytearray)),
                 )
                 if lowered_method is not None:
                     return prelude, lowered_method
@@ -17808,6 +17815,7 @@ def _render_string_method_call(
     method_name: str,
     receiver: str,
     rendered_args: list[str],
+    receiver_is_bytes: bool = False,
 ) -> str | None:
     if method_name == "strip" and not rendered_args:
         return f"trim text using {receiver}"
@@ -17862,7 +17870,8 @@ def _render_string_method_call(
             f"replace text using {receiver} and {rendered_args[0]} and {rendered_args[1]}"
         )
     if method_name == "join" and len(rendered_args) == 1:
-        return f"join text using {rendered_args[0]} and {receiver}"
+        helper = "join bytes" if receiver_is_bytes else "join text"
+        return f"{helper} using {rendered_args[0]} and {receiver}"
     if method_name == "find" and len(rendered_args) == 1:
         return f"find text using {receiver} and {rendered_args[0]}"
     if method_name == "count" and len(rendered_args) == 1:
