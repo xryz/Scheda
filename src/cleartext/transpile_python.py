@@ -2727,8 +2727,9 @@ def transpile_python_source(
                             _CLASS_METHOD_SIGNATURES.setdefault(
                                 project_name, {}
                             ).update(imported_class_methods[project_name])
-            elif (project_name not in project_kinds
-                  and project_name in project_bindings):
+            elif (project_kinds.get(project_name) == "value"
+                  or (project_name not in project_kinds
+                      and project_name in project_bindings)):
                 _PROJECT_MODULE_VALUE_NAMES.add(project_name)
     for assignment_node in ast.walk(tree):
         if (
@@ -6181,6 +6182,9 @@ def _typing_only_alias_expression(node: ast.expr) -> bool:
         if (isinstance(node.value, ast.Name)
                 and node.value.id in _TYPING_LITERAL_NAMES):
             return False
+        if (isinstance(node.value, ast.Name)
+                and node.value.id in {"tuple", "list", "dict", "set", "frozenset", "type"}):
+            return True
         return _typing_only_alias_expression(node.value)
     if isinstance(node, ast.Call):
         return _typing_only_alias_expression(node.func)

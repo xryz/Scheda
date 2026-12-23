@@ -881,6 +881,32 @@ def _resolve_module_path(
         value_statement_groups,
         exported_names,
     )
+    module_candidate_names = (
+        set(local_functions) | set(local_classes) | set(value_statement_groups)
+    )
+    extra_candidates = [
+        statement
+        for statement in merged_module.statements
+        if not isinstance(
+            statement,
+            (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement),
+        )
+    ]
+    changed = True
+    while changed:
+        changed = False
+        for statement in extra_candidates:
+            assigned_in_statement = _collect_module_defined_names([statement])
+            references = _statement_reference_names(statement)
+            if (assigned_in_statement & reachable) or (
+                references & reachable and assigned_in_statement & module_candidate_names
+            ):
+                newly_reachable = (
+                    (assigned_in_statement | references) & module_candidate_names
+                ) - reachable
+                if newly_reachable:
+                    reachable |= newly_reachable
+                    changed = True
     selected_statements = _order_module_statements(
         [
             statement
@@ -898,7 +924,10 @@ def _resolve_module_path(
         if isinstance(statement, (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement)):
             continue
         assigned_in_statement = _collect_module_defined_names([statement])
-        if assigned_in_statement & reachable:
+        if (assigned_in_statement & reachable) or (
+            _statement_reference_names(statement) & reachable
+            and assigned_in_statement & module_candidate_names
+        ):
             extra_statements.append(statement)
     selected_functions = [
         statement
