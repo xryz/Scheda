@@ -2135,6 +2135,7 @@ _BUILTIN_HELPER_LINES: list[str] = []
 _BUILTIN_HELPER_REFS: dict[str, str] = {}
 _ASSIGNED_NAMES: set[str] = set()
 _PARAMETER_NAMES: set[str] = set()
+_ACTIVE_PARAMETER_NAMES: set[str] = set()
 _CLASS_METHOD_NAMES: set[str] = set()
 _CELL_NAMES: set[str] = set()
 _ACTIVE_CELL_NAMES: set[str] = set()
@@ -5122,6 +5123,20 @@ def _render_class_statement(
         previous_member_cells = set(_ACTIVE_CELL_NAMES)
         _ACTIVE_CELL_NAMES.clear()
         _ACTIVE_CELL_NAMES.update(_function_active_cell_names(member))
+        previous_member_parameters = set(_ACTIVE_PARAMETER_NAMES)
+        _ACTIVE_PARAMETER_NAMES.clear()
+        _ACTIVE_PARAMETER_NAMES.update(
+            argument.arg
+            for argument in [
+                *member.args.posonlyargs,
+                *member.args.args,
+                *member.args.kwonlyargs,
+            ]
+        )
+        if member.args.vararg is not None:
+            _ACTIVE_PARAMETER_NAMES.add(member.args.vararg.arg)
+        if member.args.kwarg is not None:
+            _ACTIVE_PARAMETER_NAMES.add(member.args.kwarg.arg)
         body_lines.extend(
             _nonlocal_cell_init_lines(member, member_prefix + "  ")
         )
@@ -5146,6 +5161,8 @@ def _render_class_statement(
         finally:
             _ACTIVE_CELL_NAMES.clear()
             _ACTIVE_CELL_NAMES.update(previous_member_cells)
+            _ACTIVE_PARAMETER_NAMES.clear()
+            _ACTIVE_PARAMETER_NAMES.update(previous_member_parameters)
         if not body_lines:
             body_lines.append(f"{member_prefix}  Set __ct_noop_{member.lineno} to 0.")
         lines.extend(body_lines)
@@ -7731,6 +7748,20 @@ def _render_statement(
         previous_cell_context = set(_ACTIVE_CELL_NAMES)
         _ACTIVE_CELL_NAMES.clear()
         _ACTIVE_CELL_NAMES.update(_function_active_cell_names(statement))
+        previous_active_parameters = set(_ACTIVE_PARAMETER_NAMES)
+        _ACTIVE_PARAMETER_NAMES.clear()
+        _ACTIVE_PARAMETER_NAMES.update(
+            argument.arg
+            for argument in [
+                *statement.args.posonlyargs,
+                *statement.args.args,
+                *statement.args.kwonlyargs,
+            ]
+        )
+        if statement.args.vararg is not None:
+            _ACTIVE_PARAMETER_NAMES.add(statement.args.vararg.arg)
+        if statement.args.kwarg is not None:
+            _ACTIVE_PARAMETER_NAMES.add(statement.args.kwarg.arg)
         body_lines.extend(
             _nonlocal_cell_init_lines(statement, prefix + "  ")
         )
@@ -7752,6 +7783,8 @@ def _render_statement(
             _PATH_NAMES.update(previous_path_names)
             _ACTIVE_CELL_NAMES.clear()
             _ACTIVE_CELL_NAMES.update(previous_cell_context)
+            _ACTIVE_PARAMETER_NAMES.clear()
+            _ACTIVE_PARAMETER_NAMES.update(previous_active_parameters)
         if not body_lines:
             body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
@@ -10885,6 +10918,9 @@ def _render_expression(
                     if keyword_expanded is None:
                         return None
                     rendered_args = keyword_expanded
+            if (function_id == "int" and len(rendered_args) == 2
+                    and not expression.keywords):
+                function_name = "integer from base"
             if function_id == "range":
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
@@ -14931,6 +14967,9 @@ def _render_expression_with_prelude(
                 prelude.extend(kw_prelude)
                 prelude.append(f"{prefix}Set {kw_temp} to {kw_text}.")
                 rendered_args.append(f"{keyword.arg} as {kw_temp}")
+            if (function_id == "int" and len(rendered_args) == 2
+                    and not expression.keywords):
+                function_name = "integer from base"
             if function_id == "range":
                 if len(rendered_args) == 1:
                     rendered_args = ["0", rendered_args[0]]
@@ -15844,7 +15883,7 @@ def _is_callback_call_name(
     name: str,
     local_function_signatures: dict[str, LocalFunctionSignature],
 ) -> bool:
-    if name in _PARAMETER_NAMES:
+    if name in _ACTIVE_PARAMETER_NAMES:
         return True
     if name in local_function_signatures:
         return False

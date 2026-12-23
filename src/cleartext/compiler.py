@@ -286,6 +286,31 @@ class _ResolvedModule:
     classes: list[nodes.ClassDef] = dataclass_field(default_factory=list)
     values: list[nodes.SetStatement] = dataclass_field(default_factory=list)
     ordered: list[nodes.Statement] = dataclass_field(default_factory=list)
+    extra_statements: list[nodes.Statement] = dataclass_field(default_factory=list)
+
+
+def _collect_module_set_statements(
+    statements: list[nodes.Statement],
+) -> list[nodes.SetStatement]:
+    collected: list[nodes.SetStatement] = []
+    for statement in statements:
+        if isinstance(statement, nodes.SetStatement):
+            collected.append(statement)
+        elif isinstance(statement, nodes.IfStatement):
+            collected.extend(_collect_module_set_statements(statement.then_body))
+            collected.extend(_collect_module_set_statements(statement.otherwise_body))
+        elif isinstance(statement, nodes.RepeatStatement):
+            collected.extend(_collect_module_set_statements(statement.body))
+        elif isinstance(statement, nodes.WhileStatement):
+            collected.extend(_collect_module_set_statements(statement.body))
+        elif isinstance(statement, nodes.TryStatement):
+            collected.extend(_collect_module_set_statements(statement.try_body))
+            collected.extend(_collect_module_set_statements(statement.otherwise_body))
+            for handler in statement.handlers:
+                collected.extend(_collect_module_set_statements(handler.body))
+        elif isinstance(statement, nodes.WithStatement):
+            collected.extend(_collect_module_set_statements(statement.body))
+    return collected
 
 
 def _resolve_program_modules(
@@ -309,6 +334,7 @@ def _resolve_program_modules(
     )
     imported_usings: list[nodes.Using] = []
     imported_statements: list[nodes.Statement] = []
+    extra_imported_statements: list[nodes.Statement] = []
     known_functions: dict[str, nodes.FunctionDef] = {
         statement.name: statement
         for statement in program.statements
@@ -332,6 +358,7 @@ def _resolve_program_modules(
             stack=[],
         )
         imported_usings.extend(resolved_module.usings)
+        extra_imported_statements.extend(resolved_module.extra_statements)
         resolved_functions = list(resolved_module.functions)
         resolved_classes = list(resolved_module.classes)
         resolved_values = list(resolved_module.values)
@@ -436,7 +463,7 @@ def _resolve_program_modules(
         usings=_merge_usings(program.usings, imported_usings),
         module_uses=[],
         exports=program.exports,
-        statements=[*ordered_imports, *program.statements],
+        statements=[*extra_imported_statements, *ordered_imports, *program.statements],
     )
 
 
@@ -515,6 +542,7 @@ def _resolve_module_path(
             stack=next_stack,
         )
         imported_usings.extend(nested_module.usings)
+        imported_statements.extend(nested_module.extra_statements)
         for function in nested_module.functions:
             existing = known_functions.get(function.name)
             if existing is not None:
@@ -625,11 +653,10 @@ def _resolve_module_path(
         exported_names.append(export.function_name)
 
     value_statement_groups: dict[str, list[nodes.SetStatement]] = {}
-    for value_statement in merged_module.statements:
-        if isinstance(value_statement, nodes.SetStatement):
-            value_statement_groups.setdefault(value_statement.name, []).append(
-                value_statement
-            )
+    for value_statement in _collect_module_set_statements(merged_module.statements):
+        value_statement_groups.setdefault(value_statement.name, []).append(
+            value_statement
+        )
     reachable = _collect_reachable_module_functions(
         local_functions,
         local_classes,
@@ -648,6 +675,16 @@ def _resolve_module_path(
         ],
         module_use_span,
     )
+    extra_statements: list[nodes.Statement] = []
+    for statement in merged_module.statements:
+        if isinstance(statement, (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement)):
+            continue
+        assigned_in_statement = {
+            assigned.name
+            for assigned in _collect_module_set_statements([statement])
+        }
+        if assigned_in_statement & reachable:
+            extra_statements.append(statement)
     selected_functions = [
         statement
         for statement in selected_statements
@@ -673,6 +710,7 @@ def _resolve_module_path(
         classes=selected_classes,
         values=selected_values,
         ordered=selected_statements,
+        extra_statements=extra_statements,
     )
     module_cache[normalized_path] = resolved
     return resolved

@@ -7748,3 +7748,18 @@ def test_transpile_python_source_checks_builtin_type_and_datetime_values() -> No
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [True, True, False]
     assert namespace["check"](datetime(2020, 1, 1)) is True
+
+
+def test_transpile_python_source_lowers_integer_from_base() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(text):\n"
+        "    return int(text, 16)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "integer from base using text and 16" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]("ff") == 255

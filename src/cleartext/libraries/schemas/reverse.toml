@@ -1996,3 +1996,15 @@ symbol_name = "reverse.clear_container"
 parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = "({arg0}).clear() or None"
+
+
+[[functions]]
+source_name = "integer from base"
+category = "text"
+concepts = ["parse integer with radix"]
+keywords = ["integer", "base", "radix", "parse"]
+examples = ["Set n to integer from base using \"ff\" and 16."]
+symbol_name = "reverse.integer_from_base"
+parameter_types = ["unknown", "integer"]
+return_type = "integer"
+python_expression = "int({arg0}, {arg1})"
