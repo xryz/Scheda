@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from dataclasses import field as dataclass_field
 from pathlib import Path
 
@@ -332,10 +332,48 @@ def _resolve_program_modules(
             stack=[],
         )
         imported_usings.extend(resolved_module.usings)
-        for function in resolved_module.functions:
+        resolved_functions = list(resolved_module.functions)
+        resolved_classes = list(resolved_module.classes)
+        resolved_values = list(resolved_module.values)
+        duplicate_names = {
+            function.name
+            for function in resolved_functions
+            if function.name in known_functions
+            and known_functions[function.name] != function
+            and function.name not in resolved_module.exported_function_names
+            and not function.name.startswith("__ct")
+        }
+        if duplicate_names:
+            module_slug = resolved_module.module_name.replace(".", "_")
+            duplicate_renames = {
+                name: f"__ct_dup_{module_slug}_{name}" for name in duplicate_names
+            }
+            resolved_functions = [
+                replace(
+                    function,
+                    name=duplicate_renames[function.name],
+                    python_name=duplicate_renames[function.name].replace(" ", "_"),
+                )
+                if function.name in duplicate_renames
+                else function
+                for function in resolved_functions
+            ]
+            resolved_functions = [
+                _rewrite_statement_call_names(function, duplicate_renames, set())
+                for function in resolved_functions
+            ]
+            resolved_classes = [
+                _rewrite_statement_call_names(class_def, duplicate_renames, set())
+                for class_def in resolved_classes
+            ]
+            resolved_values = [
+                _rewrite_statement_call_names(value, duplicate_renames, set())
+                for value in resolved_values
+            ]
+        for function in resolved_functions:
             existing = known_functions.get(function.name)
             if existing is not None:
-                if existing == function:
+                if existing == function or function.name.startswith("__ct"):
                     continue
                 raise type_error(
                     (
@@ -346,7 +384,7 @@ def _resolve_program_modules(
                 )
             known_functions[function.name] = function
             imported_statements.append(function)
-        for class_def in resolved_module.classes:
+        for class_def in resolved_classes:
             existing_class = known_classes.get(class_def.name)
             if existing_class is not None:
                 if existing_class == class_def:
@@ -360,7 +398,7 @@ def _resolve_program_modules(
                 )
             known_classes[class_def.name] = class_def
             imported_statements.append(class_def)
-        for value in resolved_module.values:
+        for value in resolved_values:
             existing_value = known_values.get(value.name)
             if existing_value is not None:
                 if existing_value == value:
@@ -466,7 +504,7 @@ def _resolve_module_path(
         for function in nested_module.functions:
             existing = known_functions.get(function.name)
             if existing is not None:
-                if existing == function:
+                if existing == function or function.name.startswith("__ct"):
                     continue
                 raise type_error(
                     (
@@ -773,6 +811,8 @@ def _collect_class_references(class_def: nodes.ClassDef) -> set[str]:
     for member in [
         *([class_def.constructor] if class_def.constructor is not None else []),
         *class_def.methods,
+        *class_def.class_methods,
+        *class_def.properties,
     ]:
         _collect_type_name_identifiers(member.expects, referenced)
         for child in member.body:
@@ -892,6 +932,10 @@ def _collect_called_names_in_expression(expression: nodes.Expression, called: se
         return
     if isinstance(expression, nodes.Identifier):
         called.add(expression.name)
+        return
+    if isinstance(expression, (nodes.YieldExpression, nodes.YieldFromExpression)):
+        if expression.expression is not None:
+            _collect_called_names_in_expression(expression.expression, called)
         return
     if isinstance(
         expression,
@@ -1148,6 +1192,10 @@ def _collect_call_names_in_expression(expression: nodes.Expression, names: set[s
         for argument in expression.arguments:
             _collect_call_names_in_expression(argument, names)
         return
+    if isinstance(expression, (nodes.YieldExpression, nodes.YieldFromExpression)):
+        if expression.expression is not None:
+            _collect_call_names_in_expression(expression.expression, names)
+        return
     if isinstance(
         expression,
         (
@@ -1317,16 +1365,94 @@ def _rewrite_statement_call_names(
             ),
             span=statement.span,
         )
+    if isinstance(statement, nodes.SetPropertyStatement):
+        return nodes.SetPropertyStatement(
+            target=_rewrite_expression_call_names(
+                statement.target, rewrite_map, local_function_names
+            ),
+            property_name=statement.property_name,
+            expression=_rewrite_expression_call_names(
+                statement.expression, rewrite_map, local_function_names
+            ),
+            span=statement.span,
+        )
+    if isinstance(statement, nodes.BaseCallStatement):
+        return nodes.BaseCallStatement(
+            method_name=statement.method_name,
+            arguments=[
+                _rewrite_expression_call_names(
+                    argument, rewrite_map, local_function_names
+                )
+                for argument in statement.arguments
+            ],
+            span=statement.span,
+        )
     if isinstance(statement, nodes.FunctionDef):
-        return nodes.FunctionDef(
-            name=statement.name,
-            python_name=statement.python_name,
-            expects=statement.expects,
+        return replace(
+            statement,
             body=[
                 _rewrite_statement_call_names(child, rewrite_map, local_function_names)
                 for child in statement.body
             ],
-            span=statement.span,
+        )
+    if isinstance(statement, nodes.ClassDef):
+        rewritten_fields = [
+            replace(
+                field,
+                default=(
+                    _rewrite_expression_call_names(
+                        field.default, rewrite_map, local_function_names
+                    )
+                    if field.default is not None
+                    else None
+                ),
+            )
+            if field.default is not None
+            else field
+            for field in statement.fields
+        ]
+        rewritten_bases = [
+            _rewrite_expression_call_names(base, rewrite_map, local_function_names)
+            if isinstance(base, nodes.Expression)
+            else base
+            for base in statement.bases
+        ]
+        return replace(
+            statement,
+            fields=rewritten_fields,
+            constructor=(
+                _rewrite_statement_call_names(
+                    statement.constructor, rewrite_map, local_function_names
+                )
+                if statement.constructor is not None
+                else None
+            ),
+            methods=[
+                _rewrite_statement_call_names(method, rewrite_map, local_function_names)
+                for method in statement.methods
+            ],
+            properties=[
+                _rewrite_statement_call_names(prop, rewrite_map, local_function_names)
+                for prop in statement.properties
+            ],
+            class_methods=[
+                _rewrite_statement_call_names(method, rewrite_map, local_function_names)
+                for method in statement.class_methods
+            ],
+            base_expression=(
+                _rewrite_expression_call_names(
+                    statement.base_expression, rewrite_map, local_function_names
+                )
+                if statement.base_expression is not None
+                else None
+            ),
+            bases=rewritten_bases,
+            decorators=[
+                _rewrite_expression_call_names(
+                    decorator, rewrite_map, local_function_names
+                )
+                for decorator in statement.decorators
+            ],
         )
     if isinstance(statement, nodes.IfStatement):
         return nodes.IfStatement(
@@ -1342,7 +1468,6 @@ def _rewrite_statement_call_names(
                 for child in statement.otherwise_body
             ],
             span=statement.span,
-            error_name=statement.error_name,
         )
     if isinstance(statement, nodes.RepeatStatement):
         return nodes.RepeatStatement(
@@ -1507,6 +1632,14 @@ def _rewrite_expression_call_names(
             span=expression.span,
         )
     if isinstance(expression, nodes.FunctionReference):
+        target_name = expression.source_name
+        if target_name in rewrite_map:
+            target_name = rewrite_map[target_name]
+            return replace(
+                expression,
+                source_name=target_name,
+                python_name=target_name.replace(" ", "_"),
+            )
         return expression
     return expression
 

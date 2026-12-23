@@ -7633,3 +7633,66 @@ def test_transpile_python_source_binds_exception_message_wrapper_with_attributes
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == [True, True]
+
+
+def test_transpile_python_source_lowers_collection_mutations_and_string_padding() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def run(items):\n"
+        "    items.sort()\n"
+        "    items.extend([9])\n"
+        "    last = items.pop()\n"
+        "    label = \"x\".ljust(3)\n"
+        "    extra = []\n"
+        "    extra.append(2)\n"
+        "    items.clear()\n"
+        "    return [last, label, extra, items]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]([3, 1, 2]) == [9, "x  ", [2], []]
+
+
+def test_transpile_python_source_lowers_nested_recursive_functions() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def outer(limit):\n"
+        "    def walk(value, depth=0):\n"
+        "        if value <= 0 or depth > limit:\n"
+        "            return depth\n"
+        "        return walk(value - 1, depth + 1)\n"
+        "    return walk(3)\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    return outer(5)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == 3
+
+
+def test_transpile_python_source_lowers_method_keyword_defaults() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class A:\n"
+        "    def f(self, model, extra=None, probe=\"std\"):\n"
+        "        return [model, extra, probe]\n"
+        "\n"
+        "\n"
+        "def run():\n"
+        "    a = A()\n"
+        "    return a.f(\"m\", probe=\"alt\")\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == ["m", None, "alt"]

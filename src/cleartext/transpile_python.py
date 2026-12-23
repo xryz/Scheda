@@ -25,6 +25,8 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "min": "smallest of",
     "abs": "absolute of",
     "sorted": "sorted items",
+    "reversed": "reversed items",
+    "repr": "representation of",
     "round": "round number",
     "enumerate": "indexed items",
     "zip": "zipped items",
@@ -1152,9 +1154,6 @@ def _collect_path_names_in_block(
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if isinstance(node, ast.FunctionDef) and _annotation_mentions_path(node.returns):
                 _PATH_NAMES.add(node.name)
-            return
-        if isinstance(node, ast.ClassDef):
-            return
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name):
@@ -1171,6 +1170,7 @@ def _collect_path_names_in_block(
 
     for statement in statements:
         visit_node(statement)
+    path_iterable_names: set[str] = set()
     changed = True
     while changed:
         changed = False
@@ -1180,10 +1180,19 @@ def _collect_path_names_in_block(
             if _path_like_expression(value):
                 _PATH_NAMES.add(name)
                 changed = True
+        path_iterable_names.update(
+            name
+            for name, value in assignments
+            if isinstance(value, (ast.List, ast.Tuple))
+            and _path_iterable_expression(value)
+        )
         for name, iterable in loops:
             if name in _PATH_NAMES:
                 continue
-            if _path_iterable_expression(iterable):
+            if _path_iterable_expression(iterable) or (
+                isinstance(iterable, ast.Name)
+                and iterable.id in path_iterable_names
+            ):
                 _PATH_NAMES.add(name)
                 changed = True
     non_path_assigned = {
@@ -1192,7 +1201,10 @@ def _collect_path_names_in_block(
     }
     non_path_assigned.update(
         name for name, iterable in loops
-        if not _path_iterable_expression(iterable)
+        if not (
+            _path_iterable_expression(iterable)
+            or (isinstance(iterable, ast.Name) and iterable.id in path_iterable_names)
+        )
     )
     collected = set(_PATH_NAMES) - non_path_assigned
     _PATH_NAMES.clear()
@@ -2112,6 +2124,7 @@ _BUILTIN_VALUE_HELPERS: dict[str, tuple[int, str]] = {
     "len": (1, "length of"),
     "abs": (1, "absolute of"),
     "sorted": (1, "sorted items"),
+    "reversed": (1, "reversed items"),
     "sum": (1, "sum numbers"),
     "any": (1, "check any"),
     "all": (1, "check all"),
@@ -2146,11 +2159,13 @@ _PROJECT_LOCAL_RENAMES: dict[str, str] = {}
 _PROJECT_IMPORTED_NAMES: dict[str, list[str]] = {}
 _PROJECT_ROOT: Path | None = None
 _PROJECT_IMPORTED_CLASS_NAMES: set[str] = set()
+_MAPPING_NAMES: set[str] = set()
 _RENDERING_EXCEPTION_CLASS = False
 _RENDERING_CLASS_NAME: str | None = None
 _RENDERING_SELF_NAME: str = "self"
 _HANDLER_ERROR_NAME: str | None = None
 _IMPORTED_MODULE_NAMES: set[str] = set()
+_IMPORTED_MODULE_BINDINGS: set[str] = set()
 _MODULE_KINDS_CACHE: dict[tuple[str, float], dict[str, str]] = {}
 _PROJECT_SIGNATURE_CACHE: dict[tuple[str, int], dict[str, LocalFunctionSignature]] = {}
 _PROJECT_REEXPORT_CACHE: dict[
@@ -2275,46 +2290,141 @@ def _unwrap_descriptor_calls(tree: ast.Module) -> None:
     ast.fix_missing_locations(tree)
 
 
+def _nested_function_is_self_contained(
+    function_def: ast.FunctionDef | ast.AsyncFunctionDef,
+    module_names: set[str],
+    builtin_names: set[str],
+) -> bool:
+    parameter_names = {
+        argument.arg
+        for argument in [
+            *function_def.args.posonlyargs,
+            *function_def.args.args,
+            *function_def.args.kwonlyargs,
+        ]
+    }
+    if function_def.args.vararg is not None:
+        parameter_names.add(function_def.args.vararg.arg)
+    if function_def.args.kwarg is not None:
+        parameter_names.add(function_def.args.kwarg.arg)
+    local_names: set[str] = set()
+
+    def add_target(target: ast.expr) -> None:
+        if isinstance(target, ast.Name):
+            local_names.add(target.id)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for element in target.elts:
+                add_target(element)
+
+    self_referenced = False
+    for node in ast.walk(function_def):
+        if isinstance(node, ast.Name):
+            if isinstance(node.ctx, ast.Store):
+                local_names.add(node.id)
+        elif isinstance(node, ast.arg):
+            local_names.add(node.arg)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                add_target(target)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            add_target(node.target)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            local_names.add(node.name)
+    for node in ast.walk(function_def):
+        if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+            continue
+        if node.id == function_def.name:
+            self_referenced = True
+            continue
+        if (
+            node.id in parameter_names
+            or node.id in local_names
+            or node.id in module_names
+            or node.id in builtin_names
+        ):
+            continue
+        return False
+    return self_referenced
+
+
 def _hoist_branch_functions(tree: ast.Module) -> None:
+    def hoist_block(
+        block: list[ast.stmt], hoisted: list[ast.stmt], inside: bool
+    ) -> list[ast.stmt]:
+        rewritten: list[ast.stmt] = []
+        for statement in block:
+            if inside and isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                hoisted_name = (
+                    f"__ct_branch_{statement.name}_{statement.lineno}_"
+                    f"{statement.col_offset}"
+                )
+                hoisted_def = copy.deepcopy(statement)
+                hoisted_def.name = hoisted_name
+
+                class _SelfReferenceRenamer(ast.NodeTransformer):
+                    def visit_Name(self, node: ast.Name) -> ast.expr:
+                        if (
+                            node.id == statement.name
+                            and isinstance(node.ctx, ast.Load)
+                        ):
+                            return ast.Name(id=hoisted_name, ctx=ast.Load())
+                        return node
+
+                _SelfReferenceRenamer().visit(hoisted_def)
+                ast.fix_missing_locations(hoisted_def)
+                if _nested_function_is_self_contained(
+                    hoisted_def, module_names, set(dir(_builtins))
+                ):
+                    module_hoisted.append(hoisted_def)
+                else:
+                    hoisted.append(hoisted_def)
+                assignment = ast.Assign(
+                    targets=[ast.Name(id=statement.name, ctx=ast.Store())],
+                    value=ast.Name(id=hoisted_name, ctx=ast.Load()),
+                )
+                ast.copy_location(assignment, statement)
+                rewritten.append(assignment)
+                continue
+            if isinstance(statement, ast.If):
+                statement.body = hoist_block(statement.body, hoisted, True)
+                statement.orelse = hoist_block(statement.orelse, hoisted, True)
+            elif isinstance(statement, (ast.For, ast.AsyncFor, ast.While)):
+                statement.body = hoist_block(statement.body, hoisted, True)
+                orelse = getattr(statement, "orelse", [])
+                if orelse:
+                    statement.orelse = hoist_block(orelse, hoisted, True)
+            elif isinstance(statement, (ast.With, ast.AsyncWith)):
+                statement.body = hoist_block(statement.body, hoisted, True)
+            elif isinstance(statement, ast.Try):
+                statement.body = hoist_block(statement.body, hoisted, True)
+                statement.orelse = hoist_block(statement.orelse, hoisted, True)
+                statement.finalbody = hoist_block(statement.finalbody, hoisted, True)
+                for handler in statement.handlers:
+                    handler.body = hoist_block(handler.body, hoisted, True)
+            rewritten.append(statement)
+        return rewritten
+
+    import builtins as _builtins
+
+    module_names: set[str] = set(dir(_builtins))
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            module_names.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                module_names.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    module_names.add(target.id)
+    module_hoisted: list[ast.stmt] = []
     functions = [
         node for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     ]
     for function_node in functions:
         hoisted: list[ast.stmt] = []
-        new_body: list[ast.stmt] = []
-        for statement in function_node.body:
-            if isinstance(statement, ast.If):
-                body_defs = {
-                    child.name: (index, child)
-                    for index, child in enumerate(statement.body)
-                    if isinstance(child, ast.FunctionDef)
-                }
-                else_defs = {
-                    child.name: (index, child)
-                    for index, child in enumerate(statement.orelse)
-                    if isinstance(child, ast.FunctionDef)
-                }
-                for shared_name in sorted(set(body_defs) & set(else_defs)):
-                    for branch_list, defs_map in (
-                        (statement.body, body_defs),
-                        (statement.orelse, else_defs),
-                    ):
-                        branch_index, original_def = defs_map[shared_name]
-                        hoisted_name = (
-                            f"__ct_branch_{shared_name}_{original_def.lineno}_"
-                            f"{original_def.col_offset}"
-                        )
-                        hoisted_def = copy.deepcopy(original_def)
-                        hoisted_def.name = hoisted_name
-                        hoisted.append(hoisted_def)
-                        assignment = ast.Assign(
-                            targets=[ast.Name(id=shared_name, ctx=ast.Store())],
-                            value=ast.Name(id=hoisted_name, ctx=ast.Load()),
-                        )
-                        ast.copy_location(assignment, original_def)
-                        branch_list[branch_index] = assignment
-            new_body.append(statement)
+        new_body = hoist_block(function_node.body, hoisted, False)
         if hoisted:
             docstring_count = 0
             if (
@@ -2330,6 +2440,67 @@ def _hoist_branch_functions(tree: ast.Module) -> None:
                 *new_body[docstring_count:],
             ]
             ast.fix_missing_locations(function_node)
+    if module_hoisted:
+        docstring_count = 0
+        if (
+            tree.body
+            and isinstance(tree.body[0], ast.Expr)
+            and isinstance(tree.body[0].value, ast.Constant)
+            and isinstance(tree.body[0].value.value, str)
+        ):
+            docstring_count = 1
+        tree.body = [
+            *tree.body[:docstring_count],
+            *module_hoisted,
+            *tree.body[docstring_count:],
+        ]
+
+
+def _hoist_class_staticmethod_aliases(tree: ast.Module) -> None:
+    module_aliases: list[ast.stmt] = []
+    for class_node in [
+        node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)
+    ]:
+        static_names: set[str] = set()
+        for child in class_node.body:
+            if (
+                isinstance(child, ast.FunctionDef)
+                and any(
+                    _decorator_target_name(decorator) == "staticmethod"
+                    for decorator in child.decorator_list
+                )
+            ):
+                static_names.add(child.name)
+        if not static_names:
+            continue
+        alias_map: dict[str, str] = {}
+        for static_name in sorted(static_names):
+            alias_name = f"__ct_static_{class_node.name}_{static_name}"
+            alias_map[static_name] = alias_name
+            for child in class_node.body:
+                if isinstance(child, ast.FunctionDef) and child.name == static_name:
+                    alias_def = copy.deepcopy(child)
+                    alias_def.name = alias_name
+                    alias_def.decorator_list = []
+                    module_aliases.append(alias_def)
+                    break
+        class _StaticAliasRenamer(ast.NodeTransformer):
+            def visit_Name(self, node: ast.Name) -> ast.expr:
+                if (
+                    isinstance(node.ctx, ast.Load)
+                    and node.id in alias_map
+                ):
+                    return ast.Name(id=alias_map[node.id], ctx=ast.Load())
+                return node
+
+        for child in class_node.body:
+            if isinstance(child, ast.Assign):
+                child.value = _StaticAliasRenamer().visit(child.value)
+            elif isinstance(child, ast.AnnAssign) and child.value is not None:
+                child.value = _StaticAliasRenamer().visit(child.value)
+    if module_aliases:
+        ast.fix_missing_locations(tree)
+        tree.body.extend(module_aliases)
 
 
 def transpile_python_source(
@@ -2345,6 +2516,7 @@ def transpile_python_source(
     tree = ast.parse(source)
     _hoist_class_body_constructs(tree)
     _hoist_branch_functions(tree)
+    _hoist_class_staticmethod_aliases(tree)
     _unwrap_descriptor_calls(tree)
     source_path_obj = Path(source_path) if source_path is not None else None
     project_root_obj = (
@@ -2355,12 +2527,15 @@ def transpile_python_source(
     _reset_project_state()
     _LOCAL_SIGNATURE_SCOPES.clear()
     _IMPORTED_MODULE_NAMES.clear()
+    _IMPORTED_MODULE_BINDINGS.clear()
     for import_node in ast.walk(tree):
         if isinstance(import_node, ast.Import):
             for import_alias in import_node.names:
-                _IMPORTED_MODULE_NAMES.add(
+                module_binding = (
                     import_alias.asname or import_alias.name.split(".")[0]
                 )
+                _IMPORTED_MODULE_NAMES.add(module_binding)
+                _IMPORTED_MODULE_BINDINGS.add(module_binding)
         elif isinstance(import_node, ast.ImportFrom):
             for import_alias in import_node.names:
                 if import_alias.name != "*":
@@ -2460,6 +2635,23 @@ def transpile_python_source(
             if class_name not in local_function_signatures
         }
     )
+    for project_dotted, project_names in _PROJECT_IMPORTED_NAMES.items():
+        project_module_path = _PROJECT_MODULES.get(project_dotted)
+        if project_module_path is None:
+            continue
+        try:
+            imported_module_tree = ast.parse(
+                project_module_path.read_text(errors="replace")
+            )
+        except (OSError, SyntaxError):
+            continue
+        imported_constructors, _, _ = _collect_class_signatures(imported_module_tree)
+        for project_name in project_names:
+            if (
+                project_name in imported_constructors
+                and project_name not in _CLASS_CONSTRUCTORS
+            ):
+                _CLASS_CONSTRUCTORS[project_name] = imported_constructors[project_name]
     _METHOD_SIGNATURES.clear()
     _METHOD_SIGNATURES.update(class_methods)
     _PARAMETER_NAMES.clear()
@@ -2509,9 +2701,46 @@ def transpile_python_source(
         for project_name in project_names:
             if project_kinds.get(project_name) == "class":
                 _PROJECT_IMPORTED_CLASS_NAMES.add(project_name)
+                if project_name not in _CLASS_CONSTRUCTORS:
+                    try:
+                        class_module_tree = ast.parse(
+                            project_module_path.read_text(errors="replace")
+                        )
+                    except (OSError, SyntaxError):
+                        class_module_tree = None
+                    if class_module_tree is not None:
+                        saved_dataclass_fields = dict(_DATACLASS_FIELDS)
+                        _DATACLASS_FIELDS.update(
+                            _collect_dataclass_fields(class_module_tree)
+                        )
+                        imported_constructors, imported_methods, imported_class_methods = (
+                            _collect_class_signatures(class_module_tree)
+                        )
+                        _DATACLASS_FIELDS.clear()
+                        _DATACLASS_FIELDS.update(saved_dataclass_fields)
+                        if project_name in imported_constructors:
+                            _CLASS_CONSTRUCTORS[project_name] = (
+                                imported_constructors[project_name]
+                            )
+                        if project_name in imported_class_methods:
+                            _CLASS_METHOD_SIGNATURES.setdefault(
+                                project_name, {}
+                            ).update(imported_class_methods[project_name])
             elif (project_name not in project_kinds
                   and project_name in project_bindings):
                 _PROJECT_MODULE_VALUE_NAMES.add(project_name)
+    for assignment_node in ast.walk(tree):
+        if (
+            isinstance(assignment_node, ast.Assign)
+            and isinstance(assignment_node.value, ast.Call)
+            and isinstance(assignment_node.value.func, ast.Name)
+            and assignment_node.value.func.id in _PROJECT_IMPORTED_CLASS_NAMES
+        ):
+            for assignment_target in assignment_node.targets:
+                if isinstance(assignment_target, ast.Name):
+                    _RECEIVER_CLASS_TYPES[assignment_target.id] = (
+                        assignment_node.value.func.id
+                    )
     translated_attributes: set[tuple[str, str]] = {
         ("os", "path"), ("os", "environ"),
     }
@@ -2666,6 +2895,61 @@ def transpile_python_source(
             _STRING_LIKE_NAMES.add(string_node.target.id)
     _PATH_NAMES.clear()
     _PATH_NAMES.update(_collect_path_names_in_block(tree.body, set()))
+    path_list_names: set[str] = set()
+    for path_node in ast.walk(tree):
+        if (
+            isinstance(path_node, (ast.Assign, ast.AnnAssign))
+            and getattr(path_node, "value", None) is not None
+            and isinstance(path_node.value, (ast.List, ast.Tuple))
+        ):
+            path_targets = (
+                path_node.targets if isinstance(path_node, ast.Assign)
+                else [path_node.target]
+            )
+            has_path_element = any(
+                isinstance(inner, ast.Call)
+                and (
+                    (isinstance(inner.func, ast.Name)
+                     and (inner.func.id in _PATH_NAMES
+                          or _FROM_IMPORTS.get(inner.func.id) in _PATH_CLASS_KEYS))
+                    or (isinstance(inner.func, ast.Attribute)
+                        and inner.func.attr == "Path")
+                )
+                for element in path_node.value.elts
+                for inner in ast.walk(element)
+            )
+            if has_path_element:
+                for path_target in path_targets:
+                    if isinstance(path_target, ast.Name):
+                        path_list_names.add(path_target.id)
+    for path_node in ast.walk(tree):
+        if isinstance(path_node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            if (
+                isinstance(path_node.iter, ast.Name)
+                and path_node.iter.id in path_list_names
+                and isinstance(path_node.target, ast.Name)
+            ):
+                _PATH_NAMES.add(path_node.target.id)
+    _MAPPING_NAMES.clear()
+    for mapping_node in ast.walk(tree):
+        mapping_value = None
+        mapping_target = None
+        if isinstance(mapping_node, ast.Assign) and len(mapping_node.targets) == 1:
+            mapping_target = mapping_node.targets[0]
+            mapping_value = mapping_node.value
+        elif isinstance(mapping_node, ast.AnnAssign) and mapping_node.value is not None:
+            mapping_target = mapping_node.target
+            mapping_value = mapping_node.value
+        if not isinstance(mapping_target, ast.Name) or mapping_value is None:
+            continue
+        if isinstance(mapping_value, (ast.Dict, ast.DictComp)):
+            _MAPPING_NAMES.add(mapping_target.id)
+        elif isinstance(mapping_value, ast.Call):
+            mapping_func = mapping_value.func
+            if isinstance(mapping_func, ast.Name) and mapping_func.id in {"dict", "defaultdict"}:
+                _MAPPING_NAMES.add(mapping_target.id)
+            elif isinstance(mapping_func, ast.Attribute) and mapping_func.attr == "defaultdict":
+                _MAPPING_NAMES.add(mapping_target.id)
     _SOCKET_NAMES.clear()
     _SOCKET_NAMES.update(_collect_socket_names(tree))
     _CELL_NAMES.clear()
@@ -2789,7 +3073,8 @@ def transpile_python_source(
             and bool(name_node.finalbody))
         or (isinstance(name_node, ast.Name)
             and isinstance(name_node.ctx, ast.Load)
-            and name_node.id in _CLASS_NAMES)
+            and (name_node.id in _CLASS_NAMES
+                 or name_node.id in _IMPORTED_MODULE_NAMES))
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Attribute)
             and (
@@ -4636,6 +4921,7 @@ def _render_class_statement(
         f"{class_header}:",
     ]
     field_prelude_lines: list[str] = []
+    resolved_class_defaults: dict[str, ast.expr] = {}
     member_prefix = prefix + "  "
     inherited_field_names: set[str] = set()
     for checked_base_name in base_names:
@@ -4681,6 +4967,10 @@ def _render_class_statement(
         if default_node is None:
             lines.append(f"{member_prefix}Field {field_name} as unknown.")
             continue
+        default_node = _substitute_class_field_defaults(
+            default_node, resolved_class_defaults
+        )
+        resolved_class_defaults[field_name] = default_node
         rendered_default = _render_expression(default_node, local_function_signatures)
         typing_name_default = (
             isinstance(default_node, ast.Name)
@@ -7085,6 +7375,10 @@ def _render_statement(
                 )
                 return None
             prelude, right = lowered
+        if _has_nesting_hazard(right):
+            right_temp = f"__ct_aug_right_{statement.lineno}_{statement.col_offset}"
+            prelude.append(f"{prefix}Set {right_temp} to {right}.")
+            right = right_temp
         operator = _augassign_word(statement.op)
         if operator is None:
             _add_unsupported(
@@ -7214,6 +7508,42 @@ def _render_statement(
             return None
         if isinstance(statement.value, ast.Call):
             append_call = statement.value
+            if (isinstance(append_call.func, ast.Attribute)
+                    and append_call.func.attr in {"sort", "reverse"}
+                    and isinstance(append_call.func.value, ast.Name)
+                    and not append_call.args):
+                receiver_name = append_call.func.value.id
+                if append_call.func.attr == "reverse":
+                    if append_call.keywords:
+                        pass
+                    else:
+                        return [
+                            f"{prefix}Set {receiver_name} to reversed items using "
+                            f"{receiver_name}."
+                        ]
+                else:
+                    sort_keywords = {
+                        keyword.arg: keyword.value
+                        for keyword in append_call.keywords
+                        if keyword.arg is not None
+                    }
+                    if set(sort_keywords) <= {"reverse"} and (
+                            "reverse" not in sort_keywords
+                            or (isinstance(sort_keywords["reverse"], ast.Constant)
+                                and isinstance(sort_keywords["reverse"].value, bool))):
+                        reverse_sort = (
+                            "reverse" in sort_keywords
+                            and sort_keywords["reverse"].value is True
+                        )
+                        sort_helper = (
+                            "sorted items descending"
+                            if reverse_sort
+                            else "sorted items"
+                        )
+                        return [
+                            f"{prefix}Set {receiver_name} to {sort_helper} using "
+                            f"{receiver_name}."
+                        ]
             if (isinstance(append_call.func, ast.Attribute)
                     and append_call.func.attr == "extend"
                     and not append_call.keywords
@@ -9040,6 +9370,24 @@ def _format_numeric_constant(value: int | float) -> str:
     return rendered_float
 
 
+def _substitute_class_field_defaults(
+    expression: ast.expr,
+    class_defaults: dict[str, ast.expr],
+) -> ast.expr:
+    if not class_defaults:
+        return expression
+
+    class _Substituter(ast.NodeTransformer):
+        def visit_Name(self, node: ast.Name) -> ast.expr:
+            if isinstance(node.ctx, ast.Load) and node.id in class_defaults:
+                return copy.deepcopy(class_defaults[node.id])
+            return node
+
+    substituted = _Substituter().visit(copy.deepcopy(expression))
+    ast.fix_missing_locations(substituted)
+    return substituted
+
+
 def _render_expression(
     expression: ast.expr | None,
     local_function_signatures: dict[str, LocalFunctionSignature],
@@ -9129,6 +9477,8 @@ def _render_expression(
     if isinstance(expression, ast.Name):
         if expression.id in _CLASS_NAMES:
             return "class value using " + json.dumps(expression.id)
+        if expression.id in _PROJECT_IMPORTED_CLASS_NAMES:
+            return "class value using " + json.dumps(expression.id)
         if (expression.id in _BUILTIN_EXCEPTION_BASES
                 and expression.id not in _ASSIGNED_NAMES
                 and expression.id not in _PARAMETER_NAMES):
@@ -9177,6 +9527,9 @@ def _render_expression(
             return f"callback {_cleartext_function_name(expression.id)}"
         if expression.id in _ACTIVE_CELL_NAMES:
             return f"item at using {expression.id} and 0"
+        if (expression.id in _IMPORTED_MODULE_BINDINGS
+                and expression.id not in _PARAMETER_NAMES):
+            return "import module using " + json.dumps(expression.id)
         return expression.id
 
     if isinstance(expression, ast.Attribute):
@@ -9187,6 +9540,15 @@ def _render_expression(
                 "bound method using self and "
                 + json.dumps(expression.attr)
             )
+        if (isinstance(expression.value, ast.Name)
+                and expression.value.id in _RECEIVER_CLASS_TYPES):
+            receiver_class = _RECEIVER_CLASS_TYPES[expression.value.id]
+            receiver_class_methods = _CLASS_METHOD_SIGNATURES.get(receiver_class, {})
+            if expression.attr in receiver_class_methods:
+                return (
+                    "bound method using " + expression.value.id + " and "
+                    + json.dumps(expression.attr)
+                )
         if (isinstance(expression.value, ast.Name)
                 and expression.value.id == "self"
                 and expression.attr not in _RENDERING_CLASS_FIELDS
@@ -10271,7 +10633,7 @@ def _render_expression(
                     if keyword.arg is None:
                         return None
                     rendered = _render_expression(keyword.value, local_function_signatures)
-                    if rendered is None:
+                    if rendered is None or _has_top_level_comma(rendered):
                         return None
                     dict_entries.append(f"{json.dumps(keyword.arg)}: {rendered}")
                 return "{" + ", ".join(dict_entries) + "}"
@@ -11193,6 +11555,7 @@ def _loop_source_needs_iterate(node: ast.expr) -> bool:
             or node.id in _PROJECT_IMPORTED_CLASS_NAMES
             or node.id in _CLASS_NAMES
             or node.id in _LOOP_TARGET_NAMES
+            or node.id in _MAPPING_NAMES
         )
     if isinstance(node, ast.Attribute):
         return False
@@ -14878,6 +15241,39 @@ def _render_expression_with_prelude(
                             pattern_helper + " using "
                             + _join_call_arguments([recv_temp, *rendered_args])
                         )
+            method_signature = _method_signature_for_call(expression)
+            if method_signature is not None and not expanded_keywords:
+                positional_rendered = rendered_args[:len(expanded_args)]
+                if len(positional_rendered) < len(method_signature.parameter_names):
+                    expanded_method_args = _apply_local_function_defaults(
+                        signature=method_signature,
+                        rendered_args=positional_rendered,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if expanded_method_args is not None:
+                        rendered_args = [
+                            *expanded_method_args,
+                            *rendered_args[len(expanded_args):],
+                        ]
+            elif method_signature is not None and expanded_keywords:
+                provided_keyword_names = {
+                    keyword.arg for keyword in expanded_keywords if keyword.arg
+                }
+                expanded_keyword_method_args = _apply_local_keyword_defaults_with_prelude(
+                    signature=method_signature,
+                    rendered_args=rendered_args,
+                    provided_names=provided_keyword_names,
+                    local_function_signatures=local_function_signatures,
+                    statement=statement,
+                    prefix=prefix,
+                    indent=indent,
+                    in_function=in_function,
+                    prelude=prelude,
+                    line=line,
+                    col=col,
+                )
+                if expanded_keyword_method_args is not None:
+                    rendered_args = expanded_keyword_method_args
             if not rendered_args:
                 return prelude, f"method {expression.func.attr} on {recv_temp}"
             return prelude, (
@@ -15155,6 +15551,14 @@ def _render_condition_with_prelude(
     if rendered is not None and (
         " using " not in rendered or not isinstance(expression, ast.Compare)
     ):
+        if rendered.startswith("check any using [") and rendered.endswith("]"):
+            inner_condition = rendered[len("check any using ["):-1]
+            if "," in inner_condition and " with " in inner_condition:
+                condition_temp = f"__ct_cond_{line}"
+                return (
+                    [f"{prefix}Set {condition_temp} to {inner_condition}."],
+                    f"check any using [{condition_temp}]",
+                )
         return [], rendered
     if isinstance(expression, ast.Compare):
         if len(expression.ops) > 1 and len(expression.comparators) == len(expression.ops):
@@ -16088,6 +16492,13 @@ def _expand_call_spreads(
     return args, keywords
 
 
+_COMPOSITION_UNSAFE_FUNCTIONS = {
+    "range", "max", "min", "round", "bytes", "bytearray",
+    "dict", "set", "frozenset", "sum", "any", "all",
+    "enumerate", "zip", "getattr", "isinstance", "next",
+}
+
+
 def _render_call_composition(
     call: ast.Call,
     local_function_signatures: dict[str, LocalFunctionSignature],
@@ -16100,6 +16511,8 @@ def _render_call_composition(
         return None
     rendered_seed = _render_expression(seed_expression, local_function_signatures)
     if rendered_seed is None:
+        return None
+    if " using " in rendered_seed or _has_top_level_comma(rendered_seed):
         return None
     return rendered_seed + ", " + ", ".join(step_names)
 
@@ -16119,7 +16532,7 @@ def _flatten_call_chain(
         return None
     if _is_callback_call_name(call.func.id, local_function_signatures):
         return None
-    if call.func.id in {"bytes", "bytearray"}:
+    if call.func.id in _COMPOSITION_UNSAFE_FUNCTIONS:
         return None
     current_seed = call.args[0]
     step_names = [_render_function_name(call.func.id)]
@@ -16135,7 +16548,7 @@ def _flatten_call_chain(
             return None
         if _is_callback_call_name(current_seed.func.id, local_function_signatures):
             return None
-        if current_seed.func.id in {"bytes", "bytearray"}:
+        if current_seed.func.id in _COMPOSITION_UNSAFE_FUNCTIONS:
             return None
         step_names.append(_render_function_name(current_seed.func.id))
         current_seed = current_seed.args[0]
@@ -17241,6 +17654,11 @@ def _collect_class_signatures(
         for child in node.body:
             if not isinstance(child, ast.FunctionDef):
                 continue
+            if any(
+                _decorator_target_name(decorator) == "property"
+                for decorator in child.decorator_list
+            ):
+                continue
             arguments = child.args
             is_static_method = any(
                 _decorator_target_name(decorator) == "staticmethod"
@@ -18089,6 +18507,34 @@ def _render_string_method_call(
         return f"split lines using {receiver}"
     if method_name == "rfind" and len(rendered_args) == 1:
         return f"find text last using {receiver} and {rendered_args[0]}"
+    predicate_helpers = {
+        "isdigit": "text is digits",
+        "isalpha": "text is alpha",
+        "isalnum": "text is alphanumeric",
+        "isspace": "text is space",
+        "isnumeric": "text is numeric",
+        "isdecimal": "text is decimal",
+        "islower": "text is lower",
+        "isupper": "text is upper",
+        "isidentifier": "text is identifier",
+        "isascii": "text is ascii",
+    }
+    if method_name in predicate_helpers and not rendered_args:
+        return f"{predicate_helpers[method_name]} using {receiver}"
+    if method_name == "ljust" and len(rendered_args) == 1:
+        return f"pad text end using {receiver} and {rendered_args[0]}"
+    if method_name == "rjust" and len(rendered_args) == 1:
+        return f"pad text start using {receiver} and {rendered_args[0]}"
+    if method_name == "center" and len(rendered_args) == 1:
+        return f"pad text both using {receiver} and {rendered_args[0]}"
+    if method_name == "zfill" and len(rendered_args) == 1:
+        return f"pad text zeros using {receiver} and {rendered_args[0]}"
+    if method_name == "clear" and not rendered_args:
+        return f"clear container using {receiver}"
+    if method_name == "extend" and len(rendered_args) == 1:
+        return f"extend list using {receiver} and {rendered_args[0]}"
+    if method_name == "append" and len(rendered_args) == 1:
+        return f"append list item using {receiver} and {rendered_args[0]}"
     if method_name == "lower" and not rendered_args:
         return f"lowercase text using {receiver}"
     if method_name == "upper" and not rendered_args:
@@ -18126,8 +18572,31 @@ def _render_string_method_call(
     if method_name == "join" and len(rendered_args) == 1:
         helper = "join bytes" if receiver_is_bytes else "join text"
         return f"{helper} using {rendered_args[0]} and {receiver}"
+    if method_name == "pop" and not rendered_args:
+        return f"pop item last using {receiver}"
+    if method_name == "pop" and len(rendered_args) == 1:
+        return f"pop item using {receiver} and {rendered_args[0]}"
+    if method_name == "pop" and len(rendered_args) == 2:
+        return (
+            f"pop item or using {receiver} and {rendered_args[0]} "
+            f"and {rendered_args[1]}"
+        )
     if method_name == "find" and len(rendered_args) == 1:
         return f"find text using {receiver} and {rendered_args[0]}"
+    if method_name == "find" and len(rendered_args) == 2:
+        return f"find text from using {receiver} and {rendered_args[0]} and {rendered_args[1]}"
+    if method_name == "find" and len(rendered_args) == 3:
+        return (
+            f"find text from to using {receiver} and {rendered_args[0]} "
+            f"and {rendered_args[1]} and {rendered_args[2]}"
+        )
+    if method_name == "rfind" and len(rendered_args) == 2:
+        return f"find text last from using {receiver} and {rendered_args[0]} and {rendered_args[1]}"
+    if method_name == "rfind" and len(rendered_args) == 3:
+        return (
+            f"find text last from to using {receiver} and {rendered_args[0]} "
+            f"and {rendered_args[1]} and {rendered_args[2]}"
+        )
     if method_name == "count" and len(rendered_args) == 1:
         return f"count text using {receiver} and {rendered_args[0]}"
     if method_name == "count" and len(rendered_args) == 2:

@@ -344,7 +344,7 @@ concepts = ["text splitting with limit"]
 keywords = ["split", "text", "limit", "maxsplit"]
 examples = ["Set parts to split text limited using text and \" \" and 1."]
 symbol_name = "reverse.split_text_limited"
-parameter_types = ["string", "string", "integer"]
+parameter_types = ["unknown", "unknown", "integer"]
 return_type = "iterable[string]"
 python_expression = "({arg0}).split({arg1}, {arg2})"
 
@@ -465,7 +465,7 @@ concepts = ["text splitting"]
 keywords = ["split", "text", "delimiter"]
 examples = ["Set parts to split text using text and \" \". "]
 symbol_name = "reverse.split_text"
-parameter_types = ["string", "string"]
+parameter_types = ["unknown", "unknown"]
 return_type = "iterable[string]"
 python_expression = '({arg0}).split({arg1})'
 
@@ -554,8 +554,8 @@ concepts = ["text substitution"]
 keywords = ["replace", "substitute", "text"]
 examples = ["Set s to replace text using text and \"_\" and \" \"."]
 symbol_name = "reverse.replace_text"
-parameter_types = ["string", "string", "string"]
-return_type = "string"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
 python_expression = '({arg0}).replace({arg1}, {arg2})'
 
 [[functions]]
@@ -642,7 +642,7 @@ concepts = ["raise failure"]
 keywords = ["error", "raise", "fail"]
 examples = ["Set never to halt using \"bad token\"."]
 symbol_name = "reverse.halt"
-parameter_types = ["string"]
+parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = '(_ for _ in ()).throw(ValueError({arg0}))'
 
@@ -1697,3 +1697,302 @@ symbol_name = "reverse.text_is_printable"
 parameter_types = ["string"]
 return_type = "boolean"
 python_expression = "({arg0}).isprintable()"
+
+
+[[functions]]
+source_name = "text is digits"
+category = "text"
+concepts = ["decimal digits predicate"]
+keywords = ["isdigit", "text", "predicate"]
+examples = ["Set ok to text is digits using raw."]
+symbol_name = "reverse.text_is_digits"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).isdigit()"
+
+
+[[functions]]
+source_name = "text is alpha"
+category = "text"
+concepts = ["alphabetic predicate"]
+keywords = ["isalpha", "text", "predicate"]
+examples = ["Set ok to text is alpha using raw."]
+symbol_name = "reverse.text_is_alpha"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).isalpha()"
+
+
+[[functions]]
+source_name = "text is alphanumeric"
+category = "text"
+concepts = ["alphanumeric predicate"]
+keywords = ["isalnum", "text", "predicate"]
+examples = ["Set ok to text is alphanumeric using raw."]
+symbol_name = "reverse.text_is_alphanumeric"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).isalnum()"
+
+
+[[functions]]
+source_name = "text is space"
+category = "text"
+concepts = ["whitespace predicate"]
+keywords = ["isspace", "text", "predicate"]
+examples = ["Set ok to text is space using raw."]
+symbol_name = "reverse.text_is_space"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).isspace()"
+
+
+[[functions]]
+source_name = "text is numeric"
+category = "text"
+concepts = ["numeric predicate"]
+keywords = ["isnumeric", "text", "predicate"]
+examples = ["Set ok to text is numeric using raw."]
+symbol_name = "reverse.text_is_numeric"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).isnumeric()"
+
+
+[[functions]]
+source_name = "text is decimal"
+category = "text"
+concepts = ["decimal predicate"]
+keywords = ["isdecimal", "text", "predicate"]
+examples = ["Set ok to text is decimal using raw."]
+symbol_name = "reverse.text_is_decimal"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).isdecimal()"
+
+
+[[functions]]
+source_name = "text is lower"
+category = "text"
+concepts = ["lowercase predicate"]
+keywords = ["islower", "text", "predicate"]
+examples = ["Set ok to text is lower using raw."]
+symbol_name = "reverse.text_is_lower"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).islower()"
+
+
+[[functions]]
+source_name = "text is upper"
+category = "text"
+concepts = ["uppercase predicate"]
+keywords = ["isupper", "text", "predicate"]
+examples = ["Set ok to text is upper using raw."]
+symbol_name = "reverse.text_is_upper"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).isupper()"
+
+
+[[functions]]
+source_name = "text is identifier"
+category = "text"
+concepts = ["identifier predicate"]
+keywords = ["isidentifier", "text", "predicate"]
+examples = ["Set ok to text is identifier using raw."]
+symbol_name = "reverse.text_is_identifier"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).isidentifier()"
+
+
+[[functions]]
+source_name = "text is ascii"
+category = "text"
+concepts = ["ascii predicate"]
+keywords = ["isascii", "text", "predicate"]
+examples = ["Set ok to text is ascii using raw."]
+symbol_name = "reverse.text_is_ascii"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "({arg0}).isascii()"
+
+
+[[functions]]
+source_name = "find text from"
+category = "text"
+concepts = ["substring position with start"]
+keywords = ["find", "search", "position", "start"]
+examples = ["Set i to find text from using text and \"x\" and 1."]
+symbol_name = "reverse.find_text_from"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "integer"
+python_expression = "({arg0}).find({arg1}, {arg2})"
+
+
+[[functions]]
+source_name = "find text from to"
+category = "text"
+concepts = ["substring position with start"]
+keywords = ["find", "search", "position", "start"]
+examples = ["Set i to find text from to using text and \"x\" and 1."]
+symbol_name = "reverse.find_text_from_to"
+parameter_types = ["unknown", "unknown", "unknown", "unknown"]
+return_type = "integer"
+python_expression = "({arg0}).find({arg1}, {arg2}, {arg3})"
+
+
+[[functions]]
+source_name = "find text last from"
+category = "text"
+concepts = ["substring position with start"]
+keywords = ["find", "search", "position", "start"]
+examples = ["Set i to find text last from using text and \"x\" and 1."]
+symbol_name = "reverse.find_text_last_from"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "integer"
+python_expression = "({arg0}).rfind({arg1}, {arg2})"
+
+
+[[functions]]
+source_name = "find text last from to"
+category = "text"
+concepts = ["substring position with start"]
+keywords = ["find", "search", "position", "start"]
+examples = ["Set i to find text last from to using text and \"x\" and 1."]
+symbol_name = "reverse.find_text_last_from_to"
+parameter_types = ["unknown", "unknown", "unknown", "unknown"]
+return_type = "integer"
+python_expression = "({arg0}).rfind({arg1}, {arg2}, {arg3})"
+
+
+[[functions]]
+source_name = "reversed items"
+category = "collection"
+concepts = ["reversed iteration order"]
+keywords = ["reversed", "reverse", "order"]
+examples = ["Set items to reversed items using items."]
+symbol_name = "reverse.reversed_items"
+parameter_types = ["unknown"]
+return_type = "iterable[unknown]"
+python_expression = "list(reversed({arg0}))"
+
+
+[[functions]]
+source_name = "pop item"
+category = "collection"
+concepts = ["remove and return item"]
+keywords = ["pop", "remove", "item"]
+examples = ["Set value to pop item using items and 0."]
+symbol_name = "reverse.pop_item"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "({arg0}).pop({arg1})"
+
+[[functions]]
+source_name = "pop item or"
+category = "collection"
+concepts = ["remove and return item with default"]
+keywords = ["pop", "remove", "default", "item"]
+examples = ["Set value to pop item or using items and \"key\" and nil."]
+symbol_name = "reverse.pop_item_or"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "({arg0}).pop({arg1}, {arg2})"
+
+
+[[functions]]
+source_name = "pop item last"
+category = "collection"
+concepts = ["remove and return last item"]
+keywords = ["pop", "remove", "item", "last"]
+examples = ["Set value to pop item last using items."]
+symbol_name = "reverse.pop_item_last"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "({arg0}).pop()"
+
+
+[[functions]]
+source_name = "pad text end"
+category = "text"
+concepts = ["pad text end"]
+keywords = ["pad", "end"]
+examples = ["Set out to pad text end using value and 1."]
+symbol_name = "reverse.pad_text_end"
+parameter_types = ["unknown", "number"]
+return_type = "string"
+python_expression = "({arg0}).ljust({arg1})"
+
+
+[[functions]]
+source_name = "pad text start"
+category = "text"
+concepts = ["pad text start"]
+keywords = ["pad", "start"]
+examples = ["Set out to pad text start using value and 1."]
+symbol_name = "reverse.pad_text_start"
+parameter_types = ["unknown", "number"]
+return_type = "string"
+python_expression = "({arg0}).rjust({arg1})"
+
+
+[[functions]]
+source_name = "pad text both"
+category = "text"
+concepts = ["pad text both"]
+keywords = ["pad", "both"]
+examples = ["Set out to pad text both using value and 1."]
+symbol_name = "reverse.pad_text_both"
+parameter_types = ["unknown", "number"]
+return_type = "string"
+python_expression = "({arg0}).center({arg1})"
+
+
+[[functions]]
+source_name = "pad text zeros"
+category = "text"
+concepts = ["pad text zeros"]
+keywords = ["pad", "zeros"]
+examples = ["Set out to pad text zeros using value and 1."]
+symbol_name = "reverse.pad_text_zeros"
+parameter_types = ["unknown", "number"]
+return_type = "string"
+python_expression = "({arg0}).zfill({arg1})"
+
+
+[[functions]]
+source_name = "extend list"
+category = "text"
+concepts = ["extend list"]
+keywords = ["extend", "list"]
+examples = ["Set out to extend list using value and 1."]
+symbol_name = "reverse.extend_list"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "({arg0}).extend({arg1}) or None"
+
+
+[[functions]]
+source_name = "append list item"
+category = "text"
+concepts = ["append list item"]
+keywords = ["append", "item"]
+examples = ["Set out to append list item using value and 1."]
+symbol_name = "reverse.append_list_item"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "({arg0}).append({arg1}) or None"
+
+
+[[functions]]
+source_name = "clear container"
+category = "collection"
+concepts = ["clear collection in place"]
+keywords = ["clear", "empty", "collection"]
+examples = ["Call clear container using items."]
+symbol_name = "reverse.clear_container"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "({arg0}).clear() or None"

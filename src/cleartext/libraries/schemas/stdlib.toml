@@ -1066,7 +1066,7 @@ concepts = ["binary file output", "byte sequence"]
 keywords = ["write", "file", "bytes", "binary"]
 examples = ["Set count to write bytes to file using path and blob."]
 symbol_name = "stdlib.write_bytes_to_file"
-parameter_types = ["string", "iterable[number]"]
+parameter_types = ["string", "unknown"]
 return_type = "integer"
 python_expression = 'pathlib.Path({arg0}).write_bytes(bytes(int(part) & 255 for part in {arg1}))'
 

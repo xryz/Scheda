@@ -111,6 +111,38 @@ class TypeCheckResult:
     expression_types: dict[int, str]
 
 
+def _collect_function_local_names(statements: list[nodes.Statement]) -> set[str]:
+    names: set[str] = set()
+    for statement in statements:
+        if isinstance(statement, nodes.SetStatement):
+            names.add(statement.name)
+        elif isinstance(statement, (nodes.FunctionDef, nodes.ClassDef)):
+            names.add(statement.name)
+        elif isinstance(statement, nodes.RepeatStatement):
+            names.add(statement.item_name)
+            names.update(_collect_function_local_names(statement.body))
+        elif isinstance(statement, nodes.WhileStatement):
+            names.update(_collect_function_local_names(statement.body))
+        elif isinstance(statement, nodes.IfStatement):
+            names.update(_collect_function_local_names(statement.then_body))
+            names.update(_collect_function_local_names(statement.otherwise_body))
+        elif isinstance(statement, nodes.TryStatement):
+            if statement.error_name:
+                names.add(statement.error_name)
+            names.update(_collect_function_local_names(statement.try_body))
+            names.update(_collect_function_local_names(statement.otherwise_body))
+            for handler in statement.handlers:
+                if handler.error_name:
+                    names.add(handler.error_name)
+                names.update(_collect_function_local_names(handler.body))
+        elif isinstance(statement, nodes.WithStatement):
+            if statement.binding_name:
+                names.add(statement.binding_name)
+            names.update(_collect_function_local_names(statement.body))
+    return names
+
+
+
 @dataclass
 class TypeChecker:
     program: nodes.Program
@@ -529,6 +561,8 @@ class TypeChecker:
                         self._check_expression(decorator, env, functions)
                     property_env = dict(env)
                     property_env["self"] = statement.name
+                    for local_name in _collect_function_local_names(property_member.body):
+                        property_env.setdefault(local_name, "unknown")
                     for property_statement in property_member.body:
                         self._check_statement(
                             property_statement,
@@ -544,6 +578,8 @@ class TypeChecker:
                     class_method_env["cls"] = "unknown"
                     for expect in class_method.expects:
                         class_method_env[expect.name] = expect.type_name
+                    for local_name in _collect_function_local_names(class_method.body):
+                        class_method_env.setdefault(local_name, "unknown")
                     for class_method_statement in class_method.body:
                         self._check_statement(
                             class_method_statement,
@@ -561,6 +597,16 @@ class TypeChecker:
                 self._validate_declared_type(expect.type_name, expect.span)
             local_env = dict(env)
             local_env.update({expect.name: expect.type_name for expect in statement.expects})
+            functions[statement.name] = FunctionSignature(
+                name=statement.name,
+                symbol_name=statement.python_name,
+                parameter_names=[expect.name for expect in statement.expects],
+                parameter_types=[expect.type_name for expect in statement.expects],
+                required_parameter_count=len(statement.expects),
+                return_type="unknown",
+            )
+            for local_name in _collect_function_local_names(statement.body):
+                local_env.setdefault(local_name, "unknown")
             return_types: list[str] = []
             for body_statement in statement.body:
                 current_return = self._check_statement(
@@ -762,6 +808,8 @@ class TypeChecker:
         local_env["self"] = class_def.name
         for expect in member.expects:
             local_env[expect.name] = expect.type_name
+        for local_name in _collect_function_local_names(member.body):
+            local_env.setdefault(local_name, "unknown")
         return_types: list[str] = []
         for body_statement in member.body:
             current_return = self._check_statement(
@@ -1045,7 +1093,10 @@ class TypeChecker:
                         )
                 if "unknown" in {left, right}:
                     return self._remember_expression_type(expression, "unknown")
-                if not (_is_number(left) and _is_number(right)):
+                if not (
+                    (_is_number(left) or left == "boolean")
+                    and (_is_number(right) or right == "boolean")
+                ):
                     raise type_error("Arithmetic expressions require numbers.", expression.span)
                 if "number" in {left, right}:
                     return self._remember_expression_type(expression, "number")
@@ -1059,7 +1110,10 @@ class TypeChecker:
                             "Equality comparisons require matching types.",
                             expression.span,
                         )
-                elif not (_is_number(left) and _is_number(right)):
+                elif (
+                    not (_is_number(left) and _is_number(right))
+                    and not ({"unknown", "object"} & {left, right})
+                ):
                     raise type_error("Ordering comparisons require numbers.", expression.span)
                 return self._remember_expression_type(expression, "boolean")
         raise AssertionError(f"Unhandled expression: {expression!r}")
