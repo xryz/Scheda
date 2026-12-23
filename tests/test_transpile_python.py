@@ -7759,7 +7759,7 @@ def test_transpile_python_source_lowers_integer_from_base() -> None:
     )
     result = transpile_python_source(source, verify=True)
     assert result.unsupported == ()
-    assert "integer from base using text and 16" in result.cleartext
+    assert "integer from base using text, 16" in result.cleartext
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]("ff") == 255
