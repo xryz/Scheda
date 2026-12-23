@@ -7317,3 +7317,24 @@ def test_transpile_python_source_forwards_print_options_to_destination_stream() 
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["run"]() == "ab\n"
+
+
+def test_transpile_python_source_lowers_callable_divmod_and_single_arg_max_min() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "def f(x, items):\n"
+        "    if callable(x):\n"
+        "        return divmod(10, 3)\n"
+        "    return max(items) + min(items)\n"
+        "def run():\n"
+        "    return [f(lambda: 1, [4, 9]), f(1, [4, 9])]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "is callable using x" in result.cleartext
+    assert "quotient and remainder using 10, 3" in result.cleartext
+    assert "largest of list using items" in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["run"]() == [(3, 1), 13]

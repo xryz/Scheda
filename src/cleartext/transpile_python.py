@@ -41,6 +41,8 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "object": "blank",
     "tuple": "tuple from",
     "type": "class of",
+    "callable": "is callable",
+    "divmod": "quotient and remainder",
 }
 
 _ISINSTANCE_HELPERS: dict[str, str] = {
@@ -2618,6 +2620,11 @@ def transpile_python_source(
             and isinstance(name_node.func, ast.Name)
             and name_node.func.id in {"max", "min"}
             and any(isinstance(argument, ast.Starred) for argument in name_node.args))
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
+            and (name_node.func.id in {"callable", "divmod"}
+                 or (name_node.func.id in {"max", "min"}
+                     and len(name_node.args) == 1)))
         or (isinstance(name_node, ast.Subscript)
             and isinstance(name_node.value, ast.Name)
             and (
@@ -10193,6 +10200,16 @@ def _render_expression(
                 and not expression.keywords
                 else _render_function_name(function_id)
             )
+            if (function_id in {"max", "min"}
+                    and len(expression.args) == 1
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)
+                    and not any(keyword.arg is not None and keyword.arg != "key"
+                                for keyword in expression.keywords)):
+                function_name = (
+                    "largest of list" if function_id == "max"
+                    else "smallest of list"
+                )
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id, expression
             )

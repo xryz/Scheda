@@ -594,6 +594,14 @@ def _ct_class_choose(items):
     return when_true if condition else when_false
 
 
+def _ct_is_callable(value):
+    return callable(value)
+
+
+def _ct_divmod(left, right):
+    return divmod(left, right)
+
+
 def _ct_print_forwarded_to_destination(values, options, destination):
     forwarded_options = dict(options)
     forwarded_options["file"] = destination
@@ -8051,3 +8059,26 @@ symbol_name = "stdlib.print_forwarded_to_destination"
 parameter_types = ["iterable[unknown]", "unknown", "unknown"]
 return_type = "unknown"
 python_expression = "_ct_print_forwarded_to_destination({arg0}, {arg1}, {arg2})"
+
+
+[[functions]]
+source_name = "is callable"
+category = "module story"
+concepts = ["python callable check"]
+keywords = ["callable", "function", "predicate"]
+examples = ["Set ok to is callable using value."]
+symbol_name = "stdlib.is_callable"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = "_ct_is_callable({arg0})"
+
+[[functions]]
+source_name = "quotient and remainder"
+category = "module story"
+concepts = ["python divmod quotient and remainder"]
+keywords = ["divmod", "quotient", "remainder"]
+examples = ["Set pair to quotient and remainder using left and right."]
+symbol_name = "stdlib.divmod"
+parameter_types = ["number", "number"]
+return_type = "unknown"
+python_expression = "_ct_divmod({arg0}, {arg1})"
