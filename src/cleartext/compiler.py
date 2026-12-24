@@ -486,7 +486,7 @@ def _resolve_program_modules(
         if duplicate_names or duplicate_value_names:
             module_slug = resolved_module.module_name.replace(".", "_")
             duplicate_renames = {
-                name: f"__ct_dup_{module_slug}_{name}"
+                name: f"__ct_dup_{module_slug}_{entry_index}_{name}"
                 for name in (duplicate_names | duplicate_value_names)
             }
             resolved_functions = [
@@ -721,8 +721,9 @@ def _resolve_module_path(
         }
         if nested_duplicate_functions or nested_duplicate_values:
             nested_slug = nested_module.module_name.replace(".", "_")
+            parent_slug = module_name.replace(".", "_")
             nested_renames = {
-                name: f"__ct_dup_{nested_slug}_{name}"
+                name: f"__ct_dup_{parent_slug}_{nested_slug}_{nested_index}_{name}"
                 for name in (nested_duplicate_functions | nested_duplicate_values)
             }
             nested_functions = [

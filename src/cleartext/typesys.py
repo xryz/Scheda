@@ -580,10 +580,6 @@ class TypeChecker:
             for base_entry in class_entries:
                 if not isinstance(base_entry, str):
                     self._check_expression(base_entry, env, functions)
-            for field in statement.fields:
-                if field.default is not None:
-                    default_type = self._check_expression(field.default, env, functions)
-                    self._ensure_assignable(field.type_name, default_type, field.default.span)
             previous_base = getattr(self, "_current_class_bases", None)
             previous_dynamic_base = getattr(self, "_current_class_has_dynamic_base", False)
             self._current_class_bases = [
@@ -605,6 +601,23 @@ class TypeChecker:
                     required_parameter_count=len(constructor_expects),
                     return_type=statement.name,
                 )
+            class_method_names = {
+                member.name
+                for member in [
+                    *statement.methods,
+                    *statement.class_methods,
+                    *statement.properties,
+                ]
+            }
+            previous_class_method_env = {
+                name: env.get(name) for name in class_method_names
+            }
+            for method_name in class_method_names:
+                env[method_name] = "object"
+            for field in statement.fields:
+                if field.default is not None:
+                    default_type = self._check_expression(field.default, env, functions)
+                    self._ensure_assignable(field.type_name, default_type, field.default.span)
             previous_local_fields = self._class_fields.get(statement.name)
             if previous_local_fields is None:
                 local_field_map: dict[str, str] = {}
@@ -673,6 +686,11 @@ class TypeChecker:
                 self._current_class_has_dynamic_base = previous_dynamic_base
                 if previous_local_fields is None:
                     self._class_fields.pop(statement.name, None)
+                for method_name, previous_value in previous_class_method_env.items():
+                    if previous_value is None:
+                        env.pop(method_name, None)
+                    else:
+                        env[method_name] = previous_value
             return None
         if isinstance(statement, nodes.FunctionDef):
             for decorator in statement.decorators:
@@ -1093,7 +1111,15 @@ class TypeChecker:
                         expression.span,
                     )
                 return self._remember_expression_type(expression, field_type)
-            if collection_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+            dynamic_property_target = (
+                collection_type in OBJECT_LIKE_TYPE_NAMES | {"unknown"}
+                or (collection_type in STRING_LIKE_TYPE_NAMES
+                    and expression.property_name in {
+                        "name", "suffix", "stem", "parent", "parents",
+                    })
+                or (collection_type == "integer" and expression.property_name == "text")
+            )
+            if not dynamic_property_target:
                 raise type_error(
                     "Property access requires an object value.",
                     expression.collection.span,
@@ -1107,6 +1133,14 @@ class TypeChecker:
                 )
                 if method_signature is None:
                     if expression.method_name in self._class_fields[collection_type]:
+                        for argument in expression.arguments:
+                            self._check_expression(argument, env, functions)
+                        return self._remember_expression_type(expression, "unknown")
+                    class_def = self._class_defs.get(collection_type)
+                    if class_def is not None and any(
+                        not isinstance(entry, str)
+                        for entry in _class_def_bases(class_def)
+                    ):
                         for argument in expression.arguments:
                             self._check_expression(argument, env, functions)
                         return self._remember_expression_type(expression, "unknown")
@@ -1446,7 +1480,7 @@ def _is_assignable(expected: str, actual: str) -> bool:
         return True
     if expected == "integer" and actual == "byte":
         return True
-    if expected == "string" and actual in STRING_LIKE_TYPE_NAMES:
+    if expected == "string" and (actual in STRING_LIKE_TYPE_NAMES or actual == "object"):
         return True
     if expected == "path" and actual in {"path", "string"}:
         return True

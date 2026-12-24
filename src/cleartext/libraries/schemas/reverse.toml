@@ -2173,3 +2173,14 @@ symbol_name = "reverse.hex_representation"
 parameter_types = ["unknown"]
 return_type = "string"
 python_expression = "hex({arg0})"
+
+[[functions]]
+source_name = "counted items"
+category = "collections"
+concepts = ["count items with collections.Counter"]
+keywords = ["Counter", "count", "frequency"]
+examples = ["Set counts to counted items using values."]
+symbol_name = "reverse.counted_items"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "__import__('collections').Counter({arg0})"

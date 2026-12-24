@@ -7,6 +7,15 @@ import string
 from dataclasses import dataclass
 from pathlib import Path
 
+def _json_string_literal(value: str) -> str:
+    rendered = json.dumps(value, ensure_ascii=False)
+    return (
+        rendered.replace("\u0085", "\\u0085")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
 _FUNCTION_NAME_MAP: dict[str, str] = {
     "range": "range numbers",
     "str": "text of",
@@ -3765,6 +3774,9 @@ _BUILTIN_EXCEPTION_BASES = frozenset({
     "StopAsyncIteration", "ExceptionGroup", "BaseExceptionGroup",
     "ProcessLookupError", "ChildProcessError", "ConnectionAbortedError",
     "ConnectionRefusedError", "ConnectionResetError", "FileExistsError",
+    "Warning", "UserWarning", "DeprecationWarning", "SyntaxWarning",
+    "RuntimeWarning", "ResourceWarning", "FutureWarning", "PendingDeprecationWarning",
+    "ImportWarning", "UnicodeWarning", "BytesWarning", "EncodingWarning",
 })
 
 
@@ -3933,7 +3945,14 @@ def _render_dataclass_field_default(
                     return "{}"
                 if factory_name == "set":
                     return "set from using []"
-                return None
+                factory_call = ast.Call(
+                    func=copy.deepcopy(keyword.value),
+                    args=[],
+                    keywords=[],
+                )
+                ast.copy_location(factory_call, keyword.value)
+                ast.fix_missing_locations(factory_call)
+                return _render_expression(factory_call, local_function_signatures)
             return None
         return None
     return _render_expression(node, local_function_signatures)
@@ -5815,7 +5834,7 @@ def _render_simple_target_assignment(
             if base is None:
                 return None
             if isinstance(expr.slice, ast.Constant) and isinstance(expr.slice.value, str):
-                key = json.dumps(expr.slice.value, ensure_ascii=False)
+                key = _json_string_literal(expr.slice.value)
                 temp = next_temp()
                 lines.append(f"{prefix}Set {temp} to {base}[{key}].")
                 return temp
@@ -5896,7 +5915,7 @@ def _render_simple_target_assignment(
                     return base_lines
                 return None
             if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
-                key = json.dumps(target.slice.value, ensure_ascii=False)
+                key = _json_string_literal(target.slice.value)
                 base_lines.append(
                     f"{prefix}Call put entry using {base}, {key}, and {value_text}."
                 )
@@ -5927,7 +5946,7 @@ def _render_simple_target_assignment(
             return base_lines
         collection_name = target.value.id
         if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
-            key = json.dumps(target.slice.value, ensure_ascii=False)
+            key = _json_string_literal(target.slice.value)
             return [
                 f"{prefix}Set {collection_name} to map put using {collection_name} "
                 f"and {key} and {value_text}."
@@ -6828,7 +6847,7 @@ def _render_statement(
                     f"{prefix}Set {cell_base} to item at using {collection_name} and 0.",
                 ]
                 if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
-                    key = json.dumps(target.slice.value, ensure_ascii=False)
+                    key = _json_string_literal(target.slice.value)
                     cell_lines.append(
                         f"{prefix}Call put entry using {cell_base}, {key}, and {expression}."
                     )
@@ -6870,7 +6889,7 @@ def _render_statement(
             if isinstance(target.slice, ast.Constant) and isinstance(
                 target.slice.value, str
             ):
-                key = json.dumps(target.slice.value, ensure_ascii=False)
+                key = _json_string_literal(target.slice.value)
                 return [
                     *prelude,
                     f"{prefix}Set {collection_name} to map put using {collection_name} "
@@ -8780,7 +8799,7 @@ def _render_statement(
                 f"{prefix}  Set {temp} to halt using {message}.",
             ]
         if isinstance(statement.msg, ast.Constant) and isinstance(statement.msg.value, str):
-            message = json.dumps(statement.msg.value, ensure_ascii=False)
+            message = _json_string_literal(statement.msg.value)
             return [
                 *condition_prelude,
                 f"{prefix}If {condition}:",
@@ -9315,7 +9334,7 @@ def _render_statement(
                 delete_lines.extend(object_prelude)
                 delete_lines.append(
                     f"{prefix}Call delete attribute using {object_text}, "
-                    f"{json.dumps(delete_target.attr, ensure_ascii=False)}."
+                    f"{_json_string_literal(delete_target.attr)}."
                 )
                 continue
             if (isinstance(delete_target, ast.Subscript)
@@ -9580,7 +9599,7 @@ def _render_expression(
             hex_text = bytes(expression.value).hex()
             return f'bytes from hex using "{hex_text}"'
         if isinstance(expression.value, str):
-            return json.dumps(expression.value, ensure_ascii=False)
+            return _json_string_literal(expression.value)
         if isinstance(expression.value, bool):
             return "true" if expression.value else "false"
         if isinstance(expression.value, int):
@@ -9653,6 +9672,9 @@ def _render_expression(
         if (expression.id in local_function_signatures
                 and expression.id not in _ASSIGNED_NAMES
                 and expression.id not in _ACTIVE_PARAMETER_NAMES):
+            return f"callback {_cleartext_function_name(expression.id)}"
+        if (expression.id not in _ACTIVE_PARAMETER_NAMES
+                and _is_project_imported_function_name(expression.id)):
             return f"callback {_cleartext_function_name(expression.id)}"
         if expression.id in _ACTIVE_CELL_NAMES:
             return f"item at using {expression.id} and 0"
@@ -9763,7 +9785,7 @@ def _render_expression(
         if isinstance(expression.slice, ast.Constant) and isinstance(
             expression.slice.value, str
         ):
-            key = json.dumps(expression.slice.value, ensure_ascii=False)
+            key = _json_string_literal(expression.slice.value)
             return f"{rendered_collection}[{key}]"
         if isinstance(expression.slice, ast.Slice):
             return _render_slice_expression(
@@ -9918,7 +9940,7 @@ def _render_expression(
         rendered_parts: list[str] = []
         for part in expression.values:
             if isinstance(part, ast.Constant) and isinstance(part.value, str):
-                rendered_parts.append(json.dumps(part.value, ensure_ascii=False))
+                rendered_parts.append(_json_string_literal(part.value))
                 continue
             if isinstance(part, ast.FormattedValue):
                 inner = _render_expression(part.value, local_function_signatures)
@@ -9937,7 +9959,7 @@ def _render_expression(
                     format_spec = "".join(spec_parts)
                 if format_spec is not None:
                     rendered_parts.append(
-                        f"format value using {inner} and {json.dumps(format_spec, ensure_ascii=False)}"
+                        f"format value using {inner} and {_json_string_literal(format_spec)}"
                     )
                 elif part.conversion == -1 or part.conversion == 115:
                     rendered_parts.append(f"text of using {inner}")
@@ -11027,6 +11049,14 @@ def _render_expression(
                 ]
             if function_id == "pow" and len(rendered_args) == 3 and not expression.keywords:
                 function_name = "power modulus"
+            if (function_id == "Counter"
+                    and function_id not in _CLASS_NAMES
+                    and function_id not in local_function_signatures
+                    and not expression.keywords):
+                if not rendered_args:
+                    function_name = "new counter"
+                elif len(rendered_args) == 1:
+                    function_name = "counted items"
             if function_id == "property":
                 if len(rendered_args) >= 4:
                     function_name = "make property using getter setter deleter and doc"
@@ -11462,7 +11492,7 @@ def _render_nested_target_assignment(
         rendered_env_key = None
         env_key_prelude: list[str] = []
         if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
-            rendered_env_key = json.dumps(target.slice.value, ensure_ascii=False)
+            rendered_env_key = _json_string_literal(target.slice.value)
         else:
             lowered_env_key = _render_expression_with_prelude(
                 statement=statement, expression=target.slice, prefix=prefix,
@@ -11533,7 +11563,7 @@ def _render_nested_target_assignment(
             if base is None:
                 return None
             if isinstance(expr.slice, ast.Constant) and isinstance(expr.slice.value, str):
-                key = json.dumps(expr.slice.value, ensure_ascii=False)
+                key = _json_string_literal(expr.slice.value)
                 temp = f"__ct_target_{line}_{counter[0]}"
                 counter[0] += 1
                 lines.append(f"{prefix}Set {temp} to {base}[{key}].")
@@ -11633,7 +11663,7 @@ def _render_nested_target_assignment(
         )
         return lines
     if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
-        key = json.dumps(target.slice.value, ensure_ascii=False)
+        key = _json_string_literal(target.slice.value)
         lines.append(
             f"{prefix}Call put entry using {base}, {key}, and {value_text}."
         )
@@ -12092,7 +12122,7 @@ def _render_format_spec_prelude(
     has_expression = False
     for index, part in enumerate(spec.values):
         if isinstance(part, ast.Constant) and isinstance(part.value, str):
-            pieces.append(json.dumps(part.value, ensure_ascii=False))
+            pieces.append(_json_string_literal(part.value))
             raw_constants.append(part.value)
             continue
         if not isinstance(part, ast.FormattedValue):
@@ -12119,7 +12149,7 @@ def _render_format_spec_prelude(
         else:
             return None
     if not has_expression:
-        return [], json.dumps("".join(raw_constants), ensure_ascii=False)
+        return [], _json_string_literal("".join(raw_constants))
     return prelude, f'join text using [{", ".join(pieces)}] and ""'
 
 
@@ -12599,7 +12629,7 @@ def _render_expression_with_prelude(
         coll_temp = f"__ct_sub_{line}_{col}_c"
         lines = [*coll_prelude, f"{prefix}Set {coll_temp} to {coll_text}."]
         if isinstance(expression.slice, ast.Constant) and isinstance(expression.slice.value, str):
-            key = json.dumps(expression.slice.value, ensure_ascii=False)
+            key = _json_string_literal(expression.slice.value)
             return lines, f"{coll_temp}[{key}]"
         if (isinstance(expression.slice, ast.Tuple)
                 and any(isinstance(element, ast.Slice) for element in expression.slice.elts)):
@@ -12707,7 +12737,7 @@ def _render_expression_with_prelude(
         index = 0
         for part in expression.values:
             if isinstance(part, ast.Constant) and isinstance(part.value, str):
-                rendered_parts.append(json.dumps(part.value, ensure_ascii=False))
+                rendered_parts.append(_json_string_literal(part.value))
                 continue
             if not isinstance(part, ast.FormattedValue):
                 return None
@@ -15117,6 +15147,14 @@ def _render_expression_with_prelude(
                 ]
             if function_id == "pow" and len(rendered_args) == 3 and not expression.keywords:
                 function_name = "power modulus"
+            if (function_id == "Counter"
+                    and function_id not in _CLASS_NAMES
+                    and function_id not in local_function_signatures
+                    and not expression.keywords):
+                if not rendered_args:
+                    function_name = "new counter"
+                elif len(rendered_args) == 1:
+                    function_name = "counted items"
             if function_id == "property":
                 if len(rendered_args) >= 4:
                     function_name = "make property using getter setter deleter and doc"
@@ -16359,7 +16397,7 @@ def _render_print_statement(
             if rendered is None or _has_nesting_hazard(rendered):
                 return None
             parts.append(f"text of using {rendered}")
-        separator_literal = json.dumps(separator, ensure_ascii=False)
+        separator_literal = _json_string_literal(separator)
         rendered_value = (
             "join text using [" + (f", {separator_literal}, ").join(parts) + '] and ""'
         )
@@ -16566,7 +16604,7 @@ def _render_print_lines_with_prelude(
                     f"{prefix}Set {parts_temp} to list with using {parts_temp} "
                     f"and {arg_text_temp}."
                 )
-        sep_literal = json.dumps(separator, ensure_ascii=False)
+        sep_literal = _json_string_literal(separator)
         printed = f"join text using {parts_temp} and {sep_literal}"
     else:
         for index, arg in enumerate(call.args):
@@ -16588,7 +16626,7 @@ def _render_print_lines_with_prelude(
         else:
             if destination is not None:
                 return None
-            sep_literal = json.dumps(separator, ensure_ascii=False)
+            sep_literal = _json_string_literal(separator)
             printed = (
                 "join text using ["
                 + (f", {sep_literal}, ").join(f"text of using {temp}" for temp in temps)
@@ -16607,7 +16645,7 @@ def _render_print_lines_with_prelude(
     def message_with_end(value_text: str) -> str:
         if end_text == "":
             return value_text
-        end_literal = json.dumps(end_text, ensure_ascii=False)
+        end_literal = _json_string_literal(end_text)
         return (
             "join text using ["
             + value_text + ", " + end_literal
@@ -17083,6 +17121,18 @@ def _project_reexport_origins(
                         origins.setdefault(element.value, (key_node.value, element.value))
     _PROJECT_REEXPORT_CACHE[cache_key] = origins
     return origins
+
+
+def _is_project_imported_function_name(name: str) -> bool:
+    for dotted, names in _PROJECT_IMPORTED_NAMES.items():
+        if name not in names:
+            continue
+        module_path = _PROJECT_MODULES.get(dotted)
+        if module_path is None:
+            continue
+        if _module_kinds(module_path).get(name) == "function":
+            return True
+    return False
 
 
 def _project_module_signatures(path: Path) -> dict[str, LocalFunctionSignature]:
@@ -18480,7 +18530,7 @@ def _render_map_key(expression: ast.expr) -> str | None:
         return None
     if not isinstance(expression.value, str):
         return None
-    return json.dumps(expression.value, ensure_ascii=False)
+    return _json_string_literal(expression.value)
 
 
 def _join_call_arguments(arguments: list[str]) -> str:
