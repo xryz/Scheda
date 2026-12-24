@@ -7926,3 +7926,20 @@ def test_transpile_python_imported_signatures_do_not_pollute_local_scopes(
     )
     assert result.unsupported == ()
     assert "timeout as 30" in result.cleartext
+
+
+def test_transpile_python_source_renders_typing_any_as_runtime_value() -> None:
+    from cleartext.compiler import compile_source
+    import typing
+
+    source = (
+        "from typing import Any\n"
+        "def pick(mapping, key):\n"
+        "    return mapping.get(key, Any)\n"
+    )
+    result = transpile_python_source(source, verify=False)
+    assert result.unsupported == ()
+    assert 'module attribute using "typing" and "Any"' in result.cleartext
+    namespace: dict[str, object] = {}
+    exec(compile_source(result.cleartext), namespace)
+    assert namespace["pick"]({}, "x") is typing.Any

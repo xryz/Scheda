@@ -9738,6 +9738,8 @@ def _render_expression(
                 )
             return "class value using " + json.dumps(runtime_name)
         if expression.id in _TYPING_ONLY_NAMES or expression.id in _TYPING_CAST_NAMES:
+            if expression.id == "Any" and expression.id in _TYPING_ONLY_NAMES:
+                return 'module attribute using "typing" and "Any"'
             return None
         if expression.id == "__name__":
             return "modulename"
