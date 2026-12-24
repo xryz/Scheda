@@ -36,8 +36,8 @@ concepts = ["bitwise conjunction"]
 keywords = ["bitwise", "and", "&"]
 examples = ["Set v to bitwise and using a and b."]
 symbol_name = "reverse.bitwise_and"
-parameter_types = ["integer", "integer"]
-return_type = "integer"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
 python_expression = '({arg0}) & ({arg1})'
 
 [[functions]]
@@ -47,8 +47,8 @@ concepts = ["bitwise disjunction"]
 keywords = ["bitwise", "or", "|"]
 examples = ["Set v to bitwise or using a and b."]
 symbol_name = "reverse.bitwise_or"
-parameter_types = ["integer", "integer"]
-return_type = "integer"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
 python_expression = '({arg0}) | ({arg1})'
 
 [[functions]]

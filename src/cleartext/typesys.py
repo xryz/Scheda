@@ -784,7 +784,10 @@ class TypeChecker:
         if isinstance(statement, nodes.RepeatStatement):
             collection_type = self._check_expression(statement.collection, env, functions)
             if (not statement.is_async
-                    and collection_type not in {"unknown", "string"}
+                    and collection_type not in {
+                        "unknown", "object", "string", "set", "map", "list", "tuple",
+                        "bytes", "bytearray",
+                    }
                     and collection_type not in _DECLARED_CLASS_NAMES
                     and not _is_iterable(collection_type)):
                 raise type_error(

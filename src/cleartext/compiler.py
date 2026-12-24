@@ -896,6 +896,15 @@ def _resolve_module_path(
     changed = True
     while changed:
         changed = False
+        expanded = _collect_reachable_module_functions(
+            local_functions,
+            local_classes,
+            value_statement_groups,
+            list(reachable),
+        )
+        if expanded - reachable:
+            reachable |= expanded
+            changed = True
         for statement in extra_candidates:
             assigned_in_statement = _collect_module_defined_names([statement])
             references = _statement_reference_names(statement)
