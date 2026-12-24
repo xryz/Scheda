@@ -5991,9 +5991,9 @@ concepts = ["signal.signal"]
 keywords = ["signal", "signal"]
 examples = ['Set ok to install signal number handler using number and handler.']
 symbol_name = "stdlib.install_signal_number_handler"
-parameter_types = ["integer", "object"]
+parameter_types = ["integer", "unknown"]
 return_type = "boolean"
-python_expression = '(signal.signal(int({arg0}), lambda *_: {arg1}()) or True)'
+python_expression = '(signal.signal(int({arg0}), {arg1}) or True)'
 
 [[functions]]
 source_name = "get signal handler"
@@ -8300,6 +8300,17 @@ symbol_name = "stdlib.hash_value"
 parameter_types = ["unknown"]
 return_type = "integer"
 python_expression = 'hash({arg0})'
+
+[[functions]]
+source_name = "is subclass"
+category = "reflection"
+concepts = ["python issubclass builtin"]
+keywords = ["issubclass", "subclass", "inherit"]
+examples = ["Set ok to is subclass using child and parent."]
+symbol_name = "stdlib.is_subclass"
+parameter_types = ["unknown", "unknown"]
+return_type = "boolean"
+python_expression = 'issubclass({arg0}, {arg1})'
 
 [[functions]]
 source_name = "is method descriptor"

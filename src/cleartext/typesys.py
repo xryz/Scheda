@@ -555,6 +555,19 @@ class TypeChecker:
                     for argument in statement.arguments:
                         self._check_expression(argument, env, functions)
                     return None
+                current_class_name = getattr(self, "_current_class_name", None)
+                used_as_base = current_class_name is not None and any(
+                    current_class_name in [
+                        *[entry for entry in cd.bases if isinstance(entry, str)],
+                        *([cd.base] if isinstance(cd.base, str) else []),
+                    ]
+                    for other_name, cd in self._class_defs.items()
+                    if other_name != current_class_name
+                )
+                if used_as_base:
+                    for argument in statement.arguments:
+                        self._check_expression(argument, env, functions)
+                    return None
                 raise type_error(
                     "Base class calls require a class with a base class.",
                     statement.span,
@@ -594,7 +607,9 @@ class TypeChecker:
                 if not isinstance(base_entry, str):
                     self._check_expression(base_entry, env, functions)
             previous_base = getattr(self, "_current_class_bases", None)
+            previous_name = getattr(self, "_current_class_name", None)
             previous_dynamic_base = getattr(self, "_current_class_has_dynamic_base", False)
+            self._current_class_name = statement.name
             self._current_class_bases = [
                 entry for entry in class_entries if isinstance(entry, str)
             ]
@@ -696,6 +711,7 @@ class TypeChecker:
                         )
             finally:
                 self._current_class_bases = previous_base
+                self._current_class_name = previous_name
                 self._current_class_has_dynamic_base = previous_dynamic_base
                 if previous_local_fields is None:
                     self._class_fields.pop(statement.name, None)

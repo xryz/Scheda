@@ -32,6 +32,7 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "bool": "to boolean",
     "max": "largest of",
     "hash": "hash value",
+    "issubclass": "is subclass",
     "min": "smallest of",
     "abs": "absolute of",
     "sorted": "sorted items",

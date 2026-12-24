@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
+- **Signal handler typing, mixin base calls, `issubclass`**: `install signal number handler` accepts unknown handler and passes it directly; mixin classes used as bases may call base methods (`super()`); `issubclass(child, parent)` lowers to `is subclass`. Tests **811**.
 - **Local import module targets, object protocol in direct expressions, `hash`**: direct expression `object.__setattr__`/`__getattribute__` lower to property/attribute helpers; local imported module attributes assigned via temp module attribute target (`dmgbuild.core`); `hash(value)` lowers to `hash value`. Tests **811**.
 - **Dynamic-base class fields and module attribute assignment**: classes with expression bases allow unknown field reads/writes (ctypes structures); module aliases lower attribute assignment to `set module attribute` (`sys.pycache_prefix`). Tests **811**.
 - **Rebound global calls restricted to positional calls**: only bare positional unresolved calls in `bind_module` modules lower to global lookups; keyword calls keep the prior raw rendering, avoiding unsupported-pattern regressions. Tests **811**.
