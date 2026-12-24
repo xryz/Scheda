@@ -2042,7 +2042,7 @@ concepts = ["regex compile"]
 keywords = ["regex", "compile", "pattern"]
 examples = ["Set compiled to compile regular expression using pattern."]
 symbol_name = "stdlib.compile_regular_expression"
-parameter_types = ["string"]
+parameter_types = ["unknown"]
 return_type = "unknown"
 python_expression = 're.compile({arg0})'
 

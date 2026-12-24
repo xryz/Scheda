@@ -9630,6 +9630,8 @@ def _render_expression(
             return "not implemented"
         if expression.id == "__doc__":
             return "module documentation"
+        if expression.id == "__package__":
+            return "nil"
         if expression.id in _RUNTIME_ISINSTANCE_TYPES:
             runtime_name = _RUNTIME_ISINSTANCE_TYPES[expression.id]
             if "." in runtime_name:
@@ -14234,9 +14236,10 @@ def _render_expression_with_prelude(
         if isinstance(expression.func, ast.Name):
             function_id = expression.func.id
             if (function_id in {"max", "min"}
-                    and any(isinstance(argument, ast.Starred)
+                    and (any(isinstance(argument, ast.Starred)
                             and not isinstance(argument.value, (ast.List, ast.Tuple))
-                            for argument in expression.args)):
+                            for argument in expression.args)
+                         or (len(expression.args) > 3 and not expression.keywords))):
                 max_args_temp = f"__ct_maxargs_{line}_{col}"
                 prelude.append(f"{prefix}Set {max_args_temp} to [].")
                 for max_index, max_argument in enumerate(expression.args):

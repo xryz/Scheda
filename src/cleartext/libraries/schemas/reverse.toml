@@ -566,7 +566,7 @@ keywords = ["find", "search", "position"]
 examples = ["Set i to find text using text and \"x\"."]
 symbol_name = "reverse.find_text"
 parameter_types = ["unknown", "unknown"]
-return_type = "integer"
+return_type = "unknown"
 python_expression = '({arg0}).find({arg1})'
 
 [[functions]]

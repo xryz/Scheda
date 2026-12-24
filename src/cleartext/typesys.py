@@ -516,7 +516,12 @@ class TypeChecker:
                         statement.span,
                     )
                 expected_type = field_type
-            elif target_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+            elif (target_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}
+                    and target_type in {
+                        "integer", "number", "float", "string", "boolean",
+                        "nil", "bytes", "bytearray", "path",
+                    }
+                    and not (target_type == "integer" and statement.property_name == "text")):
                 raise type_error(
                     "Property assignment requires an object value.",
                     statement.span,
@@ -1078,7 +1083,13 @@ class TypeChecker:
             return self._remember_expression_type(expression, "object")
         if isinstance(expression, nodes.MapAccess):
             collection_type = self._check_expression(expression.collection, env, functions)
-            if collection_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}:
+            dynamic_map_target = (
+                collection_type in OBJECT_LIKE_TYPE_NAMES
+                | {"unknown", "string", "path", "list", "tuple", "map",
+                   "bytes", "bytearray"}
+                or collection_type.startswith("iterable[")
+            )
+            if not dynamic_map_target:
                 raise type_error(
                     "Map field access requires an object value.",
                     expression.collection.span,
@@ -1135,7 +1146,11 @@ class TypeChecker:
                     expression.method_name
                 )
                 if method_signature is None:
-                    if expression.method_name in self._class_fields[collection_type]:
+                    if collection_type not in self._class_fields:
+                        for argument in expression.arguments:
+                            self._check_expression(argument, env, functions)
+                        return self._remember_expression_type(expression, "unknown")
+                    if expression.method_name in self._class_fields.get(collection_type, {}):
                         for argument in expression.arguments:
                             self._check_expression(argument, env, functions)
                         return self._remember_expression_type(expression, "unknown")
@@ -1168,9 +1183,16 @@ class TypeChecker:
                 or (collection_type == "string"
                     and expression.method_name in {
                         "split", "mkdir", "write_bytes", "format", "decode",
+                        "exists", "is_file", "is_dir", "resolve", "unlink",
+                        "with_name", "with_suffix", "with_stem", "glob",
+                        "rglob", "iterdir", "read_text", "read_bytes",
+                        "write_text", "stat", "rename", "replace",
+                        "relative_to", "joinpath", "is_symlink", "is_absolute",
                     })
                 or (collection_type == "integer"
-                    and expression.method_name in {"to_bytes"})
+                    and expression.method_name in {"to_bytes", "get"})
+                or (collection_type in {"float", "number"}
+                    and expression.method_name == "is_integer")
             )
             if not dynamic_method_target:
                 raise type_error(
