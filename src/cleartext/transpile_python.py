@@ -73,6 +73,8 @@ _ISINSTANCE_HELPERS: dict[str, str] = {
     "tuple": "is tuple",
     "bytes": "is bytes",
     "bytearray": "is bytes",
+    "staticmethod": "is method descriptor",
+    "classmethod": "is method descriptor",
 }
 
 _DYNAMIC_MODULES: frozenset[str] = frozenset({
@@ -1359,11 +1361,19 @@ def _render_prelude_options_map(
     pending: list[str] = []
     temp_index = 0
     for keyword in keywords:
-        lowered = _render_expression_with_prelude(
-            statement=statement, expression=keyword.value, prefix=prefix,
-            indent=indent, in_function=in_function,
-            local_function_signatures=local_function_signatures,
-        )
+        if (keyword.arg == "default_factory"
+                and isinstance(keyword.value, ast.Name)
+                and keyword.value.id in _BUILTIN_VALUE_HELPERS):
+            lowered = (
+                [],
+                _builtin_callback_reference(keyword.value.id),
+            )
+        else:
+            lowered = _render_expression_with_prelude(
+                statement=statement, expression=keyword.value, prefix=prefix,
+                indent=indent, in_function=in_function,
+                local_function_signatures=local_function_signatures,
+            )
         if lowered is None:
             return None
         lowered_prelude, lowered_text = lowered
@@ -14654,8 +14664,8 @@ def _render_expression_with_prelude(
                     and expression.keywords
                     and len(expression.args) == 1
                     and not isinstance(expression.args[0], ast.Starred)
-                    and len(expression.keywords) == 1
-                    and expression.keywords[0].arg == "key"):
+                    and all(keyword.arg in {"key", "default"}
+                            for keyword in expression.keywords)):
                 lowered_max_arg = _render_expression_with_prelude(
                     statement=statement, expression=expression.args[0],
                     prefix=prefix, indent=indent, in_function=in_function,
@@ -14667,24 +14677,50 @@ def _render_expression_with_prelude(
                 prelude.extend(max_arg_prelude)
                 max_arg_temp = f"__ct_arg_{line}_{col}_0"
                 prelude.append(f"{prefix}Set {max_arg_temp} to {max_arg_text}.")
-                key_node = expression.keywords[0].value
-                if isinstance(key_node, ast.Attribute):
-                    key_node = _bound_method_lambda(key_node) or key_node
-                lowered_max_key = _render_expression_with_prelude(
-                    statement=statement, expression=key_node,
-                    prefix=prefix, indent=indent, in_function=in_function,
-                    local_function_signatures=local_function_signatures,
-                )
-                if lowered_max_key is None:
-                    return None
-                max_key_prelude, max_key_text = lowered_max_key
-                prelude.extend(max_key_prelude)
-                if _has_nesting_hazard(max_key_text):
-                    max_key_temp = f"__ct_arg_{line}_{col}_key"
-                    prelude.append(f"{prefix}Set {max_key_temp} to {max_key_text}.")
-                    max_key_text = max_key_temp
-                helper = "largest item by" if function_id == "max" else "smallest item by"
-                return prelude, f"{helper} using {max_arg_temp}, and {max_key_text}"
+                keyword_values = {keyword.arg: keyword.value for keyword in expression.keywords}
+                max_key_text = None
+                max_default_text = None
+                if "key" in keyword_values:
+                    key_node = keyword_values["key"]
+                    if isinstance(key_node, ast.Attribute):
+                        key_node = _bound_method_lambda(key_node) or key_node
+                    lowered_max_key = _render_expression_with_prelude(
+                        statement=statement, expression=key_node,
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_max_key is None:
+                        return None
+                    max_key_prelude, max_key_text = lowered_max_key
+                    prelude.extend(max_key_prelude)
+                    if _has_nesting_hazard(max_key_text):
+                        max_key_temp = f"__ct_arg_{line}_{col}_key"
+                        prelude.append(f"{prefix}Set {max_key_temp} to {max_key_text}.")
+                        max_key_text = max_key_temp
+                if "default" in keyword_values:
+                    lowered_max_default = _render_expression_with_prelude(
+                        statement=statement, expression=keyword_values["default"],
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_max_default is None:
+                        return None
+                    max_default_prelude, max_default_text = lowered_max_default
+                    prelude.extend(max_default_prelude)
+                    if _has_nesting_hazard(max_default_text):
+                        max_default_temp = f"__ct_arg_{line}_{col}_default"
+                        prelude.append(f"{prefix}Set {max_default_temp} to {max_default_text}.")
+                        max_default_text = max_default_temp
+                if max_key_text is not None and max_default_text is not None:
+                    helper = ("largest item by default" if function_id == "max"
+                              else "smallest item by default")
+                    return prelude, f"{helper} using {max_arg_temp}, {max_key_text}, and {max_default_text}"
+                if max_key_text is not None:
+                    helper = "largest item by" if function_id == "max" else "smallest item by"
+                    return prelude, f"{helper} using {max_arg_temp}, and {max_key_text}"
+                helper = ("largest of list default" if function_id == "max"
+                          else "smallest of list default")
+                return prelude, f"{helper} using {max_arg_temp}, and {max_default_text}"
             if _is_callback_call_name(function_id, local_function_signatures):
                 has_starred = any(
                     isinstance(argument, ast.Starred) for argument in expression.args

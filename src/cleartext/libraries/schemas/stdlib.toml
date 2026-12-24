@@ -8243,6 +8243,39 @@ python_expression = "_ct_iterate({arg0})"
 
 
 [[functions]]
+source_name = "is method descriptor"
+category = "reflection"
+concepts = ["method descriptor check"]
+keywords = ["staticmethod", "classmethod", "descriptor", "isinstance"]
+examples = ["Set ok to is method descriptor using value."]
+symbol_name = "stdlib.is_method_descriptor"
+parameter_types = ["unknown"]
+return_type = "boolean"
+python_expression = 'isinstance({arg0}, (staticmethod, classmethod))'
+
+[[functions]]
+source_name = "largest item by default"
+category = "collections"
+concepts = ["maximum with key and default"]
+keywords = ["max", "largest", "key", "default"]
+examples = ["Set v to largest item by default using items, key, and default."]
+symbol_name = "stdlib.largest_item_by_default"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'max({arg0}, key={arg1}, default={arg2})'
+
+[[functions]]
+source_name = "smallest item by default"
+category = "collections"
+concepts = ["minimum with key and default"]
+keywords = ["min", "smallest", "key", "default"]
+examples = ["Set v to smallest item by default using items, key, and default."]
+symbol_name = "stdlib.smallest_item_by_default"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = 'min({arg0}, key={arg1}, default={arg2})'
+
+[[functions]]
 source_name = "largest of list default"
 category = "module story"
 concepts = ["python max over an iterable with default"]

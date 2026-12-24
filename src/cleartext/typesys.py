@@ -961,7 +961,7 @@ class TypeChecker:
                 return_types.append(current_return)
         if is_constructor:
             for return_type in return_types:
-                if return_type != "object":
+                if return_type not in {"object", "nil", "unknown"}:
                     raise type_error(
                         "`When created:` must not return a value.",
                         member.span,
