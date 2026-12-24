@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
+- **Duplicate `__ct` temp values across imported modules are renamed**: program-level module merge renames generated temp values when another module carries the same name, rewriting references (plugin_guard). Tests **811**.
 - **Mixed return types through try/except normalize to unknown**: a `Try` whose branches return incompatible types resolves to `unknown` rather than failing consistent-return typing (telegram_ids). Tests **811**.
 - **Top-level function names distinct from nested function names**: `_is_callback_call_name` treats assigned names as callbacks only when the matching signature came from a nested function, not a top-level or imported function (fixes `ignore` in skills_guard without breaking module functions). Tests **811**.
 - **Rebound globals: positional/keyword calls, variables, subscript targets**: `bind_module` modules lower unresolved calls with keyword options to `call global function options`, unresolved identifiers to `global variable using`, and unresolved subscript bases to temp globals. Tests **811**.

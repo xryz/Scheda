@@ -481,7 +481,17 @@ def _resolve_program_modules(
             value.name
             for value in resolved_values
             if value.name not in exported_names
-            and has_conflicting_foreign(value.name, value, entry_index)
+            and (
+                has_conflicting_foreign(value.name, value, entry_index)
+                or (
+                    value.name.startswith("__ct")
+                    and any(
+                        value.name in other_map
+                        for other_index, other_map in enumerate(module_node_maps)
+                        if other_index != entry_index
+                    )
+                )
+            )
         }
         if duplicate_names or duplicate_value_names:
             module_slug = resolved_module.module_name.replace(".", "_")
