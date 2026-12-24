@@ -511,11 +511,15 @@ class TypeChecker:
             if target_type in self._class_fields:
                 field_type = self._class_fields[target_type].get(statement.property_name)
                 if field_type is None:
-                    raise type_error(
-                        f"`{target_type}` has no field `{statement.property_name}`.",
-                        statement.span,
-                    )
-                expected_type = field_type
+                    if statement.property_name.startswith("_"):
+                        expected_type = "unknown"
+                    else:
+                        raise type_error(
+                            f"`{target_type}` has no field `{statement.property_name}`.",
+                            statement.span,
+                        )
+                else:
+                    expected_type = field_type
             elif (target_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}
                     and target_type in {
                         "integer", "number", "float", "string", "boolean",
@@ -1123,6 +1127,8 @@ class TypeChecker:
                 if field_type is None:
                     if (expression.property_name.startswith("__")
                             and expression.property_name.endswith("__")):
+                        return self._remember_expression_type(expression, "unknown")
+                    if expression.property_name.startswith("_"):
                         return self._remember_expression_type(expression, "unknown")
                     raise type_error(
                         f"`{collection_type}` has no field `{expression.property_name}`.",

@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
+- **Boolean comparisons, underscore-prefixed dynamic fields, bitwise xor**: equality allows boolean operands; numeric targets accept boolean; `bitwise xor` accepts/returns unknown; underscore-prefixed fields on declared classes are dynamic for read and assignment. Tests **811**.
 - **Boolean comparison/assignment compatibility, unknown bitwise xor**: equality with boolean operands allowed; integer/number/float expected accepts boolean; `bitwise xor` accepts and returns unknown like and/or. Tests **811**.
 - **Nested subscript target hoisting, keyword-only method defaults without explicit keywords**: assignment targets with nested call indexes hoist the index expression; method calls without explicit keywords now expand keyword-only defaults (e.g. `note_write(..., mtime=None)`). Tests **811**.
 - **Staticmethod/classmethod isinstance, default_factory callbacks, max/min key+default, constructor nil returns**: `isinstance(x, (staticmethod, classmethod))` maps to `is method descriptor`; `default_factory=list`/`dict`/`tuple` use builtin callbacks even when the name is later assigned; `max/min(items, key=…, default=…)` lower to `largest/smallest item by default`; constructor bare `return` (unknown/nil) accepted. Tests **811**.
