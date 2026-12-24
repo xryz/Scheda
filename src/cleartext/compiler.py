@@ -838,6 +838,15 @@ def _resolve_module_path(
             f"Module `{module_name}` must declare at least one `Export ...` function.",
             module_use_span,
         )
+    all_exports: set[str] = set()
+    for candidate in merged_module.statements:
+        if (isinstance(candidate, nodes.SetStatement)
+                and candidate.name.endswith("__all__")
+                and isinstance(candidate.expression, nodes.ListLiteral)):
+            for item in candidate.expression.items:
+                if isinstance(item, nodes.StringLiteral):
+                    all_exports.add(item.value)
+    synthetic_export_values: list[nodes.SetStatement] = []
     exported_names: list[str] = []
     seen_exports: set[str] = set()
     for export in merged_module.exports:
@@ -855,10 +864,18 @@ def _resolve_module_path(
             continue
         if export_kind == "value":
             if export.function_name not in local_values:
-                raise type_error(
-                    f"Module `{module_name}` exports unknown value `{export.function_name}`.",
-                    export.span,
+                if export.function_name not in all_exports:
+                    raise type_error(
+                        f"Module `{module_name}` exports unknown value `{export.function_name}`.",
+                        export.span,
+                    )
+                synthetic_value = nodes.SetStatement(
+                    span=export.span,
+                    name=export.function_name,
+                    expression=nodes.Identifier(span=export.span, name="nil"),
                 )
+                synthetic_export_values.append(synthetic_value)
+                local_values[export.function_name] = synthetic_value
             exported_names.append(export.function_name)
             continue
         if export.function_name not in local_functions:
@@ -875,6 +892,10 @@ def _resolve_module_path(
     for value_statement in _collect_module_set_statements(merged_module.statements):
         value_statement_groups.setdefault(value_statement.name, []).append(
             value_statement
+        )
+    for synthetic_value in synthetic_export_values:
+        value_statement_groups.setdefault(synthetic_value.name, []).append(
+            synthetic_value
         )
     reachable = _collect_reachable_module_functions(
         local_functions,
@@ -926,7 +947,8 @@ def _resolve_module_path(
                 (nodes.FunctionDef, nodes.ClassDef, nodes.SetStatement),
             )
             and statement.name in reachable
-        ],
+        ]
+        + synthetic_export_values,
         module_use_span,
     )
     extra_statements: list[nodes.Statement] = []
@@ -1074,6 +1096,14 @@ def _order_module_statements(
         if isinstance(statement, nodes.SetStatement):
             pending_deps[index] = {
                 name for name in references if name in statement_names
+            }
+        elif isinstance(statement, nodes.ClassDef):
+            base_names = {
+                base for base in _class_def_bases(statement) if isinstance(base, str)
+            }
+            pending_deps[index] = {
+                name for name in references
+                if name in value_names or name in base_names
             }
         else:
             pending_deps[index] = {
@@ -1262,7 +1292,7 @@ def _collect_called_names_in_expression(expression: nodes.Expression, called: se
     if isinstance(expression, nodes.Identifier):
         called.add(expression.name)
         return
-    if isinstance(expression, (nodes.YieldExpression, nodes.YieldFromExpression)):
+    if isinstance(expression, (nodes.YieldExpression, nodes.YieldFromExpression, nodes.AwaitExpression)):
         if expression.expression is not None:
             _collect_called_names_in_expression(expression.expression, called)
         return

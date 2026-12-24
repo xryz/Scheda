@@ -902,6 +902,10 @@ class TypeChecker:
                     )
             if (not statement.is_async
                     and manager_type not in OBJECT_LIKE_TYPE_NAMES | {"unknown"}
+                    and manager_type in {
+                        "integer", "number", "float", "string", "boolean",
+                        "nil", "bytes", "bytearray", "path",
+                    }
                     and not dynamic_context_class):
                 raise type_error(
                     "`With` requires an object context manager value.",
@@ -1276,6 +1280,14 @@ class TypeChecker:
                         )
                 if "unknown" in {left, right}:
                     return self._remember_expression_type(expression, "unknown")
+                if (expression.operator == "*"
+                        and ((left in STRING_LIKE_TYPE_NAMES and _is_number(right))
+                             or (right in STRING_LIKE_TYPE_NAMES and _is_number(left)))):
+                    return self._remember_expression_type(expression, "string")
+                if (expression.operator == "/"
+                        and left in (STRING_LIKE_TYPE_NAMES | {"path"})
+                        and right in (STRING_LIKE_TYPE_NAMES | {"path"})):
+                    return self._remember_expression_type(expression, "path")
                 if not (
                     (_is_number(left) or left == "boolean")
                     and (_is_number(right) or right == "boolean")
@@ -1300,6 +1312,9 @@ class TypeChecker:
                 elif (
                     not (_is_number(left) and _is_number(right))
                     and not ({"unknown", "object"} & {left, right})
+                    and not (left in STRING_LIKE_TYPE_NAMES
+                             and right in STRING_LIKE_TYPE_NAMES)
+                    and not (left in {"path"} and right in {"path"})
                 ):
                     raise type_error("Ordering comparisons require numbers.", expression.span)
                 return self._remember_expression_type(expression, "boolean")

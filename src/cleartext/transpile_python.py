@@ -2187,6 +2187,8 @@ _BUILTIN_VALUE_HELPERS: dict[str, tuple[int, str]] = {
     "max": (2, "largest of"),
     "min": (2, "smallest of"),
     "list": (0, "empty list"),
+    "dict": (0, "map from using []"),
+    "tuple": (0, "tuple from using []"),
 }
 _BUILTIN_HELPER_LINES: list[str] = []
 _BUILTIN_HELPER_REFS: dict[str, str] = {}
@@ -2771,6 +2773,21 @@ def transpile_python_source(
                         _DATACLASS_FIELDS.update(
                             _collect_dataclass_fields(class_module_tree)
                         )
+                        for class_node in class_module_tree.body:
+                            if (isinstance(class_node, ast.ClassDef)
+                                    and class_node.name == project_name):
+                                imported_fields = _CLASS_MEMBER_FIELDS.setdefault(
+                                    project_name, set()
+                                )
+                                for class_stmt in class_node.body:
+                                    if (isinstance(class_stmt, ast.Assign)
+                                            and len(class_stmt.targets) == 1
+                                            and isinstance(class_stmt.targets[0], ast.Name)):
+                                        imported_fields.add(class_stmt.targets[0].id)
+                                    elif (isinstance(class_stmt, ast.AnnAssign)
+                                            and isinstance(class_stmt.target, ast.Name)):
+                                        imported_fields.add(class_stmt.target.id)
+                                break
                         imported_constructors, imported_methods, imported_class_methods = (
                             _collect_class_signatures(class_module_tree)
                         )
@@ -5139,10 +5156,7 @@ def _render_class_statement(
             for field_name, _ in _DATACLASS_FIELDS.get(statement.name, [])
         ]
         if dataclass_field_names:
-            all_field_names = [
-                *dataclass_field_names,
-                *[name for name in field_order if name not in dataclass_field_names],
-            ]
+            all_field_names = list(dataclass_field_names)
             lines.append(f"{member_prefix}When created:")
             for field_name in all_field_names:
                 lines.append(f"{member_prefix}  expect {field_name} as unknown.")
@@ -12241,6 +12255,15 @@ def _method_signature_for_call(expression: ast.Call) -> LocalFunctionSignature |
             class_map = _CLASS_METHOD_SIGNATURES.get(receiver_class)
             if class_map and method_name in class_map:
                 return class_map[method_name]
+    matching_signatures = [
+        class_map[method_name]
+        for class_map in _CLASS_METHOD_SIGNATURES.values()
+        if method_name in class_map
+    ]
+    if matching_signatures and all(
+        signature == matching_signatures[0] for signature in matching_signatures
+    ):
+        return matching_signatures[0]
     return None
 
 
@@ -17946,7 +17969,7 @@ def _collect_class_signatures(
                         ),
                     )
         for child in node.body:
-            if not isinstance(child, ast.FunctionDef):
+            if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             if any(
                 _decorator_target_name(decorator) == "property"
