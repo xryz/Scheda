@@ -18255,6 +18255,15 @@ def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunct
     ) -> None:
         for statement in statements:
             if isinstance(statement, ast.ClassDef):
+                for class_child in statement.body:
+                    if isinstance(class_child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        visit_statements(
+                            class_child.body,
+                            (
+                                class_child.lineno,
+                                class_child.end_lineno or class_child.lineno,
+                            ),
+                        )
                 continue
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 parameter_names = tuple(
