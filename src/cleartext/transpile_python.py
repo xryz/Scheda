@@ -10970,7 +10970,10 @@ def _render_expression(
                         return None
                     callback_arguments.append(rendered_argument)
                 return _render_invoke_callback(function_id, callback_arguments)
-            if _is_unresolved_global_call(function_id, local_function_signatures):
+            if (_is_unresolved_global_call(function_id, local_function_signatures)
+                    and not expression.keywords
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
                 if expression.keywords or any(
                     isinstance(argument, ast.Starred) for argument in expression.args
                 ):
@@ -10991,7 +10994,10 @@ def _render_expression(
                     + ", ".join(global_arguments)
                     + "]"
                 )
-            if _is_unresolved_global_call(function_id, local_function_signatures):
+            if (_is_unresolved_global_call(function_id, local_function_signatures)
+                    and not expression.keywords
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
                 if any(isinstance(argument, ast.Starred) for argument in expression.args):
                     return None
                 global_arguments = []
@@ -14874,7 +14880,10 @@ def _render_expression_with_prelude(
                 return prelude, _render_invoke_callback_options(
                     function_id, callback_arguments_temp, callback_options
                 )
-            if _is_unresolved_global_call(function_id, local_function_signatures):
+            if (_is_unresolved_global_call(function_id, local_function_signatures)
+                    and not expression.keywords
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
                 if expression.keywords or any(
                     isinstance(argument, ast.Starred) for argument in expression.args
                 ):
