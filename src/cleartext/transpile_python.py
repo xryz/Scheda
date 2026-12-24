@@ -2238,6 +2238,7 @@ _RENDERING_SELF_NAME: str = "self"
 _HANDLER_ERROR_NAME: str | None = None
 _IMPORTED_MODULE_NAMES: set[str] = set()
 _REBOUND_GLOBALS: bool = False
+_TOP_LEVEL_FUNCTION_NAMES: set[str] = set()
 _IMPORTED_MODULE_BINDINGS: set[str] = set()
 _MODULE_KINDS_CACHE: dict[tuple[str, float], dict[str, str]] = {}
 _PROJECT_SIGNATURE_CACHE: dict[tuple[str, int], dict[str, LocalFunctionSignature]] = {}
@@ -2599,6 +2600,11 @@ def transpile_python_source(
     )
     _reset_project_state()
     _LOCAL_SIGNATURE_SCOPES.clear()
+    _TOP_LEVEL_FUNCTION_NAMES.clear()
+    _TOP_LEVEL_FUNCTION_NAMES.update(
+        statement.name for statement in tree.body
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
+    )
     _IMPORTED_MODULE_NAMES.clear()
     _IMPORTED_MODULE_BINDINGS.clear()
     for import_node in ast.walk(tree):
@@ -16509,6 +16515,10 @@ def _is_callback_call_name(
     if name in _ACTIVE_PARAMETER_NAMES:
         return True
     if name in local_function_signatures:
+        if (name in _ASSIGNED_NAMES
+                and name not in _TOP_LEVEL_FUNCTION_NAMES
+                and name not in _IMPORTED_MODULE_NAMES):
+            return True
         return False
     if name in _FUNCTION_NAME_MAP or name in _BUILTIN_VALUE_HELPERS:
         return False
