@@ -48,6 +48,8 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "id": "object id",
     "property": "make property using getter",
     "print": "print value",
+    "pow": "power",
+    "hex": "hex representation",
 }
 
 _ISINSTANCE_HELPERS: dict[str, str] = {
@@ -1580,6 +1582,36 @@ def _path_iterable_expression(node: ast.expr) -> bool:
     return _path_sequence_expression(node)
 
 
+_PROJECT_PATH_FUNCTION_CACHE: dict[str, set[str]] = {}
+
+
+def _project_path_function_names(module_path: Path) -> set[str]:
+    cache_key = str(module_path)
+    cached = _PROJECT_PATH_FUNCTION_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    names: set[str] = set()
+    try:
+        module_tree = ast.parse(module_path.read_text(errors="replace"))
+    except (OSError, SyntaxError):
+        _PROJECT_PATH_FUNCTION_CACHE[cache_key] = names
+        return names
+    for node in ast.walk(module_tree):
+        if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.returns is not None
+                and _annotation_mentions_path(node.returns)):
+            names.add(node.name)
+    _PROJECT_PATH_FUNCTION_CACHE[cache_key] = names
+    return names
+
+
+def _project_imported_function_returns_path(function_name: str) -> bool:
+    for module_path in _PROJECT_MODULES.values():
+        if function_name in _project_path_function_names(module_path):
+            return True
+    return False
+
+
 def _path_like_expression(node: ast.expr) -> bool:
     if isinstance(node, ast.IfExp):
         if isinstance(node.orelse, ast.Constant) and node.orelse.value is None:
@@ -1594,7 +1626,9 @@ def _path_like_expression(node: ast.expr) -> bool:
                     and _path_iterable_expression(node.args[0])):
                 return True
             return (_FROM_IMPORTS.get(func.id) in _PATH_CLASS_KEYS
-                    or func.id in _PATH_NAMES)
+                    or func.id in _PATH_NAMES
+                    or (func.id.endswith(("_path", "_dir", "_home"))
+                        and _project_imported_function_returns_path(func.id)))
         if isinstance(func, ast.Attribute):
             if (func.attr.endswith(("_path", "_dir", "_home"))
                     and isinstance(func.value, ast.Name)
@@ -10991,6 +11025,8 @@ def _render_expression(
                     else rendered_argument
                     for rendered_argument in rendered_args
                 ]
+            if function_id == "pow" and len(rendered_args) == 3 and not expression.keywords:
+                function_name = "power modulus"
             if function_id == "property":
                 if len(rendered_args) >= 4:
                     function_name = "make property using getter setter deleter and doc"
@@ -11039,6 +11075,16 @@ def _render_expression(
                 )
                 if encoded_call is not None:
                     return encoded_call[1]
+            if (isinstance(expression.func.value, ast.Name)
+                    and expression.func.value.id in {"bytes", "bytearray"}
+                    and expression.func.attr == "fromhex"
+                    and len(expression.args) == 1
+                    and not expression.keywords):
+                rendered_hex = _render_expression(
+                    expression.args[0], local_function_signatures
+                )
+                if rendered_hex is not None and not _has_nesting_hazard(rendered_hex):
+                    return f"bytes from hex using {rendered_hex}"
             rendered_collection = _render_expression(
                 expression.func.value, local_function_signatures
             )
@@ -15069,6 +15115,8 @@ def _render_expression_with_prelude(
                     else rendered_argument
                     for rendered_argument in rendered_args
                 ]
+            if function_id == "pow" and len(rendered_args) == 3 and not expression.keywords:
+                function_name = "power modulus"
             if function_id == "property":
                 if len(rendered_args) >= 4:
                     function_name = "make property using getter setter deleter and doc"
@@ -17050,6 +17098,41 @@ def _project_module_signatures(path: Path) -> dict[str, LocalFunctionSignature]:
     except (OSError, SyntaxError):
         return {}
     signatures = _collect_local_function_signatures(module_tree)
+    module_constants: dict[str, ast.expr] = {}
+    for statement in module_tree.body:
+        if (isinstance(statement, ast.Assign)
+                and len(statement.targets) == 1
+                and isinstance(statement.targets[0], ast.Name)
+                and isinstance(statement.value, ast.Constant)):
+            module_constants[statement.targets[0].id] = statement.value
+    if module_constants:
+        class _ConstantSubstituter(ast.NodeTransformer):
+            def visit_Name(self, node: ast.Name) -> ast.expr:
+                if isinstance(node.ctx, ast.Load) and node.id in module_constants:
+                    return copy.deepcopy(module_constants[node.id])
+                return node
+
+        def substitute(node: ast.expr) -> ast.expr:
+            return _ConstantSubstituter().visit(copy.deepcopy(node))
+
+        replaced_signatures: dict[str, LocalFunctionSignature] = {}
+        for name, signature in signatures.items():
+            replaced_signatures[name] = LocalFunctionSignature(
+                parameter_names=signature.parameter_names,
+                required_parameter_count=signature.required_parameter_count,
+                default_values=tuple(
+                    substitute(default) for default in signature.default_values
+                ),
+                keyword_defaults=tuple(
+                    (key, substitute(default))
+                    for key, default in signature.keyword_defaults
+                ),
+                positional_parameter_count=signature.positional_parameter_count,
+                required_positional_count=signature.required_positional_count,
+                vararg_name=signature.vararg_name,
+                kwarg_name=signature.kwarg_name,
+            )
+        signatures = replaced_signatures
     _PROJECT_SIGNATURE_CACHE[cache_key] = signatures
     return signatures
 

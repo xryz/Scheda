@@ -1129,7 +1129,11 @@ class TypeChecker:
                 | {"unknown", "map", "list", "set", "tuple", "bytes", "bytearray", "path"}
                 or collection_type.startswith("iterable[")
                 or (collection_type == "string"
-                    and expression.method_name in {"split", "mkdir", "write_bytes", "format"})
+                    and expression.method_name in {
+                        "split", "mkdir", "write_bytes", "format", "decode",
+                    })
+                or (collection_type == "integer"
+                    and expression.method_name in {"to_bytes"})
             )
             if not dynamic_method_target:
                 raise type_error(

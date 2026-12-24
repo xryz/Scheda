@@ -2138,3 +2138,38 @@ symbol_name = "reverse.decode_bytes_encoding_errors"
 parameter_types = ["unknown", "unknown", "unknown"]
 return_type = "string"
 python_expression = "({arg0}).decode({arg1}, {arg2})"
+
+
+[[functions]]
+source_name = "power"
+category = "numbers"
+concepts = ["raise base to exponent"]
+keywords = ["pow", "power", "exponent"]
+examples = ["Set p to power using base and 2."]
+symbol_name = "reverse.power"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "pow({arg0}, {arg1})"
+
+[[functions]]
+source_name = "power modulus"
+category = "numbers"
+concepts = ["modular exponentiation"]
+keywords = ["pow", "power", "modulus"]
+examples = ["Set p to power modulus using base, 2, and 7."]
+symbol_name = "reverse.power_modulus"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "pow({arg0}, {arg1}, {arg2})"
+
+
+[[functions]]
+source_name = "hex representation"
+category = "numbers"
+concepts = ["python hex string"]
+keywords = ["hex", "hexadecimal"]
+examples = ["Set h to hex representation using value."]
+symbol_name = "reverse.hex_representation"
+parameter_types = ["unknown"]
+return_type = "string"
+python_expression = "hex({arg0})"
