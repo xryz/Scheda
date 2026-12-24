@@ -16509,8 +16509,6 @@ def _is_callback_call_name(
     if name in _ACTIVE_PARAMETER_NAMES:
         return True
     if name in local_function_signatures:
-        if name in _ASSIGNED_NAMES:
-            return True
         return False
     if name in _FUNCTION_NAME_MAP or name in _BUILTIN_VALUE_HELPERS:
         return False

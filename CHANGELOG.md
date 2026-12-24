@@ -9,7 +9,6 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
-- **Assigned variables shadow nested function names**: `_is_callback_call_name` treats an assigned name as a callback even when another scope defines a nested function with that name (`ignore` in skills_guard). Tests **811**.
 - **Rebound globals: positional/keyword calls, variables, subscript targets**: `bind_module` modules lower unresolved calls with keyword options to `call global function options`, unresolved identifiers to `global variable using`, and unresolved subscript bases to temp globals. Tests **811**.
 - **Signal handler typing, mixin base calls, `issubclass`**: `install signal number handler` accepts unknown handler and passes it directly; mixin classes used as bases may call base methods (`super()`); `issubclass(child, parent)` lowers to `is subclass`. Tests **811**.
 - **Local import module targets, object protocol in direct expressions, `hash`**: direct expression `object.__setattr__`/`__getattribute__` lower to property/attribute helpers; local imported module attributes assigned via temp module attribute target (`dmgbuild.core`); `hash(value)` lowers to `hash value`. Tests **811**.
