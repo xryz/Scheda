@@ -5914,6 +5914,16 @@ def _render_simple_target_assignment(
         return [f"{prefix}Set {target.id} to {value_text}."]
     if isinstance(target, ast.Attribute):
         if isinstance(target.value, ast.Name):
+            module_alias = _MODULE_ALIASES.get(target.value.id)
+            if (module_alias is not None
+                    and target.value.id not in _ACTIVE_PARAMETER_NAMES):
+                return [
+                    f"{prefix}Call set module attribute using "
+                    + json.dumps(module_alias)
+                    + " and "
+                    + json.dumps(target.attr)
+                    + f" and {value_text}."
+                ]
             return [
                 f"{prefix}Set property {target.attr} on {target.value.id} to {value_text}."
             ]
@@ -6831,6 +6841,17 @@ def _render_statement(
                     )
                     return None
                 prelude, expression = lowered
+            module_alias = _MODULE_ALIASES.get(object_name)
+            if (module_alias is not None
+                    and object_name not in _ACTIVE_PARAMETER_NAMES):
+                return [
+                    *prelude,
+                    f"{prefix}Call set module attribute using "
+                    + json.dumps(module_alias)
+                    + " and "
+                    + json.dumps(target.attr)
+                    + f" and {expression}.",
+                ]
             return [
                 *prelude,
                 f"{prefix}Set property {target.attr} on {object_name} to {expression}.",

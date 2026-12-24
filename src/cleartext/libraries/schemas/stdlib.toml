@@ -681,6 +681,13 @@ def _ct_module_attribute(module_name, attribute):
     raise ImportError("Cannot resolve module attribute " + str(module_name) + "." + str(attribute))
 
 
+def _ct_set_module_attribute(module_name, attribute, value):
+    import importlib
+    target = importlib.import_module(str(module_name))
+    setattr(target, str(attribute), value)
+    return value
+
+
 def _ct_call_global_function(name, arguments):
     return globals()[str(name)](*list(arguments))
 
@@ -8249,6 +8256,17 @@ parameter_types = ["unknown"]
 return_type = "iterable[unknown]"
 python_expression = "_ct_iterate({arg0})"
 
+
+[[functions]]
+source_name = "set module attribute"
+category = "reflection"
+concepts = ["module attribute assignment"]
+keywords = ["module", "attribute", "set", "assign"]
+examples = ["Call set module attribute using \"sys\" and \"path\" and entries."]
+symbol_name = "stdlib.set_module_attribute"
+parameter_types = ["string", "string", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_set_module_attribute({arg0}, {arg1}, {arg2})'
 
 [[functions]]
 source_name = "call global function options"

@@ -511,7 +511,11 @@ class TypeChecker:
             if target_type in self._class_fields:
                 field_type = self._class_fields[target_type].get(statement.property_name)
                 if field_type is None:
-                    if statement.property_name.startswith("_"):
+                    dynamic_class = self._class_defs.get(target_type)
+                    if (statement.property_name.startswith("_")
+                            or (dynamic_class is not None
+                                and any(not isinstance(entry, str)
+                                        for entry in _class_def_bases(dynamic_class)))):
                         expected_type = "unknown"
                     else:
                         raise type_error(
@@ -1129,6 +1133,11 @@ class TypeChecker:
                             and expression.property_name.endswith("__")):
                         return self._remember_expression_type(expression, "unknown")
                     if expression.property_name.startswith("_"):
+                        return self._remember_expression_type(expression, "unknown")
+                    dynamic_class = self._class_defs.get(collection_type)
+                    if (dynamic_class is not None
+                            and any(not isinstance(entry, str)
+                                    for entry in _class_def_bases(dynamic_class))):
                         return self._remember_expression_type(expression, "unknown")
                     raise type_error(
                         f"`{collection_type}` has no field `{expression.property_name}`.",

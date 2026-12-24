@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
+- **Dynamic-base class fields and module attribute assignment**: classes with expression bases allow unknown field reads/writes (ctypes structures); module aliases lower attribute assignment to `set module attribute` (`sys.pycache_prefix`). Tests **811**.
 - **Rebound global calls restricted to positional calls**: only bare positional unresolved calls in `bind_module` modules lower to global lookups; keyword calls keep the prior raw rendering, avoiding unsupported-pattern regressions. Tests **811**.
 - **Rebound module global calls**: modules that import `bind_module` lower unresolved function calls to `call global function [options] using "name" and [...]`, backed by `_ct_call_global_function[_options]`; object `__setattr__`/`__getattribute__` lower to `set property`/`attribute of` on direct paths. Tests **811**.
 - **Boolean comparisons, underscore-prefixed dynamic fields, bitwise xor**: equality allows boolean operands; numeric targets accept boolean; `bitwise xor` accepts/returns unknown; underscore-prefixed fields on declared classes are dynamic for read and assignment. Tests **811**.
