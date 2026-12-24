@@ -11604,6 +11604,11 @@ def _render_nested_target_assignment(
                 return None
             index_prelude, index_text = lowered_index
             lines.extend(index_prelude)
+            if _has_nesting_hazard(index_text) or " " in index_text:
+                index_temp = f"__ct_target_index_{line}_{counter[0]}"
+                counter[0] += 1
+                lines.append(f"{prefix}Set {index_temp} to {index_text}.")
+                index_text = index_temp
             temp = f"__ct_target_{line}_{counter[0]}"
             counter[0] += 1
             lines.append(f"{prefix}Set {temp} to item at using {base} and {index_text}.")
@@ -12270,6 +12275,19 @@ def _method_signature_for_call(expression: ast.Call) -> LocalFunctionSignature |
         for class_map in _CLASS_METHOD_SIGNATURES.values()
         if method_name in class_map
     ]
+    provided_keywords = {
+        keyword.arg for keyword in expression.keywords if keyword.arg is not None
+    }
+    viable_signatures = [
+        signature for signature in matching_signatures
+        if (len(expression.args) >= signature.required_positional_count
+            and len(expression.args) <= signature.positional_parameter_count
+            and provided_keywords <= set(signature.parameter_names))
+    ]
+    if viable_signatures and all(
+        signature == viable_signatures[0] for signature in viable_signatures
+    ):
+        return viable_signatures[0]
     if matching_signatures and all(
         signature == matching_signatures[0] for signature in matching_signatures
     ):
@@ -15555,6 +15573,21 @@ def _render_expression_with_prelude(
                             *expanded_method_args,
                             *rendered_args[len(expanded_args):],
                         ]
+                        keyword_method_args = _apply_local_keyword_defaults_with_prelude(
+                            signature=method_signature,
+                            rendered_args=rendered_args,
+                            provided_names=set(),
+                            local_function_signatures=local_function_signatures,
+                            statement=statement,
+                            prefix=prefix,
+                            indent=indent,
+                            in_function=in_function,
+                            prelude=prelude,
+                            line=line,
+                            col=col,
+                        )
+                        if keyword_method_args is not None:
+                            rendered_args = keyword_method_args
             elif method_signature is not None and expanded_keywords:
                 provided_keyword_names = {
                     keyword.arg for keyword in expanded_keywords if keyword.arg
