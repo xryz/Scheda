@@ -1304,7 +1304,10 @@ class TypeChecker:
                         (left in STRING_LIKE_TYPE_NAMES and right.startswith("iterable["))
                         or (right in STRING_LIKE_TYPE_NAMES and left.startswith("iterable["))
                     )
-                    if not _types_compatible(left, right) and not bytes_like_comparison:
+                    boolean_comparison = "boolean" in {left, right}
+                    if (not _types_compatible(left, right)
+                            and not bytes_like_comparison
+                            and not boolean_comparison):
                         raise type_error(
                             "Equality comparisons require matching types.",
                             expression.span,
@@ -1497,6 +1500,8 @@ def _types_compatible(left: str, right: str) -> bool:
     if left == right:
         return True
     if _is_number(left) and _is_number(right):
+        return True
+    if left in {"integer", "number", "float"} and right == "boolean":
         return True
     left_item = _iterable_item_type(left)
     right_item = _iterable_item_type(right)

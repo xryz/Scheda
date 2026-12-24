@@ -102,8 +102,8 @@ concepts = ["bitwise exclusive or"]
 keywords = ["bitwise", "xor", "^"]
 examples = ["Set v to bitwise xor using a and b."]
 symbol_name = "reverse.bitwise_xor"
-parameter_types = ["integer", "integer"]
-return_type = "integer"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
 python_expression = '({arg0}) ^ ({arg1})'
 
 [[functions]]
