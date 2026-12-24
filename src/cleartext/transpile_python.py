@@ -31,6 +31,7 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "float": "to number",
     "bool": "to boolean",
     "max": "largest of",
+    "hash": "hash value",
     "min": "smallest of",
     "abs": "absolute of",
     "sorted": "sorted items",
@@ -6852,6 +6853,21 @@ def _render_statement(
                     + json.dumps(target.attr)
                     + f" and {expression}.",
                 ]
+            local_import = _FROM_IMPORTS.get(object_name)
+            if (local_import is not None
+                    and local_import[0].split(".", 1)[0] in _TRANSLATED_MODULES):
+                import_temp = (
+                    f"__ct_obj_{statement.lineno}_{statement.col_offset}"
+                )
+                return [
+                    *prelude,
+                    f"{prefix}Set {import_temp} to module attribute using "
+                    + json.dumps(local_import[0])
+                    + " and "
+                    + json.dumps(local_import[1])
+                    + ".",
+                    f"{prefix}Set property {target.attr} on {import_temp} to {expression}.",
+                ]
             return [
                 *prelude,
                 f"{prefix}Set property {target.attr} on {object_name} to {expression}.",
@@ -11212,6 +11228,36 @@ def _render_expression(
                 return function_name
             return function_name + " using " + _join_call_arguments(rendered_args)
         if isinstance(expression.func, ast.Attribute):
+            if (isinstance(expression.func.value, ast.Name)
+                    and expression.func.value.id == "object"
+                    and expression.func.value.id not in _ASSIGNED_NAMES
+                    and expression.func.value.id not in _ACTIVE_PARAMETER_NAMES
+                    and not expression.keywords):
+                object_protocol_args: list[str] = []
+                for object_arg in expression.args:
+                    if isinstance(object_arg, ast.Starred):
+                        object_protocol_args = []
+                        break
+                    rendered_object_arg = _render_expression(
+                        object_arg, local_function_signatures
+                    )
+                    if (rendered_object_arg is None
+                            or _has_nesting_hazard(rendered_object_arg)):
+                        object_protocol_args = []
+                        break
+                    object_protocol_args.append(rendered_object_arg)
+                if (expression.func.attr == "__setattr__"
+                        and len(object_protocol_args) == 3):
+                    return (
+                        "set property using "
+                        + _join_call_arguments(object_protocol_args)
+                    )
+                if (expression.func.attr == "__getattribute__"
+                        and len(object_protocol_args) == 2):
+                    return (
+                        "attribute of using "
+                        + _join_call_arguments(object_protocol_args)
+                    )
             formatted = _str_format_to_joined_str(expression)
             if formatted is not None:
                 return _render_expression(formatted, local_function_signatures)

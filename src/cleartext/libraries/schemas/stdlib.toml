@@ -8291,6 +8291,17 @@ return_type = "unknown"
 python_expression = '_ct_call_global_function({arg0}, {arg1})'
 
 [[functions]]
+source_name = "hash value"
+category = "reflection"
+concepts = ["python hash builtin"]
+keywords = ["hash", "digest", "identity"]
+examples = ["Set h to hash value using value."]
+symbol_name = "stdlib.hash_value"
+parameter_types = ["unknown"]
+return_type = "integer"
+python_expression = 'hash({arg0})'
+
+[[functions]]
 source_name = "is method descriptor"
 category = "reflection"
 concepts = ["method descriptor check"]
