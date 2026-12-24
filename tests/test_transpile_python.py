@@ -7860,3 +7860,20 @@ def test_transpile_python_source_allows_forward_nested_function_calls() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["outer"]() == 7
+
+
+def test_transpile_python_source_lowers_typing_get_type_hints() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "from typing import get_type_hints\n"
+        "def plain(value):\n"
+        "    return get_type_hints(value)\n"
+        "def extras(value):\n"
+        "    return get_type_hints(value, include_extras=True)\n"
+    )
+    result = transpile_python_source(source, verify=False)
+    assert result.unsupported == ()
+    assert "typing get type hints using value." in result.cleartext
+    assert "typing get type hints with extras using value, true." in result.cleartext
+    exec(compile_source(result.cleartext), {})

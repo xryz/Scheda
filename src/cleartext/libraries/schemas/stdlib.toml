@@ -228,6 +228,11 @@ def _ct_typing_get_args(value):
     return typing.get_args(value)
 
 
+def _ct_typing_get_type_hints(value, include_extras=False):
+    import typing
+    return typing.get_type_hints(value, include_extras=bool(include_extras))
+
+
 def _ct_typing_generic(name, arguments):
     import typing
     target = getattr(typing, name, None)
@@ -7940,6 +7945,29 @@ parameter_types = ["iterable[unknown]"]
 return_type = "unknown"
 python_expression = "min({arg0})"
 
+
+
+[[functions]]
+source_name = "typing get type hints"
+category = "module story"
+concepts = ["typing.get_type_hints runtime type hints"]
+keywords = ["typing", "get_type_hints", "annotations"]
+examples = ["Set hints to typing get type hints using value."]
+symbol_name = "stdlib.typing_get_type_hints"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "_ct_typing_get_type_hints({arg0})"
+
+[[functions]]
+source_name = "typing get type hints with extras"
+category = "module story"
+concepts = ["typing.get_type_hints with include_extras"]
+keywords = ["typing", "get_type_hints", "include_extras"]
+examples = ["Set hints to typing get type hints with extras using value and true."]
+symbol_name = "stdlib.typing_get_type_hints_extras"
+parameter_types = ["unknown", "boolean"]
+return_type = "unknown"
+python_expression = "_ct_typing_get_type_hints({arg0}, {arg1})"
 
 [[functions]]
 source_name = "typing get args"

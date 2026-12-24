@@ -216,7 +216,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("dataclasses", "is_dataclass"), ("dataclasses", "fields"),
     ("dataclasses", "astuple"),
     ("dataclasses", "field"),
-    ("typing", "get_args"),
+    ("typing", "get_args"), ("typing", "get_type_hints"),
     ("urllib.parse", "urlparse"), ("urllib.parse", "urlsplit"),
     ("urllib.parse", "quote"), ("urllib.parse", "unquote"),
     ("urllib.parse", "urlencode"), ("urllib.parse", "parse_qs"),
@@ -1004,6 +1004,10 @@ def _module_call_shape(
         return "new ordered map from", arguments
     if key == ("typing", "get_args") and count == 1:
         return "typing get args", arguments
+    if key == ("typing", "get_type_hints") and count == 1:
+        return "typing get type hints", arguments
+    if key == ("typing", "get_type_hints") and count == 2:
+        return "typing get type hints with extras", arguments
     if key == ("dataclasses", "asdict") and count == 1:
         return "dataclass as dict", arguments
     if key == ("dataclasses", "is_dataclass") and count == 1:
@@ -10744,6 +10748,16 @@ def _render_expression(
                             or _has_nesting_hazard(rendered_tz_keyword)):
                         return None
                     tz_keyword_text = rendered_tz_keyword
+                elif (module_parts == ("typing", "get_type_hints")
+                        and len(expression.keywords) == 1
+                        and expression.keywords[0].arg == "include_extras"):
+                    rendered_tz_keyword = _render_expression(
+                        expression.keywords[0].value, local_function_signatures
+                    )
+                    if (rendered_tz_keyword is None
+                            or _has_nesting_hazard(rendered_tz_keyword)):
+                        return None
+                    tz_keyword_text = rendered_tz_keyword
                 else:
                     return None
             module_arguments: list[str] = []
@@ -10764,6 +10778,9 @@ def _render_expression(
                 elif (module_parts in {
                         ("datetime", "fromtimestamp"), ("datetime.datetime", "fromtimestamp"),
                     } and len(module_arguments) == 1):
+                    module_arguments.append(tz_keyword_text)
+                elif (module_parts == ("typing", "get_type_hints")
+                        and len(module_arguments) == 1):
                     module_arguments.append(tz_keyword_text)
                 else:
                     return None
@@ -18020,7 +18037,7 @@ def _collect_imported_libraries(
                 if alias.name == "cast":
                     _TYPING_CAST_NAMES.add(local_name)
                     continue
-                if alias.name == "get_args":
+                if alias.name in {"get_args", "get_type_hints"}:
                     _FROM_IMPORTS[local_name] = ("typing", alias.name)
                     imported.add("stdlib")
                     continue
