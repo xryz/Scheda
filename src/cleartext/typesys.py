@@ -739,6 +739,7 @@ class TypeChecker:
                 required_parameter_count=len(statement.expects),
                 return_type="unknown",
             )
+            self._local_function_names.add(statement.name)
             for local_name in _collect_function_local_names(statement.body):
                 local_env.setdefault(local_name, "unknown")
             for nested_statement in statement.body:
