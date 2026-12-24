@@ -7894,3 +7894,35 @@ def test_transpile_python_unknown_receiver_ignores_unrelated_method_signature() 
     assert result.unsupported == ()
     assert "Call method cancel on task." in result.cleartext
     exec(compile_source(result.cleartext), {})
+
+
+def test_transpile_python_imported_signatures_do_not_pollute_local_scopes(
+    tmp_path: "Path",
+) -> None:
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "a.py").write_text(
+        "def helper(args, cwd, timeout=10, **kwargs):\n"
+        "    return args\n"
+    )
+    (package / "b.py").write_text(
+        "def helper(cwd, *args, timeout=30):\n"
+        "    return cwd\n"
+    )
+    main_path = tmp_path / "main.py"
+    source = (
+        "from pkg import a as a_mod\n"
+        "from pkg import b as b_mod\n"
+        "def run(path, flag):\n"
+        "    return b_mod.helper(path, \"x\", \"y\", flag)\n"
+    )
+    result = transpile_python_source(
+        source,
+        verify=False,
+        source_path=main_path,
+        project_root=tmp_path,
+        build_modules=False,
+    )
+    assert result.unsupported == ()
+    assert "timeout as 30" in result.cleartext

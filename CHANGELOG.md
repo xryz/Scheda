@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
+- **Imported module signatures do not pollute local call scopes**: `_collect_local_function_signatures` only records line-scoped signatures when `record_scopes=True`, and `_project_module_signatures` passes `record_scopes=False`; a same-named function in another imported module can no longer shadow `_kb._git_out` (kanban_db_workspace). Tests **814**.
 - **Unknown receivers no longer borrow an unrelated class method signature**: `_method_signature_for_call` only returns a matching method signature when it is viable for the call; `task.cancel()` lowers to a dynamic `Call method cancel on task.` instead of failing on another class's `cancel(session_id)` (gateway_server). Tests **813**.
 - **`typing.get_type_hints` imported names lower to runtime helpers**: `get_type_hints(value)` and `get_type_hints(value, include_extras=True)` lower to `typing get type hints` / `typing get type hints with extras` backed by `_ct_typing_get_type_hints`. Tests **812**.
 - **Nested function names registered before checking their bodies**: `_local_function_names` adds a function before checking its body so recursive nested callback references resolve (schema_sanitizer). Tests **811**.

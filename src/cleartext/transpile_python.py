@@ -17595,7 +17595,7 @@ def _project_module_signatures(path: Path) -> dict[str, LocalFunctionSignature]:
         module_tree = ast.parse(path.read_text(errors="replace"))
     except (OSError, SyntaxError):
         return {}
-    signatures = _collect_local_function_signatures(module_tree)
+    signatures = _collect_local_function_signatures(module_tree, record_scopes=False)
     module_constants: dict[str, ast.expr] = {}
     for statement in module_tree.body:
         if (isinstance(statement, ast.Assign)
@@ -18259,7 +18259,7 @@ def _build_using_lines(imported_libraries: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(f"using {library}." for library in ordered)
 
 
-def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunctionSignature]:
+def _collect_local_function_signatures(tree: ast.Module, *, record_scopes: bool = True) -> dict[str, LocalFunctionSignature]:
     signatures: dict[str, LocalFunctionSignature] = {}
 
     def visit_statements(
@@ -18315,9 +18315,10 @@ def _collect_local_function_signatures(tree: ast.Module) -> dict[str, LocalFunct
                         if statement.args.kwarg is not None else None
                     ),
                 )
-                _LOCAL_SIGNATURE_SCOPES.setdefault(statement.name, []).append(
-                    (scope[0], scope[1], candidate)
-                )
+                if record_scopes:
+                    _LOCAL_SIGNATURE_SCOPES.setdefault(statement.name, []).append(
+                        (scope[0], scope[1], candidate)
+                    )
                 existing = signatures.get(statement.name)
                 if existing is None:
                     signatures[statement.name] = candidate
