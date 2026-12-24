@@ -688,6 +688,10 @@ def _ct_set_module_attribute(module_name, attribute, value):
     return value
 
 
+def _ct_global_variable(name):
+    return globals()[str(name)]
+
+
 def _ct_call_global_function(name, arguments):
     return globals()[str(name)](*list(arguments))
 
@@ -8267,6 +8271,17 @@ symbol_name = "stdlib.set_module_attribute"
 parameter_types = ["string", "string", "unknown"]
 return_type = "unknown"
 python_expression = '_ct_set_module_attribute({arg0}, {arg1}, {arg2})'
+
+[[functions]]
+source_name = "global variable"
+category = "reflection"
+concepts = ["module global lookup"]
+keywords = ["global", "variable", "rebound"]
+examples = ["Set value to global variable using \"_sessions\"."]
+symbol_name = "stdlib.global_variable"
+parameter_types = ["string"]
+return_type = "unknown"
+python_expression = '_ct_global_variable({arg0})'
 
 [[functions]]
 source_name = "call global function options"

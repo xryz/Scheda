@@ -5842,6 +5842,27 @@ def _render_simple_target_assignment(
 
     def resolve_base(expr: ast.expr, lines: list[str]) -> str | None:
         if isinstance(expr, ast.Name):
+            if (_REBOUND_GLOBALS
+                    and expr.id not in {"self", "cls", "super"}
+                    and expr.id not in _ASSIGNED_NAMES
+                    and expr.id not in _ACTIVE_PARAMETER_NAMES
+                    and expr.id not in _FROM_IMPORTS
+                    and expr.id not in _MODULE_ALIASES
+                    and expr.id not in _IMPORTED_MODULE_NAMES
+                    and expr.id not in _CLASS_NAMES
+                    and expr.id not in _PROJECT_IMPORTED_CLASS_NAMES
+                    and expr.id not in _FUNCTION_NAME_MAP
+                    and expr.id not in _BUILTIN_VALUE_HELPERS
+                    and expr.id not in _ISINSTANCE_HELPERS
+                    and expr.id not in local_function_signatures):
+                temp = f"__ct_target_{line}_{counter[0]}"
+                counter[0] += 1
+                lines.append(
+                    f"{prefix}Set {temp} to global variable using "
+                    + json.dumps(expr.id)
+                    + "."
+                )
+                return temp
             return expr.id
         if isinstance(expr, ast.Attribute):
             if _imported_module_path(expr) is not None:
@@ -9746,6 +9767,20 @@ def _render_expression(
         if (expression.id in _IMPORTED_MODULE_BINDINGS
                 and expression.id not in _ACTIVE_PARAMETER_NAMES):
             return "import module using " + json.dumps(expression.id)
+        if (_REBOUND_GLOBALS
+                and expression.id not in {"self", "cls", "super"}
+                and expression.id not in _ASSIGNED_NAMES
+                and expression.id not in _ACTIVE_PARAMETER_NAMES
+                and expression.id not in _FROM_IMPORTS
+                and expression.id not in _MODULE_ALIASES
+                and expression.id not in _IMPORTED_MODULE_NAMES
+                and expression.id not in _CLASS_NAMES
+                and expression.id not in _PROJECT_IMPORTED_CLASS_NAMES
+                and expression.id not in _FUNCTION_NAME_MAP
+                and expression.id not in _BUILTIN_VALUE_HELPERS
+                and expression.id not in _ISINSTANCE_HELPERS
+                and expression.id not in local_function_signatures):
+            return "global variable using " + json.dumps(expression.id)
         return expression.id
 
     if isinstance(expression, ast.Attribute):
@@ -11076,6 +11111,46 @@ def _render_expression(
                     + ", ".join(global_arguments)
                     + "]"
                 )
+            if (_is_unresolved_global_call(function_id, local_function_signatures)
+                    and expression.keywords
+                    and not any(isinstance(argument, ast.Starred)
+                                for argument in expression.args)):
+                direct_global_args: list[str] = []
+                for global_argument in expression.args:
+                    rendered_global = _render_expression(
+                        global_argument, local_function_signatures
+                    )
+                    if (rendered_global is None
+                            or _has_nesting_hazard(rendered_global)):
+                        direct_global_args = []
+                        break
+                    direct_global_args.append(rendered_global)
+                direct_global_entries: list[str] = []
+                if direct_global_args or not expression.args:
+                    for global_keyword in expression.keywords:
+                        if global_keyword.arg is None:
+                            direct_global_entries = []
+                            break
+                        rendered_option = _render_expression(
+                            global_keyword.value, local_function_signatures
+                        )
+                        if (rendered_option is None
+                                or _has_nesting_hazard(rendered_option)):
+                            direct_global_entries = []
+                            break
+                        direct_global_entries.append(
+                            f"{json.dumps(global_keyword.arg)}: {rendered_option}"
+                        )
+                    if direct_global_entries:
+                        return (
+                            "call global function options using "
+                            + json.dumps(function_id)
+                            + " and ["
+                            + ", ".join(direct_global_args)
+                            + "] and {"
+                            + ", ".join(direct_global_entries)
+                            + "}"
+                        )
             function_name = _rendered_call_function_name(function_id, expression)
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id, expression
@@ -11691,6 +11766,27 @@ def _render_nested_target_assignment(
 
     def resolve_base(expr: ast.expr, lines: list[str]) -> str | None:
         if isinstance(expr, ast.Name):
+            if (_REBOUND_GLOBALS
+                    and expr.id not in {"self", "cls", "super"}
+                    and expr.id not in _ASSIGNED_NAMES
+                    and expr.id not in _ACTIVE_PARAMETER_NAMES
+                    and expr.id not in _FROM_IMPORTS
+                    and expr.id not in _MODULE_ALIASES
+                    and expr.id not in _IMPORTED_MODULE_NAMES
+                    and expr.id not in _CLASS_NAMES
+                    and expr.id not in _PROJECT_IMPORTED_CLASS_NAMES
+                    and expr.id not in _FUNCTION_NAME_MAP
+                    and expr.id not in _BUILTIN_VALUE_HELPERS
+                    and expr.id not in _ISINSTANCE_HELPERS
+                    and expr.id not in local_function_signatures):
+                temp = f"__ct_target_{line}_{counter[0]}"
+                counter[0] += 1
+                lines.append(
+                    f"{prefix}Set {temp} to global variable using "
+                    + json.dumps(expr.id)
+                    + "."
+                )
+                return temp
             return expr.id
         if isinstance(expr, ast.Call):
             lowered_call = _render_expression_with_prelude(
@@ -14949,14 +15045,11 @@ def _render_expression_with_prelude(
                     function_id, callback_arguments_temp, callback_options
                 )
             if (_is_unresolved_global_call(function_id, local_function_signatures)
-                    and not expression.keywords
                     and not any(isinstance(argument, ast.Starred)
                                 for argument in expression.args)):
-                if expression.keywords or any(
-                    isinstance(argument, ast.Starred) for argument in expression.args
-                ):
-                    return None
+                global_prelude: list[str] = []
                 global_arguments = []
+                global_args_ok = True
                 for global_index, argument in enumerate(expression.args):
                     lowered_argument = _render_expression_with_prelude(
                         statement=statement, expression=argument, prefix=prefix,
@@ -14964,19 +15057,39 @@ def _render_expression_with_prelude(
                         local_function_signatures=local_function_signatures,
                     )
                     if lowered_argument is None:
-                        return None
+                        global_args_ok = False
+                        break
                     argument_prelude, argument_text = lowered_argument
-                    prelude.extend(argument_prelude)
+                    global_prelude.extend(argument_prelude)
                     argument_temp = f"__ct_arg_{line}_{col}_{global_index}"
-                    prelude.append(f"{prefix}Set {argument_temp} to {argument_text}.")
+                    global_prelude.append(f"{prefix}Set {argument_temp} to {argument_text}.")
                     global_arguments.append(argument_temp)
-                return prelude, (
-                    "call global function using "
-                    + json.dumps(function_id)
-                    + " and ["
-                    + ", ".join(global_arguments)
-                    + "]"
-                )
+                if global_args_ok and expression.keywords:
+                    global_options = _render_prelude_options_map(
+                        statement=statement, keywords=expression.keywords,
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                        prelude=global_prelude, line=line, col=col, temp_prefix="gkw",
+                    )
+                    if global_options is not None:
+                        prelude.extend(global_prelude)
+                        return prelude, (
+                            "call global function options using "
+                            + json.dumps(function_id)
+                            + " and ["
+                            + ", ".join(global_arguments)
+                            + "] and "
+                            + global_options
+                        )
+                if global_args_ok and not expression.keywords:
+                    prelude.extend(global_prelude)
+                    return prelude, (
+                        "call global function using "
+                        + json.dumps(function_id)
+                        + " and ["
+                        + ", ".join(global_arguments)
+                        + "]"
+                    )
             function_name = _rendered_call_function_name(function_id, expression)
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id, expression
