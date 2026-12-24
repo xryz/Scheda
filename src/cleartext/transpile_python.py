@@ -17710,7 +17710,7 @@ def _project_conflicting_export_names() -> set[str]:
 
 def _rename_cleartext_identifier(text: str, old: str, new: str) -> str:
     import re
-    if " " in old:
+    if " " in old or old not in text:
         return text
     pattern = re.compile(
         r"(?<![A-Za-z0-9_])"
