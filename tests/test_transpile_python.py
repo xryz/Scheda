@@ -7877,3 +7877,20 @@ def test_transpile_python_source_lowers_typing_get_type_hints() -> None:
     assert "typing get type hints using value." in result.cleartext
     assert "typing get type hints with extras using value, true." in result.cleartext
     exec(compile_source(result.cleartext), {})
+
+
+def test_transpile_python_unknown_receiver_ignores_unrelated_method_signature() -> None:
+    from cleartext.compiler import compile_source
+
+    source = (
+        "class Owner:\n"
+        "    def cancel(self, session_id):\n"
+        "        return session_id\n"
+        "def stop(task):\n"
+        "    task.cancel()\n"
+        "    return task\n"
+    )
+    result = transpile_python_source(source, verify=False)
+    assert result.unsupported == ()
+    assert "Call method cancel on task." in result.cleartext
+    exec(compile_source(result.cleartext), {})

@@ -12544,10 +12544,6 @@ def _method_signature_for_call(expression: ast.Call) -> LocalFunctionSignature |
         signature == viable_signatures[0] for signature in viable_signatures
     ):
         return viable_signatures[0]
-    if matching_signatures and all(
-        signature == matching_signatures[0] for signature in matching_signatures
-    ):
-        return matching_signatures[0]
     return None
 
 
