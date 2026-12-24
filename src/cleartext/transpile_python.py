@@ -2235,6 +2235,7 @@ _RENDERING_CLASS_NAME: str | None = None
 _RENDERING_SELF_NAME: str = "self"
 _HANDLER_ERROR_NAME: str | None = None
 _IMPORTED_MODULE_NAMES: set[str] = set()
+_REBOUND_GLOBALS: bool = False
 _IMPORTED_MODULE_BINDINGS: set[str] = set()
 _MODULE_KINDS_CACHE: dict[tuple[str, float], dict[str, str]] = {}
 _PROJECT_SIGNATURE_CACHE: dict[tuple[str, int], dict[str, LocalFunctionSignature]] = {}
@@ -10969,6 +10970,68 @@ def _render_expression(
                         return None
                     callback_arguments.append(rendered_argument)
                 return _render_invoke_callback(function_id, callback_arguments)
+            if _is_unresolved_global_call(function_id, local_function_signatures):
+                if expression.keywords or any(
+                    isinstance(argument, ast.Starred) for argument in expression.args
+                ):
+                    return None
+                global_arguments: list[str] = []
+                for argument in expression.args:
+                    rendered_argument = _render_expression(
+                        argument, local_function_signatures
+                    )
+                    if (rendered_argument is None
+                            or _has_nesting_hazard(rendered_argument)):
+                        return None
+                    global_arguments.append(rendered_argument)
+                return (
+                    "call global function using "
+                    + json.dumps(function_id)
+                    + " and ["
+                    + ", ".join(global_arguments)
+                    + "]"
+                )
+            if _is_unresolved_global_call(function_id, local_function_signatures):
+                if any(isinstance(argument, ast.Starred) for argument in expression.args):
+                    return None
+                global_arguments = []
+                for global_index, argument in enumerate(expression.args):
+                    lowered_argument = _render_expression_with_prelude(
+                        statement=statement, expression=argument, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_argument is None:
+                        return None
+                    argument_prelude, argument_text = lowered_argument
+                    prelude.extend(argument_prelude)
+                    argument_temp = f"__ct_arg_{line}_{col}_{global_index}"
+                    prelude.append(f"{prefix}Set {argument_temp} to {argument_text}.")
+                    global_arguments.append(argument_temp)
+                if expression.keywords:
+                    global_options = _render_prelude_options_map(
+                        statement=statement, keywords=expression.keywords,
+                        prefix=prefix, indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                        prelude=prelude, line=line, col=col, temp_prefix="gkw",
+                    )
+                    if global_options is None:
+                        return None
+                    return prelude, (
+                        "call global function options using "
+                        + json.dumps(function_id)
+                        + " and ["
+                        + ", ".join(global_arguments)
+                        + "] and "
+                        + global_options
+                    )
+                return prelude, (
+                    "call global function using "
+                    + json.dumps(function_id)
+                    + " and ["
+                    + ", ".join(global_arguments)
+                    + "]"
+                )
             function_name = _rendered_call_function_name(function_id, expression)
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id, expression
@@ -14811,6 +14874,32 @@ def _render_expression_with_prelude(
                 return prelude, _render_invoke_callback_options(
                     function_id, callback_arguments_temp, callback_options
                 )
+            if _is_unresolved_global_call(function_id, local_function_signatures):
+                if expression.keywords or any(
+                    isinstance(argument, ast.Starred) for argument in expression.args
+                ):
+                    return None
+                global_arguments = []
+                for global_index, argument in enumerate(expression.args):
+                    lowered_argument = _render_expression_with_prelude(
+                        statement=statement, expression=argument, prefix=prefix,
+                        indent=indent, in_function=in_function,
+                        local_function_signatures=local_function_signatures,
+                    )
+                    if lowered_argument is None:
+                        return None
+                    argument_prelude, argument_text = lowered_argument
+                    prelude.extend(argument_prelude)
+                    argument_temp = f"__ct_arg_{line}_{col}_{global_index}"
+                    prelude.append(f"{prefix}Set {argument_temp} to {argument_text}.")
+                    global_arguments.append(argument_temp)
+                return prelude, (
+                    "call global function using "
+                    + json.dumps(function_id)
+                    + " and ["
+                    + ", ".join(global_arguments)
+                    + "]"
+                )
             function_name = _rendered_call_function_name(function_id, expression)
             variadic_signature = _lookup_call_signature(
                 local_function_signatures, function_id, expression
@@ -15320,6 +15409,36 @@ def _render_expression_with_prelude(
                 return prelude, function_name
             return prelude, function_name + " using " + _join_call_arguments(rendered_args)
         if isinstance(expression.func, ast.Attribute):
+            if (isinstance(expression.func.value, ast.Name)
+                    and expression.func.value.id == "object"
+                    and expression.func.value.id not in _ASSIGNED_NAMES
+                    and expression.func.value.id not in _ACTIVE_PARAMETER_NAMES
+                    and not expression.keywords):
+                object_protocol_args: list[str] = []
+                for object_arg in expression.args:
+                    if isinstance(object_arg, ast.Starred):
+                        object_protocol_args = []
+                        break
+                    rendered_object_arg = _render_expression(
+                        object_arg, local_function_signatures
+                    )
+                    if (rendered_object_arg is None
+                            or _has_nesting_hazard(rendered_object_arg)):
+                        object_protocol_args = []
+                        break
+                    object_protocol_args.append(rendered_object_arg)
+                if (expression.func.attr == "__setattr__"
+                        and len(object_protocol_args) == 3):
+                    return (
+                        "set property using "
+                        + _join_call_arguments(object_protocol_args)
+                    )
+                if (expression.func.attr == "__getattribute__"
+                        and len(object_protocol_args) == 2):
+                    return (
+                        "attribute of using "
+                        + _join_call_arguments(object_protocol_args)
+                    )
             if expression.func.attr == "encode":
                 encoded_call = _render_encode_call(
                     expression, local_function_signatures,
@@ -16170,6 +16289,27 @@ def _str_format_to_joined_str(call: ast.Call) -> ast.JoinedStr | None:
 
 def _string_formatter() -> "string.Formatter":
     return string.Formatter()
+
+
+def _is_unresolved_global_call(
+    name: str,
+    local_function_signatures: dict[str, LocalFunctionSignature],
+) -> bool:
+    if not _REBOUND_GLOBALS:
+        return False
+    if name in local_function_signatures:
+        return False
+    if name in _FUNCTION_NAME_MAP or name in _BUILTIN_VALUE_HELPERS:
+        return False
+    if name in _CLASS_NAMES or name in _PROJECT_IMPORTED_CLASS_NAMES:
+        return False
+    if name in _IMPORTED_MODULE_NAMES or name in _MODULE_ALIASES or name in _FROM_IMPORTS:
+        return False
+    if name in _ACTIVE_PARAMETER_NAMES or name in _ASSIGNED_NAMES:
+        return False
+    if name in {"print", "isinstance", "range", "len", "str", "int", "list", "dict", "set", "tuple", "bool", "float", "min", "max", "sum", "any", "all", "sorted", "reversed", "enumerate", "zip", "open", "super", "type", "object"}:
+        return False
+    return True
 
 
 def _is_callback_call_name(
@@ -17397,8 +17537,14 @@ def _collect_imported_libraries(
 ) -> tuple[str, ...]:
     imported: set[str] = set()
     used_names = _runtime_used_names(tree)
+    global _REBOUND_GLOBALS
     _MODULE_ALIASES.clear()
     _FROM_IMPORTS.clear()
+    _REBOUND_GLOBALS = any(
+        isinstance(node, ast.ImportFrom)
+        and any(alias.name == "bind_module" for alias in node.names)
+        for node in ast.walk(tree)
+    )
     _RUNTIME_ISINSTANCE_TYPES.clear()
     _TYPING_ONLY_NAMES.clear()
     _TYPING_LITERAL_NAMES.clear()

@@ -681,6 +681,14 @@ def _ct_module_attribute(module_name, attribute):
     raise ImportError("Cannot resolve module attribute " + str(module_name) + "." + str(attribute))
 
 
+def _ct_call_global_function(name, arguments):
+    return globals()[str(name)](*list(arguments))
+
+
+def _ct_call_global_function_options(name, arguments, options):
+    return globals()[str(name)](*list(arguments), **dict(options))
+
+
 def _ct_module_call(module_name, attribute, arguments):
     target = _ct_module_attribute(module_name, attribute)
     return target(*list(arguments))
@@ -8241,6 +8249,28 @@ parameter_types = ["unknown"]
 return_type = "iterable[unknown]"
 python_expression = "_ct_iterate({arg0})"
 
+
+[[functions]]
+source_name = "call global function options"
+category = "reflection"
+concepts = ["module global call with keywords"]
+keywords = ["global", "call", "rebound", "function", "options"]
+examples = ["Set out to call global function options using \"helper\" and [1] and {\"x\": 2}."]
+symbol_name = "stdlib.call_global_function_options"
+parameter_types = ["string", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_call_global_function_options({arg0}, {arg1}, {arg2})'
+
+[[functions]]
+source_name = "call global function"
+category = "reflection"
+concepts = ["module global call"]
+keywords = ["global", "call", "rebound", "function"]
+examples = ["Set out to call global function using \"helper\" and [1, 2]."]
+symbol_name = "stdlib.call_global_function"
+parameter_types = ["string", "unknown"]
+return_type = "unknown"
+python_expression = '_ct_call_global_function({arg0}, {arg1})'
 
 [[functions]]
 source_name = "is method descriptor"
