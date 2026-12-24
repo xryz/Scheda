@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
+- **Conflicting project module function exports get deterministic unique names**: duplicate exported functions across imported project modules are renamed to `__ct_export_<module>_<name>` in their module bodies, consumer references, and entry calls (`pdd.py` duplicate `load`/`save`). Tests **816**.
 - **`typing.Any` renders as a runtime value**: `Any` in a non-annotation position lowers to `module attribute using "typing" and "Any"` instead of refusing the expression (`_JSON_TO_PY.get(..., Any)` in hermes_tools_mcp_server). Tests **815**.
 - **Imported module signatures do not pollute local call scopes**: `_collect_local_function_signatures` only records line-scoped signatures when `record_scopes=True`, and `_project_module_signatures` passes `record_scopes=False`; a same-named function in another imported module can no longer shadow `_kb._git_out` (kanban_db_workspace). Tests **814**.
 - **Unknown receivers no longer borrow an unrelated class method signature**: `_method_signature_for_call` only returns a matching method signature when it is viable for the call; `task.cancel()` lowers to a dynamic `Call method cancel on task.` instead of failing on another class's `cancel(session_id)` (gateway_server). Tests **813**.

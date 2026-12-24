@@ -7943,3 +7943,32 @@ def test_transpile_python_source_renders_typing_any_as_runtime_value() -> None:
     namespace: dict[str, object] = {}
     exec(compile_source(result.cleartext), namespace)
     assert namespace["pick"]({}, "x") is typing.Any
+
+
+def test_transpile_python_renames_conflicting_project_module_exports(
+    tmp_path: "Path",
+) -> None:
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "a.py").write_text("def load():\n    return 1\n")
+    (package / "b.py").write_text("def load():\n    return 2\n")
+    source = (
+        "from pkg import a as a_mod\n"
+        "from pkg import b as b_mod\n"
+        "def run():\n"
+        "    return a_mod.load() + b_mod.load()\n"
+    )
+    result = transpile_python_source(
+        source,
+        verify=False,
+        source_path=tmp_path / "main.py",
+        project_root=tmp_path,
+        build_modules=True,
+    )
+    assert result.unsupported == ()
+    module_text = "\n".join(module.cleartext for module in result.modules)
+    assert "To __ct_export_pkg_a_load:" in module_text
+    assert "To __ct_export_pkg_b_load:" in module_text
+    assert "__ct_export_pkg_a_load" in result.cleartext
+    assert "__ct_export_pkg_b_load" in result.cleartext

@@ -3740,6 +3740,50 @@ def _build_project_modules(
                 unsupported=module_findings.get(dotted, ()),
             )
         )
+    export_owners: dict[str, list[str]] = {}
+    for module in modules:
+        for export_line in module.cleartext.splitlines():
+            if export_line.startswith("Export ") and export_line.endswith("."):
+                exported_name = export_line[len("Export "):-1].strip()
+                export_owners.setdefault(exported_name, []).append(module.name)
+    conflicting = {
+        name for name, owners in export_owners.items()
+        if len(owners) > 1 and " " not in name
+    }
+    if conflicting:
+        renamed_modules: list[TranspileModule] = []
+        for module in modules:
+            body = module.cleartext
+            own_exports = {
+                line[len("Export "):-1].strip()
+                for line in body.splitlines()
+                if line.startswith("Export ") and line.endswith(".")
+            }
+            for name in sorted(conflicting):
+                if name in own_exports:
+                    body = _rename_cleartext_identifier(
+                        body, name, _project_unique_export_name(module.name, name)
+                    )
+                    continue
+                dependency_owners = [
+                    owner for owner in export_owners.get(name, [])
+                    if owner in graph.get(module.name, [])
+                ]
+                if len(dependency_owners) == 1:
+                    body = _rename_cleartext_identifier(
+                        body,
+                        name,
+                        _project_unique_export_name(dependency_owners[0], name),
+                    )
+            renamed_modules.append(
+                TranspileModule(
+                    name=module.name,
+                    path=module.path,
+                    cleartext=body,
+                    unsupported=module.unsupported,
+                )
+            )
+        modules = renamed_modules
     return tuple(modules)
 
 
@@ -17642,6 +17686,80 @@ def _project_module_value_helper_name(dotted: str) -> str:
     return f"__ct_module_{sanitized}_namespace__"
 
 
+def _project_unique_export_name(dotted: str, name: str) -> str:
+    sanitized = "".join(
+        character if character.isalnum() else "_" for character in dotted
+    ).strip("_")
+    return f"__ct_export_{sanitized}_{name}"
+
+
+def _project_conflicting_export_names() -> set[str]:
+    exported: dict[str, set[str]] = {}
+    for dotted, module_path in _PROJECT_MODULES.items():
+        kinds = _module_kinds(module_path)
+        requested = set(_PROJECT_IMPORTED_NAMES.get(dotted, []))
+        exported[dotted] = {
+            name for name in requested if kinds.get(name) == "function"
+        }
+    counts: dict[str, int] = {}
+    for names in exported.values():
+        for name in names:
+            counts[name] = counts.get(name, 0) + 1
+    return {name for name, count in counts.items() if count > 1}
+
+
+def _rename_cleartext_identifier(text: str, old: str, new: str) -> str:
+    import re
+    if " " in old:
+        return text
+    pattern = re.compile(
+        r"(?<![A-Za-z0-9_])"
+        + re.escape(old)
+        + r"(?=[ \t]*(?::|\.|,|\)|\]|$)|[ \t]+(?:using|and|with|as|in|to|from|on|of|by|is|or)\b)"
+    )
+    output: list[str] = []
+    for line in text.splitlines(keepends=True):
+        hash_index = line.find("#")
+        comment = ""
+        body = line
+        if hash_index != -1 and not (hash_index > 0 and line[hash_index - 1] == "\\"):
+            body = line[:hash_index]
+            comment = line[hash_index:]
+        pieces: list[str] = []
+        cursor = 0
+        segment_start = 0
+        in_string = False
+        escaped = False
+        while cursor < len(body):
+            character = body[cursor]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif character == "\\":
+                    escaped = True
+                elif character == '"':
+                    in_string = False
+            else:
+                if character == '"':
+                    pieces.append(pattern.sub(new, body[segment_start:cursor + 1]))
+                    segment_start = cursor + 1
+                    in_string = True
+                elif character == "'":
+                    pieces.append(pattern.sub(new, body[segment_start:cursor + 1]))
+                    segment_start = cursor + 1
+                    single_end = c = cursor + 1
+                    while c < len(body):
+                        if body[c] == "'" and body[c - 1] != "\\":
+                            break
+                        c += 1
+                    segment_start = c + 1
+                    cursor = c
+            cursor += 1
+        pieces.append(pattern.sub(new, body[segment_start:]))
+        output.append("".join(pieces) + comment)
+    return "".join(output)
+
+
 def _rewrite_project_imports(
     tree: ast.Module,
     unsupported: list[UnsupportedPattern],
@@ -17711,12 +17829,21 @@ def _rewrite_project_imports(
 
         tree = _LocalRenamer().visit(tree)
         ast.fix_missing_locations(tree)
+    conflicting_exports = _project_conflicting_export_names()
+
     class _Rewriter(ast.NodeTransformer):
         def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
             if (isinstance(node.value, ast.Name)
                     and node.value.id in _PROJECT_MODULE_BINDINGS):
+                dotted = _PROJECT_MODULE_BINDINGS[node.value.id]
+                if node.attr in conflicting_exports:
+                    replacement_id = _project_unique_export_name(dotted, node.attr)
+                else:
+                    replacement_id = _PROJECT_IMPORT_RENAMES.get(
+                        node.attr, node.attr
+                    )
                 replacement = ast.Name(
-                    id=_PROJECT_IMPORT_RENAMES.get(node.attr, node.attr),
+                    id=replacement_id,
                     ctx=node.ctx,
                 )
                 return ast.copy_location(replacement, node)
