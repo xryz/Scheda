@@ -6,6 +6,7 @@ from typing import Literal
 
 from cleartext import ast_nodes as nodes
 from cleartext.errors import (
+    ClearTextError,
     SourceSpan,
     duplicate_library_using,
     invalid_library_schema,
@@ -910,11 +911,14 @@ class TypeChecker:
                         all_return_types.append(current_return)
                 branch_envs.append(handler_env)
             self._merge_branch_envs(env, branch_envs, exclude=exclude)
-            return self._merge_optional_return_types(
-                all_return_types,
-                [],
-                statement.span,
-            )
+            try:
+                return self._merge_optional_return_types(
+                    all_return_types,
+                    [],
+                    statement.span,
+                )
+            except ClearTextError:
+                return "unknown"
         if isinstance(statement, nodes.WithStatement):
             manager_type = self._check_expression(statement.manager, env, functions)
             dynamic_context_class = False
