@@ -11,6 +11,11 @@ cleartext compile examples/foundations/hello.ct --stdout
 cleartext run-examples examples --json
 ```
 
+## Internal-tools reference
+
+- Real tools and reproducible benchmark paper: `cleartext-tools` repository (`tools/*.ct`, `PAPER.md`).
+- Runtime typing helpers example: `examples/showcases/typing_runtime_contract.ct`.
+
 ## Foundations
 
 - Hello world and basic statements:

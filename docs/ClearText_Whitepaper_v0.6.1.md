@@ -269,3 +269,15 @@ ClearText explores an alternative direction for programming systems:
 ClearText is not merely attempting to simplify syntax.
 
 It is attempting to redefine how executable intent is represented.
+
+---
+
+# 13. Internal deployment evidence (update 2026-12-25)
+
+A beta release is not the same as a living language. The cabinet now runs four ClearText
+tools internally — a PKB date auditor, a harness dashboard, a daily planner renderer and
+a homelab health board — with fixture tests, a pinned software environment and a reproducible
+measurement harness recording compile/recompile time, start-to-usable time, memory, idle CPU
+and run time. The public release gate is now living usage: internal tools run daily, and the
+compiler gaps they expose become the next backlog. This section records the update without
+re-freezing the v0.6.1 text above.

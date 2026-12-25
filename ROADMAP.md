@@ -45,6 +45,14 @@ Focus:
 - Keep integrations modular and contract-driven.
 - Gate 1.0 on sustained external contributor and user feedback, not feature volume.
 
+Internal adoption gate (recorded 2026-12-24):
+
+- Real internal ClearText tools run daily in the cabinet (`cleartext-tools`) before public release.
+- Reproducible measurements and a runnable paper per tool: source size, compile/recompile time,
+  start-to-usable time, memory, idle CPU, run time, pinned software stack and recorded system config.
+- Compiler gaps exposed by internal tools become the next release's backlog; the fix loop is the
+  evidence the language is alive.
+
 ## Out of current beta scope
 
 - Multi-dialect surface promises.

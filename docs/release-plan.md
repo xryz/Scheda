@@ -57,6 +57,17 @@ Positioning:
 - Compatibility baseline doc: `docs/integration-compatibility-matrix.md`
 - Cookbook baseline doc: `docs/cookbook-index.md`
 
+## Internal adoption gate (2026-12-24)
+
+A public release needs living evidence, not only a passing example catalogue:
+
+- three or more internal tools written in ClearText and used daily/scheduled in the cabinet
+  (`cleartext-tools`: PKB date auditor, harness dashboard, daily planner renderer, homelab health board);
+- a maintenance record: source, commits, issues, and compiler gaps found and fixed from those tools;
+- a reproducible measurement harness and runnable paper per tool, with a pinned software stack
+  (`bench/environment.json`) and recorded system configuration;
+- at least one user outside the author relying on an internal tool.
+
 ## After beta
 
 Near-term hardening (`v0.7.x`):

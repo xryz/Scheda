@@ -527,3 +527,14 @@ The repository already contains enough material to support:
 
 The key now is refining and formalizing the conceptual framing.
 
+---
+
+## Update 2026-12-25 — from feasibility to living evidence
+
+A beta release is not the same as a living language. The cabinet now runs four ClearText
+tools internally — a PKB date auditor, a harness dashboard, a daily planner renderer and
+a homelab health board — with fixture tests, a pinned software environment and a reproducible
+measurement harness recording compile/recompile time, start-to-usable time, memory, idle CPU
+and run time. The public release gate is now living usage: internal tools run daily, and the
+compiler gaps they expose become the next backlog. This section records the update without
+re-freezing the v0.6.1 text above.
