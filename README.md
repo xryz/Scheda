@@ -1,6 +1,6 @@
 # ClearText
 
-ClearText is a deterministic controlled-English programming language that compiles to readable Python.
+ClearText is a deterministic controlled-English programming language that compiles to readable Python. Generated files are thin mains importing a shared `cleartext.runtime` prelude.
 
 It is a compiler project, not an AI prompt interpreter. ClearText only accepts source text that is valid according to its grammar, type system, and loaded library contracts. It does not infer unstated business logic, intentions, safety policies, or edge-case behavior.
 
@@ -363,8 +363,17 @@ IR expressions also carry resolved type metadata from the checker, so downstream
 
 Library contracts are now schema-driven. Built-in contracts live under `src/cleartext/libraries/schemas/*.toml` and are loaded at compiler startup.
 Schema loading now includes semantic collision validation for function source names, symbol names, and library identity (`namespace@version`).
-Contracts can declare `interop_module` for Python FFI-style wrappers. When present, generated Python includes `import <interop_module>` automatically.
-If a used library contract declares `python_imports`, those imports are emitted deterministically in generated Python.
+Contracts can declare `interop_module` for Python FFI-style wrappers. When present, generated Python includes `import <interop_module>` automatically (unless the runtime prelude already provides it).
+If a used library contract declares `python_imports`, those imports are emitted deterministically in generated Python unless they are part of the shared `cleartext.runtime` prelude.
+
+## Generated Python layout
+
+The compiler no longer packs the runtime prelude into every main file. Each compiled file is a thin
+main that starts with `from cleartext.runtime import *` followed by the converted ClearText program.
+`cleartext.runtime` (shipped in the `cleartext` package at `src/cleartext/runtime.py`) holds the stdlib
+imports, core helpers (`range_numbers`, byte checks, `_CTErrorText`, interop guard) and stdlib helper
+definitions once. Non-stdlib library imports (for example Flask) remain in the main file. Generated
+Python therefore runs with the `cleartext` package installed; the pinned benchmark environment provides it.
 
 ## Error Style
 

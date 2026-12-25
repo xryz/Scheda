@@ -57,6 +57,13 @@ Positioning:
 - Compatibility baseline doc: `docs/integration-compatibility-matrix.md`
 - Cookbook baseline doc: `docs/cookbook-index.md`
 
+## Architecture update (2026-12-25)
+
+Generated Python is split into a thin main plus the shared `cleartext.runtime` prelude. The
+emitter no longer packs the 791-line stdlib/helper prelude into each file; main files contain only
+library imports not provided by the runtime and the converted ClearText program. The internal tools
+exercise this path (30–48 line mains after recompilation).
+
 ## Internal adoption gate (2026-12-24)
 
 A public release needs living evidence, not only a passing example catalogue:

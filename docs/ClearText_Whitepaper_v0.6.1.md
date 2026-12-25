@@ -281,3 +281,13 @@ measurement harness recording compile/recompile time, start-to-usable time, memo
 and run time. The public release gate is now living usage: internal tools run daily, and the
 compiler gaps they expose become the next backlog. This section records the update without
 re-freezing the v0.6.1 text above.
+
+---
+
+# 14. Shared runtime prelude (update 2026-12-25)
+
+Generated Python is now a thin main importing the shared `cleartext.runtime` prelude instead of
+embedding 791 lines of stdlib imports and helper definitions. The prelude is shipped once with
+the core package (`src/cleartext/runtime.py`); mains keep only non-runtime library imports and the
+converted ClearText program. This reduces the internal tools' generated main files from about 820
+lines to 30–48 lines and makes the runtime contract explicit.
