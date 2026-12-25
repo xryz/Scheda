@@ -20,3 +20,15 @@ def test_runtime_prelude_exports_helpers() -> None:
     assert callable(runtime._cleartext_interop_guard)
     assert callable(runtime.range_numbers)
     assert "csv" in runtime.__all__
+
+
+def test_runtime_prelude_is_generated_current() -> None:
+    import subprocess
+    import sys
+    result = subprocess.run(
+        [sys.executable, "scripts/generate_runtime_prelude.py", "--check"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr

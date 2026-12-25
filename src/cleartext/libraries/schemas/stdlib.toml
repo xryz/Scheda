@@ -88,6 +88,14 @@ def _ct_psutil():
 def _ct_call_base_method(instance, class_name, method_name, args, kwargs):
     target_class = globals().get(class_name)
     if target_class is None:
+        import sys
+        frame = sys._getframe(1)
+        while frame is not None:
+            target_class = frame.f_globals.get(class_name)
+            if target_class is not None:
+                break
+            frame = frame.f_back
+    if target_class is None:
         raise RuntimeError("Unknown ClearText class for base call: " + str(class_name))
     handler = getattr(super(target_class, instance), method_name)
     arg_list = list(args)
@@ -300,6 +308,14 @@ def _ct_current_locals():
 
 def _ct_isinstance_of(value, name):
     target = globals().get(name)
+    if target is None:
+        import sys
+        frame = sys._getframe(1)
+        while frame is not None:
+            target = frame.f_globals.get(name)
+            if target is not None:
+                break
+            frame = frame.f_back
     if target is None:
         target = getattr(builtins, name, None)
     if target is None and "." in name:
@@ -694,15 +710,15 @@ def _ct_set_module_attribute(module_name, attribute, value):
 
 
 def _ct_global_variable(name):
-    return globals()[str(name)]
+    return _ct_module_globals()[str(name)]
 
 
 def _ct_call_global_function(name, arguments):
-    return globals()[str(name)](*list(arguments))
+    return _ct_module_globals()[str(name)](*list(arguments))
 
 
 def _ct_call_global_function_options(name, arguments, options):
-    return globals()[str(name)](*list(arguments), **dict(options))
+    return _ct_module_globals()[str(name)](*list(arguments), **dict(options))
 
 
 def _ct_module_call(module_name, attribute, arguments):
