@@ -1042,7 +1042,8 @@ def test_compiles_repeat_with_core_iterable_contract() -> None:
         "  Show item.\n"
     )
 
-    assert "def range_numbers(start, end):" in python
+    assert "from cleartext.runtime import *" in python
+    assert "range_numbers(1, 3)" in python
     assert "items = range_numbers(1, 3)" in python
     assert "for item in items:" in python
     assert "    print(item)" in python
@@ -1792,8 +1793,7 @@ def test_compiler_emits_schema_python_expression_template() -> None:
     )
 
     assert "from cleartext.stdlib_helpers" not in python
-    assert "def _cleartext_interop_guard(label, thunk):" in python
-    assert "import csv" in python
+    assert "from cleartext.runtime import *" in python
     assert "csv.DictReader" in python
     assert "pathlib.Path('examples/data/quality.csv')" in python
     assert "float(row['throughput'])" in python
@@ -3469,7 +3469,8 @@ def test_cli_compile_json_interop_math_example_imports_module(capsys) -> None:
     assert exit_code == 0
     assert payload["ok"] is True
     assert payload["warnings"] == []
-    assert "import math" in payload["output"]
+    assert "from cleartext.runtime import *" in payload["output"]
+    assert "math.sqrt" in payload["output"]
     assert "side = math.sqrt(area)" in payload["output"]
     assert "buckets = math.ceil(3.2)" in payload["output"]
 
