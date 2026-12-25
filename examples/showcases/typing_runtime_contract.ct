@@ -1,0 +1,12 @@
+using core.
+using io.
+using stdlib.
+using reverse.
+
+# Runtime typing helpers used by internal tools: get_type_hints and typing.Any.
+Set fallback to module attribute using "typing" and "Any".
+Set function_value to module attribute using "math" and "sqrt".
+Set values to typing get args using function_value.
+Set hints to typing get type hints using function_value.
+Show length of using values.
+Show hints.

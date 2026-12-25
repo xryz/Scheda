@@ -8,6 +8,15 @@ Development history: this project started with Codex as a compiler engineering c
 
 Public beta status: `v0.7.0-beta.1` (contributor-first).
 
+## Living evidence
+
+ClearText is used daily inside the Bionic Jarvis cabinet. The internal tools repository
+`forgejo_admin/cleartext-tools` contains real tools written in ClearText — a PKB date
+auditor, a harness dashboard, a daily planner renderer and a homelab health board — with
+fixture tests, a reproducible measurement harness (`bench/measure.py`), a pinned software
+environment (`bench/environment.json`, `environments/Dockerfile`) and a runnable paper
+(`PAPER.md`). Public release is gated on living internal usage, not on example counts alone.
+
 Start here:
 
 - Standard beta contract: `docs/public-beta-standard-dialect.md`
