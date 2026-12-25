@@ -949,6 +949,58 @@ def _serialize_statement_or_program(node: IRProgram | IRStatement) -> dict:
         ]
         payload["body"] = [_serialize_statement_or_program(stmt) for stmt in node.body]
         return payload
+    if isinstance(node, IRClass):
+        payload["kind"] = "class"
+        payload["name"] = node.name
+        payload["python_name"] = node.python_name
+        if node.base is not None:
+            payload["base"] = node.base
+        if node.base_expression is not None:
+            payload["base_expression"] = _serialize_expression(node.base_expression)
+        payload["bases"] = [
+            base if isinstance(base, str) else _serialize_expression(base)
+            for base in node.bases
+        ]
+        payload["fields"] = [
+            {
+                "name": field.name,
+                "type_name": field.type_name,
+                "default": (
+                    _serialize_expression(field.default)
+                    if field.default is not None else None
+                ),
+            }
+            for field in node.fields
+        ]
+        if node.constructor is not None:
+            payload["constructor"] = _serialize_statement_or_program(node.constructor)
+        payload["methods"] = [
+            _serialize_statement_or_program(method) for method in node.methods
+        ]
+        payload["properties"] = [
+            _serialize_statement_or_program(prop) for prop in node.properties
+        ]
+        payload["class_methods"] = [
+            _serialize_statement_or_program(method) for method in node.class_methods
+        ]
+        payload["decorators"] = [
+            _serialize_expression(decorator) for decorator in node.decorators
+        ]
+        return payload
+    if isinstance(node, IRBaseCall):
+        payload["kind"] = "base_call"
+        if node.method_name is not None:
+            payload["method_name"] = node.method_name
+        payload["arguments"] = [
+            _serialize_expression(argument) for argument in node.arguments
+        ]
+        return payload
+    if isinstance(node, IRSetProperty):
+        payload["kind"] = "set_property"
+        payload["target"] = _serialize_expression(node.target)
+        payload["property_name"] = node.property_name
+        payload["expression"] = _serialize_expression(node.expression)
+        return payload
     if isinstance(node, IRIf):
         payload["kind"] = "if"
         payload["condition"] = _serialize_expression(node.condition)
@@ -1082,6 +1134,18 @@ def _serialize_expression(expression: IRExpression) -> dict:
         ]
         if expression.argument_names:
             payload["argument_names"] = list(expression.argument_names)
+        return payload
+    if isinstance(expression, IRAwait):
+        payload["kind"] = "await"
+        payload["resolved_type"] = expression.resolved_type
+        payload["expression"] = _serialize_expression(expression.expression)
+        return payload
+    if isinstance(expression, IRYield):
+        payload["kind"] = "yield"
+        payload["resolved_type"] = expression.resolved_type
+        payload["is_from"] = expression.is_from
+        if expression.expression is not None:
+            payload["expression"] = _serialize_expression(expression.expression)
         return payload
     if isinstance(expression, IRCall):
         payload["kind"] = "call"

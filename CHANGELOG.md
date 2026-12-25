@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
+- **Example validation summaries handle class IR nodes**: `_count_ir_nodes`, `_collect_library_usage` and IR serialization now cover `IRClass`/`IRBaseCall`/`IRSetProperty`/`IRAwait`/`IRYield`, so `cleartext run-examples` completes on class examples (90 examples: 57 passed, 33 skipped, 0 failed).
 - **Generated Python now imports a shared runtime prelude**: emitted main files are thin (`from cleartext.runtime import *`) instead of embedding 791 lines of imports/helpers; `src/cleartext/runtime.py` carries the core helpers and stdlib helper definitions, and generated code resolves main-module globals/classes through caller frames. Tests updated (816 passing).
 - **Conflicting project module function exports get deterministic unique names**: duplicate exported functions across imported project modules are renamed to `__ct_export_<module>_<name>` in their module bodies, consumer references, and entry calls (`pdd.py` duplicate `load`/`save`). Tests **816**.
 - **`typing.Any` renders as a runtime value**: `Any` in a non-annotation position lowers to `module attribute using "typing" and "Any"` instead of refusing the expression (`_JSON_TO_PY.get(..., Any)` in hermes_tools_mcp_server). Tests **815**.

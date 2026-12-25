@@ -2926,8 +2926,34 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
             return
         if isinstance(statement, ir.IRFunction):
             function_count += 1
+            for decorator in statement.decorators:
+                visit_expression(decorator)
             for child in statement.body:
                 visit_statement(child)
+            return
+        if isinstance(statement, ir.IRClass):
+            if statement.base_expression is not None:
+                visit_expression(statement.base_expression)
+            for base in statement.bases:
+                if not isinstance(base, str):
+                    visit_expression(base)
+            for decorator in statement.decorators:
+                visit_expression(decorator)
+            for field in statement.fields:
+                if field.default is not None:
+                    visit_expression(field.default)
+            if statement.constructor is not None:
+                visit_statement(statement.constructor)
+            for method in [*statement.methods, *statement.properties, *statement.class_methods]:
+                visit_statement(method)
+            return
+        if isinstance(statement, ir.IRBaseCall):
+            for argument in statement.arguments:
+                visit_expression(argument)
+            return
+        if isinstance(statement, ir.IRSetProperty):
+            visit_expression(statement.target)
+            visit_expression(statement.expression)
             return
         if isinstance(statement, ir.IRIf):
             visit_expression(statement.condition)
@@ -2978,6 +3004,13 @@ def _count_ir_nodes(program: IRProgram) -> tuple[int, int, int]:
         if isinstance(expression, ir.IRBinary):
             visit_expression(expression.left)
             visit_expression(expression.right)
+            return
+        if isinstance(expression, ir.IRAwait):
+            visit_expression(expression.expression)
+            return
+        if isinstance(expression, ir.IRYield):
+            if expression.expression is not None:
+                visit_expression(expression.expression)
             return
         if isinstance(expression, ir.IRList):
             for item in expression.items:
@@ -3429,8 +3462,34 @@ def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
             visit_expression(statement.expression)
             return
         if isinstance(statement, ir.IRFunction):
+            for decorator in statement.decorators:
+                visit_expression(decorator)
             for child in statement.body:
                 visit_statement(child)
+            return
+        if isinstance(statement, ir.IRClass):
+            if statement.base_expression is not None:
+                visit_expression(statement.base_expression)
+            for base in statement.bases:
+                if not isinstance(base, str):
+                    visit_expression(base)
+            for decorator in statement.decorators:
+                visit_expression(decorator)
+            for field in statement.fields:
+                if field.default is not None:
+                    visit_expression(field.default)
+            if statement.constructor is not None:
+                visit_statement(statement.constructor)
+            for method in [*statement.methods, *statement.properties, *statement.class_methods]:
+                visit_statement(method)
+            return
+        if isinstance(statement, ir.IRBaseCall):
+            for argument in statement.arguments:
+                visit_expression(argument)
+            return
+        if isinstance(statement, ir.IRSetProperty):
+            visit_expression(statement.target)
+            visit_expression(statement.expression)
             return
         if isinstance(statement, ir.IRIf):
             visit_expression(statement.condition)
@@ -3481,6 +3540,13 @@ def _collect_library_usage(program: IRProgram) -> tuple[set[str], bool]:
         if isinstance(expression, ir.IRBinary):
             visit_expression(expression.left)
             visit_expression(expression.right)
+            return
+        if isinstance(expression, ir.IRAwait):
+            visit_expression(expression.expression)
+            return
+        if isinstance(expression, ir.IRYield):
+            if expression.expression is not None:
+                visit_expression(expression.expression)
             return
         if isinstance(expression, ir.IRList):
             for item in expression.items:
