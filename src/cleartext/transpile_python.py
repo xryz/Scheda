@@ -3637,6 +3637,8 @@ def _build_project_modules(
         module_paths.update(sub_paths)
         value_helpers.update(sub_value_helpers)
         graph[dotted] = list(sub_uses)
+        if _find_project_import_cycle(graph) is not None:
+            break
         for sub_use in sub_uses:
             if sub_use not in seen and sub_use not in queue:
                 queue.append(sub_use)
