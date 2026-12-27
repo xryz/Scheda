@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import sys
 from pathlib import Path
@@ -51,8 +52,20 @@ DEFAULT_RESOLVER_PRECEDENCE = (
 )
 
 
+def _package_version() -> str:
+    try:
+        return importlib.metadata.version("cleartext")
+    except importlib.metadata.PackageNotFoundError:
+        return "0.7.0b1"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cleartext")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"cleartext {_package_version()}",
+    )
     subcommands = parser.add_subparsers(dest="command", required=True)
 
     compile_parser = subcommands.add_parser("compile", help="Compile a .ct file to Python.")

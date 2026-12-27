@@ -1,5 +1,31 @@
 # ClearText Release Plan
 
+> **Historical note (2026-12-27):** the May 2026 beta checkpoints below are kept for the record;
+> they are superseded by the current pre-alpha policy immediately below.
+
+## Current pre-alpha release policy (2026-12-27)
+
+- **Public host:** GitHub (release assets, tags, issues and Actions). Porkbun is the registrar for
+  the lead public name **Scheda** (`scheda.dev` primary, `scheda-lang.org` defensive); the code
+  rename follows a separate slice, so this repository and CLI are still `ClearText` / `cleartext`
+  until then.
+- **Status:** early pre-alpha (`0.7.0b1`). No backward-compatibility promise before 1.0; see
+  `SECURITY.md` and `docs/known-limitations.md`.
+- **Versioning:** one version per immutable tag (`v<version>`); existing tags and releases are never
+  moved or overwritten. Fixes ship as new versions.
+- **Automation:** `.github/workflows/release.yml` builds and verifies on manual dispatch without
+  write credentials; `publish=true` creates the GitHub release from the protected `release`
+  environment after `sha256sum -c SHA256SUMS.txt`.
+- **Release contents:** wheel, sdist, `install.sh`, `RELEASE_NOTES.md` (generated from CHANGELOG by
+  `scripts/make_release_notes.py`), and `SHA256SUMS.txt`.
+- **Installer:** `scripts/install.sh` verifies the wheel hash fail-closed, installs into
+  `~/.cleartext/venvs/<version>`, and links `~/.local/bin/cleartext`. `cleartext --version` prints
+  the installed version. Update/upgrade notes are explicit.
+- **Cadence:** patch releases as fixes land; a stable channel only after outside usage and
+  feature-freeze. Issue labels: `pain`, `compiler-gap`, `docs`, `good-first`, `security`.
+- **Proof surface:** each release links the internal-tools measurements and the compile snapshot;
+  see the cabinet's release slice plan for the remaining slices.
+
 This plan tracks public beta delivery and post-beta hardening.
 
 ## Current release target

@@ -1,25 +1,47 @@
 # ClearText
 
+> **Pre-alpha — v0.7.0b1.** ClearText will change, with **no backward-compatibility promise before
+> 1.0**. It is not production-certified. Read [`SECURITY.md`](SECURITY.md) for the trust boundary
+> and [`docs/known-limitations.md`](docs/known-limitations.md) for measured limits before relying
+> on it.
+
 ClearText is a deterministic controlled-English programming language that compiles to readable Python. Generated files are thin mains importing a shared `cleartext.runtime` prelude.
 
 It is a compiler project, not an AI prompt interpreter. ClearText only accepts source text that is valid according to its grammar, type system, and loaded library contracts. It does not infer unstated business logic, intentions, safety policies, or edge-case behavior.
 
 Development history: this project started with Codex as a compiler engineering copilot, had some Claude Code work, and now runs inside the Bionic Jarvis cabinet/PKB with DeepSeek running the agent sessions.
 
-Public beta status: `v0.7.0-beta.1` (contributor-first).
+Status: **pre-alpha** (`v0.7.0-beta.1` / `0.7.0b1`, contributor-first). Public release uses GitHub
+tags and releases; release policy is in `docs/release-plan.md`.
 
 ## Living evidence
 
 ClearText is used daily inside the Bionic Jarvis cabinet. The internal tools repository
-`forgejo_admin/cleartext-tools` contains real tools written in ClearText — a PKB date
-auditor, a harness dashboard, a daily planner renderer and a homelab health board — with
-fixture tests, a reproducible measurement harness (`bench/measure.py`), a pinned software
-environment (`bench/environment.json`, `environments/Dockerfile`) and a runnable paper
-(`PAPER.md`). Public release is gated on living internal usage, not on example counts alone.
+`forgejo_admin/cleartext-tools` contains five real tools written in ClearText — a PKB date
+auditor, a harness dashboard, a daily planner renderer, a homelab health board, and a tools status
+checker — with fixture tests, a reproducible measurement harness (`bench/measure.py`), a pinned
+software environment (`bench/environment.json`, `environments/Dockerfile`), flake/Docker
+environments, and a runnable paper (`PAPER.md`). Public release is gated on living internal
+usage, not on example counts alone.
+
+Install from a GitHub release (after the public repository exists, run from the release assets):
+
+```sh
+curl -fsSLO https://github.com/<owner>/<repo>/releases/latest/download/install.sh
+sh install.sh --repo <owner>/<repo> --version 0.7.0b1
+# or from a checkout:
+sh scripts/install.sh --archive dist/cleartext-0.7.0b1-py3-none-any.whl --checksums dist/SHA256SUMS.txt
+```
+
+The installer verifies the wheel SHA-256 fail-closed before creating an isolated venv and
+`~/.local/bin/cleartext`. `cleartext --version` prints the installed version.
 
 Start here:
 
 - Standard beta contract: `docs/public-beta-standard-dialect.md`
+- Coding-agent skill: `skills/cleartext/SKILL.md`
+- Security and trust boundary: `SECURITY.md`
+- Known limitations: `docs/known-limitations.md`
 - Migration policy: `docs/migration-policy.md`
 - Beta feedback process: `docs/beta-feedback-process.md`
 - Cookbook examples: `docs/cookbook-index.md`

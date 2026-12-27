@@ -9,6 +9,10 @@ All notable changes to this project are documented in this file.
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
 ## Unreleased
 
+- **Release slice S1–S4/S6:** added `SECURITY.md`, `docs/known-limitations.md`, a README pre-alpha
+  boundary banner, `cleartext --version`, `scripts/install.sh` (SHA-256 fail-closed wheel install),
+  `scripts/make_release_notes.py`, `.github/workflows/release.yml` (build-only dispatch, protected
+  publish job), `skills/cleartext/SKILL.md`, and release-policy notes in `docs/release-plan.md`.
 - **Stop expanding project module closure at the first cycle**: `_build_project_modules` now checks the import graph after each module and stops queuing further modules when a cycle is found; `hermes_dir_acl.py` fails in 0.9 s instead of >120 s, with the same cyclic-import unsupported error.
 - **Runtime prelude generator**: `scripts/generate_runtime_prelude.py` rebuilds `src/cleartext/runtime.py` from compiler helpers + stdlib schema (with `--check` drift test); stdlib helper globals now resolve caller main-module globals/classes so the split prelude behaves like the old inline prelude.
 - **Example validation summaries handle class IR nodes**: `_count_ir_nodes`, `_collect_library_usage` and IR serialization now cover `IRClass`/`IRBaseCall`/`IRSetProperty`/`IRAwait`/`IRYield`, so `cleartext run-examples` completes on class examples (90 examples: 57 passed, 33 skipped, 0 failed).

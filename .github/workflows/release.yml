@@ -1,0 +1,106 @@
+name: Release
+
+# Builds release artifacts on manual dispatch; publishes only when publish=true.
+# Build jobs run without write credentials. The publish job runs in the protected
+# `release` environment and checks checksums before creating the GitHub release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.7.0b1 (must match pyproject version)"
+        required: true
+        type: string
+      publish:
+        description: "Publish the immutable GitHub release (default: build and verify only)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify release artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Ruff
+        run: uv run ruff check .
+
+      - name: Pytest
+        run: uv run pytest -q
+
+      - name: Example smoke tests
+        run: |
+          PYTHONPATH=src uv run python -m cleartext.cli run-examples examples/foundations --strict-skips --json
+          PYTHONPATH=src uv run python -m cleartext.cli run-examples examples/literals --strict-skips --json
+
+      - name: Build wheel and sdist
+        run: uv build --out-dir dist
+
+      - name: Add installer and release notes
+        run: |
+          cp scripts/install.sh dist/install.sh
+          python scripts/make_release_notes.py --version "${{ inputs.tag }}" --out dist/RELEASE_NOTES.md
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum cleartext-*.whl cleartext-*.tar.gz install.sh RELEASE_NOTES.md > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cleartext-release-${{ inputs.tag }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: cleartext-release-${{ inputs.tag }}
+          path: dist
+
+      - name: Verify checksums
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+
+      - name: Create release (refuse to replace an existing tag/release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; releases are immutable. Publish a new version instead." >&2
+            exit 1
+          fi
+          gh release create "$TAG" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "ClearText ${TAG#v} (pre-alpha)" \
+            --notes-file dist/RELEASE_NOTES.md
