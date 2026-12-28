@@ -60,3 +60,26 @@ def test_cli_toolchain_show_and_check(tmp_path: Path, monkeypatch, capsys) -> No
     assert exit_code == 1
     assert payload["ok"] is False
     assert payload["pinned"] == "9.9.9"
+
+
+def test_cli_toolchain_list_and_use(tmp_path: Path, monkeypatch, capsys) -> None:
+    home = tmp_path / "home"
+    bin_dir = tmp_path / "bin"
+    binary = home / "venvs" / "0.7.0b1" / "bin" / "cleartext"
+    binary.parent.mkdir(parents=True)
+    binary.write_text("#!/bin/sh\necho cleartext 0.7.0b1\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("CLEARTEXT_HOME", str(home))
+    monkeypatch.setenv("CLEARTEXT_BIN_DIR", str(bin_dir))
+
+    assert main(["toolchain", "list", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["installed"] == ["0.7.0b1"]
+
+    assert main(["toolchain", "use", "0.7.0b1"]) == 0
+    capsys.readouterr()
+    link = bin_dir / "cleartext"
+    assert link.is_symlink()
+    assert link.resolve() == binary.resolve()
+
+    assert main(["toolchain", "use", "9.9.9"]) == 1

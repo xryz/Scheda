@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -199,9 +200,15 @@ def build_parser() -> argparse.ArgumentParser:
     toolchain_parser.add_argument(
         "action",
         nargs="?",
-        choices=("show", "check"),
+        choices=("show", "check", "list", "use"),
         default="show",
-        help="show (default) prints current and pinned versions; check exits 1 on mismatch.",
+        help="show/check the pin, list installed toolchains, or use VERSION.",
+    )
+    toolchain_parser.add_argument(
+        "version",
+        nargs="?",
+        default=None,
+        help="Installed version for `toolchain use`.",
     )
     toolchain_parser.add_argument(
         "--path",
@@ -511,7 +518,10 @@ def main(argv: list[str] | None = None) -> int:
         return _packages_command(path=args.path, as_json=args.json)
     if args.command == "toolchain":
         return _toolchain_command(
-            action=args.action, path=args.path, as_json=args.json
+            action=args.action,
+            path=args.path,
+            as_json=args.json,
+            version=args.version,
         )
     if args.command == "map":
         return _map_command(
@@ -853,9 +863,99 @@ def _map_command(
     return 0
 
 
+def _toolchain_home() -> Path:
+    return Path(os.environ.get("CLEARTEXT_HOME", Path.home() / ".cleartext"))
+
+
+def _toolchain_bin_dir() -> Path:
+    return Path(os.environ.get("CLEARTEXT_BIN_DIR", Path.home() / ".local" / "bin"))
+
+
+def _installed_toolchains(home: Path) -> list[str]:
+    venvs = home / "venvs"
+    if not venvs.is_dir():
+        return []
+    return sorted(
+        entry.name
+        for entry in venvs.iterdir()
+        if entry.is_dir() and (entry / "bin" / "cleartext").is_file()
+    )
+
+
 def _toolchain_command(
-    *, action: str, path: Path | None, as_json: bool
+    *,
+    action: str,
+    path: Path | None,
+    as_json: bool,
+    version: str | None = None,
 ) -> int:
+    if action == "list":
+        home = _toolchain_home()
+        installed = _installed_toolchains(home)
+        bin_link = _toolchain_bin_dir() / "cleartext"
+        active = str(bin_link.resolve()) if bin_link.exists() else None
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": JSON_SCHEMA_VERSION,
+                        "command": "toolchain",
+                        "compat": COMPAT_TOOLCHAIN,
+                        "ok": True,
+                        "action": "list",
+                        "home": str(home),
+                        "installed": installed,
+                        "active": active,
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
+        print(f"Toolchain home: {home}")
+        print("Installed: " + (", ".join(installed) if installed else "none"))
+        print(f"Active binary: {active if active is not None else 'none'}")
+        return 0
+    if action == "use":
+        if not version:
+            print("toolchain use requires a VERSION", file=sys.stderr)
+            return 1
+        home = _toolchain_home()
+        binary = home / "venvs" / version / "bin" / "cleartext"
+        if not binary.is_file():
+            print(
+                f"Toolchain {version} is not installed under {home}/venvs",
+                file=sys.stderr,
+            )
+            return 1
+        bin_dir = _toolchain_bin_dir()
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        link = bin_dir / "cleartext"
+        if link.exists() and not link.is_symlink():
+            print(f"Refusing to overwrite non-symlink {link}", file=sys.stderr)
+            return 1
+        link.unlink(missing_ok=True)
+        link.symlink_to(binary)
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": JSON_SCHEMA_VERSION,
+                        "command": "toolchain",
+                        "compat": COMPAT_TOOLCHAIN,
+                        "ok": True,
+                        "action": "use",
+                        "version": version,
+                        "link": str(link),
+                        "target": str(binary),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(f"Using ClearText {version} at {link}")
+        return 0
     current = _package_version()
     try:
         config = load_packages_config(path=path)

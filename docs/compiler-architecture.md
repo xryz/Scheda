@@ -25,8 +25,10 @@ this table updated when a stage moves; it is the quickest way to find the right 
   function names get deterministic namespaced names; cyclic project imports are refused and fail
   fast.
 - **Toolchain pin.** A project may pin `toolchain = "X.Y.Z"` in `cleartext.packages.toml`;
-  `cleartext toolchain show` prints current/pinned and `cleartext toolchain check` exits 1 on
-  mismatch. Install/use/download remain the next toolchain slice.
+  `cleartext toolchain show` prints current/pinned, `cleartext toolchain check` exits 1 on
+  mismatch, `cleartext toolchain list` lists `~/.cleartext/venvs/<version>` installs, and
+  `cleartext toolchain use VERSION` links `cleartext` to an installed version. Install/download
+  remains the `scripts/install.sh` path.
 
 - **Discovery:** `cleartext map [pattern] [--docs] [--json]` lists compiler modules,
   functions, classes and methods with line numbers and optional first docstring line; `cleartext

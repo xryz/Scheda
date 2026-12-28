@@ -14,7 +14,8 @@ All notable changes to this project are documented in this file.
   `scripts/make_release_notes.py`, `.github/workflows/release.yml` (build-only dispatch, protected
   publish job), `skills/cleartext/SKILL.md`, and release-policy notes in `docs/release-plan.md`.
 - **Slice S3 start + S5/S7 docs:** `cleartext.packages.toml` accepts `toolchain = "X.Y.Z"`
-  (`cleartext toolchain show|check`, `toolchain check` exits 1 on mismatch); added
+  (`cleartext toolchain show|check|list|use`; `check` exits 1 on mismatch; `list` reads
+  `~/.cleartext/venvs`; `use` symlinks an installed version); added
   `docs/compiler-architecture.md`, `pain` issue template, and linked the compiler map from README.
 - **Blood-study borrowings:** added `docs/ir-identity-contract.md` + `tests/test_ir_identity.py`
   (hash/order/rename semantics written and locked), `docs/proof-gate.md` +
