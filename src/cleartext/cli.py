@@ -265,6 +265,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Emit machine-readable map entries.",
     )
+    map_parser.add_argument(
+        "--deps",
+        action="store_true",
+        help="List top-level imports per matched module instead of symbols.",
+    )
 
     show_parser = subcommands.add_parser(
         "show",
@@ -562,7 +567,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "map":
         return _map_command(
-            pattern=args.pattern, include_docs=args.docs, as_json=args.json
+            pattern=args.pattern,
+            include_docs=args.docs,
+            as_json=args.json,
+            deps=args.deps,
         )
     if args.command == "show":
         return _show_command(
@@ -960,13 +968,50 @@ def _show_command(
 
 
 def _map_command(
-    *, pattern: str | None, include_docs: bool, as_json: bool
+    *, pattern: str | None, include_docs: bool, as_json: bool, deps: bool = False
 ) -> int:
     try:
         entries = build_map(pattern, include_docs=include_docs)
     except re.error as error:
         print(f"Invalid map pattern: {error}", file=sys.stderr)
         return 1
+    if deps:
+        dependency_map: dict[str, list[dict[str, object]]] = {}
+        for entry in entries:
+            module_name = str(entry["module"])
+            if module_name in dependency_map:
+                continue
+            dependency_map[module_name] = find_imports(entry)
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": JSON_SCHEMA_VERSION,
+                        "command": "map",
+                        "compat": COMPAT_MAP,
+                        "ok": True,
+                        "count": len(dependency_map),
+                        "deps": dependency_map,
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
+        for module_name in sorted(dependency_map):
+            parts: list[str] = []
+            for item in dependency_map[module_name]:
+                if item["kind"] == "from":
+                    raw_names = item["names"]
+                    if isinstance(raw_names, list):
+                        names = ", ".join(str(part) for part in raw_names)
+                    else:
+                        names = str(raw_names)
+                    parts.append(f"from {item['module']} import {names}")
+                else:
+                    parts.append(f"import {item['module']}")
+            print(f"{module_name}: " + "; ".join(parts))
+        return 0
     if as_json:
         print(
             json.dumps(

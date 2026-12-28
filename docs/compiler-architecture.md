@@ -30,11 +30,11 @@ this table updated when a stage moves; it is the quickest way to find the right 
   `cleartext toolchain use VERSION` links `cleartext` to an installed version. Install/download
   remains the `scripts/install.sh` path.
 
-- **Discovery:** `cleartext map [pattern] [--docs] [--json]` lists compiler modules,
-  functions, classes and methods with line numbers and optional first docstring line; `cleartext
-  show NAME [--json]` prints a matching symbol's source and doc line; `--callers` lists AST call
-  sites and `--deps` lists imports of the symbol's file (`show compiler --deps`). Use them before
-  opening `src/cleartext`.
+- **Discovery:** `cleartext map [pattern] [--docs] [--deps] [--json]` lists compiler modules,
+  functions, classes and methods with line numbers, optional first docstring line, and per-module
+  imports; `cleartext show NAME [--json]` prints a matching symbol's source and doc line;
+  `--callers` lists AST call sites and `--deps` lists imports of the symbol's file. Use them
+  before opening `src/cleartext`.
 
 ## Related docs
 
