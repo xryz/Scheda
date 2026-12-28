@@ -25,16 +25,29 @@ def _doc_first_line(
 
 def _entries_for_file(path: Path, root: Path) -> list[dict[str, object]]:
     module = _module_name(path, root)
+    relative_file = path.relative_to(root).as_posix()
     try:
         tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
     except SyntaxError:
-        return [{"module": module, "kind": "module", "name": module, "line": 1, "doc": ""}]
+        return [
+            {
+                "module": module,
+                "kind": "module",
+                "name": module,
+                "line": 1,
+                "end_line": 1,
+                "file": relative_file,
+                "doc": "",
+            }
+        ]
     entries: list[dict[str, object]] = [
         {
             "module": module,
             "kind": "module",
             "name": module,
             "line": 1,
+            "end_line": max(len(path.read_text(encoding="utf-8", errors="replace").splitlines()), 1),
+            "file": relative_file,
             "doc": _doc_first_line(tree),
         }
     ]
@@ -46,6 +59,8 @@ def _entries_for_file(path: Path, root: Path) -> list[dict[str, object]]:
                     "kind": "async function" if isinstance(node, ast.AsyncFunctionDef) else "function",
                     "name": node.name,
                     "line": node.lineno,
+                    "end_line": node.end_lineno or node.lineno,
+                    "file": relative_file,
                     "doc": _doc_first_line(node),
                 }
             )
@@ -56,6 +71,8 @@ def _entries_for_file(path: Path, root: Path) -> list[dict[str, object]]:
                     "kind": "class",
                     "name": node.name,
                     "line": node.lineno,
+                    "end_line": node.end_lineno or node.lineno,
+                    "file": relative_file,
                     "doc": _doc_first_line(node),
                 }
             )
@@ -67,6 +84,8 @@ def _entries_for_file(path: Path, root: Path) -> list[dict[str, object]]:
                             "kind": "method",
                             "name": f"{node.name}.{child.name}",
                             "line": child.lineno,
+                            "end_line": child.end_lineno or child.lineno,
+                            "file": relative_file,
                             "doc": _doc_first_line(child),
                         }
                     )
@@ -96,6 +115,42 @@ def build_map(
         for entry in entries:
             entry.pop("doc", None)
     return entries
+
+
+def find_symbols(name: str, *, root: Path | None = None) -> list[dict[str, object]]:
+    entries = build_map(None, root=root, include_docs=True)
+    exact = [
+        entry
+        for entry in entries
+        if entry["name"] == name
+        or entry["module"] == name
+        or f"{entry['module']}.{entry['name']}" == name
+    ]
+    if exact:
+        return exact
+    return [
+        entry
+        for entry in entries
+        if str(entry["name"]).endswith(f".{name}")
+    ]
+
+
+def render_symbol(entry: dict[str, object], *, root: Path | None = None) -> str:
+    base = (root or PACKAGE_ROOT).resolve()
+    path = base / str(entry["file"])
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    start = int(str(entry["line"]))
+    end = int(str(entry["end_line"]))
+    shown = lines[start - 1 : end]
+    truncated = False
+    if len(shown) > 160:
+        shown = shown[:160]
+        truncated = True
+    header = f"{entry['module']}:{start}  {entry['kind']} {entry['name']}"
+    body = "\n".join(shown)
+    if truncated:
+        body += "\n# … truncated; use the file directly for the rest"
+    return f"{header}\n{body}"
 
 
 def render_map(entries: list[dict[str, object]], *, include_docs: bool = False) -> str:

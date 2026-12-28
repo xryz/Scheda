@@ -30,7 +30,7 @@ from cleartext.packages import (
     serialize_packages_config,
 )
 from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub_toml
-from cleartext.symbol_map import build_map, render_map
+from cleartext.symbol_map import build_map, find_symbols, render_map, render_symbol
 from cleartext.transpile_python import transpile_python_source
 
 JSON_SCHEMA_VERSION = "1"
@@ -40,6 +40,7 @@ COMPAT_LIBRARIES = "libraries_json_v1"
 COMPAT_PACKAGES = "packages_json_v1"
 COMPAT_TOOLCHAIN = "toolchain_json_v1"
 COMPAT_MAP = "map_json_v1"
+COMPAT_SHOW = "show_json_v1"
 COMPAT_RESOLVE_WORD = "resolve_word_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
 COMPAT_VOCABULARY = "vocabulary_json_v1"
@@ -226,6 +227,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="Emit machine-readable map entries.",
+    )
+
+    show_parser = subcommands.add_parser(
+        "show",
+        help="Show a compiler symbol's source and first docstring line.",
+    )
+    show_parser.add_argument("name", help="Symbol name, qualified name, or module name.")
+    show_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit the matching entry and source as JSON.",
     )
 
     resolve_word_parser = subcommands.add_parser(
@@ -494,6 +506,8 @@ def main(argv: list[str] | None = None) -> int:
         return _map_command(
             pattern=args.pattern, include_docs=args.docs, as_json=args.json
         )
+    if args.command == "show":
+        return _show_command(name=args.name, as_json=args.json)
     if args.command == "resolve-word":
         return _resolve_word_command(word=args.word, path=args.path, as_json=args.json)
     if args.command == "format":
@@ -703,6 +717,72 @@ def _compile_command(
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     print(f"Wrote {output_path}")
+    return 0
+
+
+def _show_command(*, name: str, as_json: bool) -> int:
+    matches = find_symbols(name)
+    if not matches:
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": JSON_SCHEMA_VERSION,
+                        "command": "show",
+                        "compat": COMPAT_SHOW,
+                        "ok": False,
+                        "error": {"code": "CTM1001", "message": f"Symbol not found: {name}"},
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(f"Symbol not found: {name}", file=sys.stderr)
+        return 1
+    if len(matches) > 1:
+        names = ", ".join(
+            f"{entry['module']}:{entry['name']}" for entry in matches[:20]
+        )
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": JSON_SCHEMA_VERSION,
+                        "command": "show",
+                        "compat": COMPAT_SHOW,
+                        "ok": False,
+                        "error": {
+                            "code": "CTM1002",
+                            "message": f"Ambiguous symbol {name}: {names}",
+                        },
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(f"Ambiguous symbol {name}: {names}", file=sys.stderr)
+        return 1
+    entry = matches[0]
+    source = render_symbol(entry)
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "schema_version": JSON_SCHEMA_VERSION,
+                    "command": "show",
+                    "compat": COMPAT_SHOW,
+                    "ok": True,
+                    "entry": entry,
+                    "source": source,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    print(source)
     return 0
 
 

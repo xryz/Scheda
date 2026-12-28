@@ -29,8 +29,9 @@ this table updated when a stage moves; it is the quickest way to find the right 
   mismatch. Install/use/download remain the next toolchain slice.
 
 - **Discovery:** `cleartext map [pattern] [--docs] [--json]` lists compiler modules,
-  functions, classes and methods with line numbers and optional first docstring line; use it
-  before opening `src/cleartext` (`cleartext map compile_source`, `cleartext map toolchain --docs`).
+  functions, classes and methods with line numbers and optional first docstring line; `cleartext
+  show NAME [--json]` prints a matching symbol's source and doc line. Use them before opening
+  `src/cleartext` (`cleartext map compile_source`, `cleartext show compile_source`).
 
 ## Related docs
 
