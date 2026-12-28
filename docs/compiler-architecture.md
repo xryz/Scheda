@@ -27,8 +27,9 @@ this table updated when a stage moves; it is the quickest way to find the right 
 - **Toolchain pin.** A project may pin `toolchain = "X.Y.Z"` in `cleartext.packages.toml`;
   `cleartext toolchain show` prints current/pinned, `cleartext toolchain check` exits 1 on
   mismatch, `cleartext toolchain list` lists `~/.cleartext/venvs/<version>` installs, and
-  `cleartext toolchain use VERSION` links `cleartext` to an installed version. Install/download
-  remains the `scripts/install.sh` path.
+  `cleartext toolchain use VERSION` links `cleartext` to an installed version; `cleartext
+  toolchain install VERSION [--repo OWNER/REPO | --archive WHEEL --checksums FILE]` downloads (or
+  takes a local wheel), verifies SHA-256 fail-closed, and pip-installs into `~/.cleartext/venvs`.
 
 - **Trust/capabilities manifest:** `cleartext manifest [--json]` prints the compiler package
   declaration (`trust: compiler`; capabilities covering filesystem, environment, process, clock,

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from cleartext import cache, ir
 from cleartext.manifest import COMPILER_MANIFEST
+from cleartext.toolchain import ToolchainInstallError, install_toolchain
 from cleartext.compiler import (
     compile_file,
     lower_file_to_ir,
@@ -226,15 +227,32 @@ def build_parser() -> argparse.ArgumentParser:
     toolchain_parser.add_argument(
         "action",
         nargs="?",
-        choices=("show", "check", "list", "use"),
+        choices=("show", "check", "list", "use", "install"),
         default="show",
-        help="show/check the pin, list installed toolchains, or use VERSION.",
+        help="show/check the pin, list installed toolchains, use VERSION, or install VERSION.",
     )
     toolchain_parser.add_argument(
         "version",
         nargs="?",
         default=None,
-        help="Installed version for `toolchain use`.",
+        help="Installed version for `toolchain use` or version to `toolchain install`.",
+    )
+    toolchain_parser.add_argument(
+        "--repo",
+        default=None,
+        help="GitHub OWNER/REPO for `toolchain install` downloads.",
+    )
+    toolchain_parser.add_argument(
+        "--archive",
+        type=Path,
+        default=None,
+        help="Local wheel for `toolchain install`.",
+    )
+    toolchain_parser.add_argument(
+        "--checksums",
+        type=Path,
+        default=None,
+        help="SHA256SUMS.txt for `toolchain install --archive`.",
     )
     toolchain_parser.add_argument(
         "--path",
@@ -581,6 +599,9 @@ def main(argv: list[str] | None = None) -> int:
             path=args.path,
             as_json=args.json,
             version=args.version,
+            repo=args.repo,
+            archive=args.archive,
+            checksums=args.checksums,
         )
     if args.command == "map":
         return _map_command(
@@ -1109,7 +1130,46 @@ def _toolchain_command(
     path: Path | None,
     as_json: bool,
     version: str | None = None,
+    repo: str | None = None,
+    archive: Path | None = None,
+    checksums: Path | None = None,
 ) -> int:
+    if action == "install":
+        if not version:
+            print("toolchain install requires a VERSION", file=sys.stderr)
+            return 1
+        try:
+            venv_dir = install_toolchain(
+                version=version,
+                repo=repo,
+                archive=archive,
+                checksums=checksums,
+                root=_toolchain_home(),
+                python=None,
+            )
+        except ToolchainInstallError as error:
+            print(f"toolchain install failed: {error}", file=sys.stderr)
+            return 1
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": JSON_SCHEMA_VERSION,
+                        "command": "toolchain",
+                        "compat": COMPAT_TOOLCHAIN,
+                        "ok": True,
+                        "action": "install",
+                        "version": version,
+                        "venv": str(venv_dir),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(f"Installed ClearText {version} at {venv_dir}")
+            print(f"Next: cleartext toolchain use {version}")
+        return 0
     if action == "list":
         home = _toolchain_home()
         installed = _installed_toolchains(home)
