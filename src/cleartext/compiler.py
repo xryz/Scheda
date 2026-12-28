@@ -59,6 +59,11 @@ class ValidationSummary:
     warnings: list[ValidationWarning]
 
 
+def _strict_needs_from_config(source_path: Path) -> bool:
+    config = load_packages_config(cwd=source_path.parent)
+    return bool(config.strict_needs) if config is not None else False
+
+
 def compile_source(source: str, *, strict_needs: bool = False) -> str:
     program = parse_source(source)
     program = _resolve_program_modules(program, None, None)
@@ -79,7 +84,10 @@ def compile_file(
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
-    type_info = check_program(program, strict_needs=strict_needs)
+    type_info = check_program(
+        program,
+        strict_needs=strict_needs or _strict_needs_from_config(source_path),
+    )
     entrypoint_symbol = _resolve_entrypoint_symbol(
         program,
         entrypoint=entrypoint,
@@ -107,7 +115,10 @@ def validate_file(
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
-    return check_program(program, strict_needs=strict_needs)
+    return check_program(
+        program,
+        strict_needs=strict_needs or _strict_needs_from_config(source_path),
+    )
 
 
 def validate_source_with_summary(
@@ -166,7 +177,10 @@ def validate_file_with_summary(
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
-    type_info = check_program(program, strict_needs=strict_needs)
+    type_info = check_program(
+        program,
+        strict_needs=strict_needs or _strict_needs_from_config(source_path),
+    )
     ir_program = ir.lower_program(program, type_info.expression_types)
     resolved_libraries: list[ResolvedLibrarySummary] = []
     for using in program.usings:

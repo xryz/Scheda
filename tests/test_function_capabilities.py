@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import pytest
 
+from pathlib import Path
+
 from cleartext import ast_nodes as nodes
 from cleartext.compiler import compile_source
 from cleartext.errors import ClearTextError
@@ -89,6 +91,39 @@ def test_libraries_json_reports_function_capabilities(capsys) -> None:
         item for item in stdlib["functions"] if item["source_name"] == "read file as text"
     )
     assert function["capabilities"] == ["filesystem"]
+
+
+def test_project_manifest_can_enable_strict_needs(tmp_path: Path) -> None:
+    from cleartext.compiler import validate_file
+    from cleartext.packages import load_packages_config
+
+    manifest = tmp_path / "cleartext.packages.toml"
+    manifest.write_text(
+        'schema_version = "1"\n'
+        "strict_needs = true\n\n"
+        "[resolver]\n"
+        'precedence = ["local", "core_stdlib"]\n'
+        'ambiguity_policy = "error"\n'
+        'undefined_policy = "error"\n',
+        encoding="utf-8",
+    )
+    config = load_packages_config(path=manifest)
+    assert config is not None
+    assert config.strict_needs is True
+    program = tmp_path / "load.ct"
+    program.write_text(
+        'using core.\n'
+        'using io.\n'
+        'using stdlib.\n\n'
+        'To load config:\n'
+        '  expect path as string.\n'
+        '  return read file as text using path.\n\n'
+        'Show load config using "config.txt".\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ClearTextError) as error:
+        validate_file(program)
+    assert "needs capability `filesystem`" in str(error.value)
 
 
 def test_transpiler_injects_needs_for_capability_calls() -> None:

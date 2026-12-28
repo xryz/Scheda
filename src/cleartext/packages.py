@@ -43,6 +43,7 @@ class PackagesConfig:
     dictionaries: tuple[DictionaryRef, ...]
     source_path: Path
     toolchain: str | None = None
+    strict_needs: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,7 @@ def serialize_packages_config(config: PackagesConfig) -> dict[str, Any]:
         ],
         "source_path": str(config.source_path),
         "toolchain": config.toolchain,
+        "strict_needs": config.strict_needs,
     }
 
 
@@ -169,6 +171,9 @@ def _parse_packages_config(data: dict[str, Any], *, source_path: Path) -> Packag
     project_dictionary_path = _parse_project_dictionary_path(data, source_path.parent)
     dictionaries = _parse_dictionaries(data, source_path.parent)
     toolchain = _parse_toolchain(data)
+    strict_needs = data.get("strict_needs", False)
+    if not isinstance(strict_needs, bool):
+        raise ValueError("`strict_needs` must be a boolean.")
 
     return PackagesConfig(
         schema_version=schema_version,
@@ -181,6 +186,7 @@ def _parse_packages_config(data: dict[str, Any], *, source_path: Path) -> Packag
         dictionaries=dictionaries,
         source_path=source_path,
         toolchain=toolchain,
+        strict_needs=strict_needs,
     )
 
 
