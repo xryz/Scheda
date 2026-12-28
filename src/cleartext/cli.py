@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from cleartext import ir
+from cleartext import cache, ir
 from cleartext.compiler import (
     compile_file,
     lower_file_to_ir,
@@ -428,6 +428,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Return exit code 2 when one or more examples are skipped.",
     )
+    run_examples_parser.add_argument(
+        "--cache",
+        action="store_true",
+        help="Reuse cached validate/compile outcomes keyed by source and compiler hash.",
+    )
 
     readability_parser = subcommands.add_parser(
         "readability",
@@ -610,6 +615,7 @@ def main(argv: list[str] | None = None) -> int:
             path=args.path,
             as_json=args.json,
             strict_skips=args.strict_skips,
+            use_cache=args.cache,
         )
     if args.command == "readability":
         return _readability_command(path=args.path, as_json=args.json)
@@ -2548,7 +2554,9 @@ def _render_vocabulary_markdown(
     return "\n".join(lines)
 
 
-def _run_examples_command(path: Path, as_json: bool, strict_skips: bool) -> int:
+def _run_examples_command(
+    path: Path, as_json: bool, strict_skips: bool, use_cache: bool = False
+) -> int:
     root = path
     if not root.exists() or not root.is_dir():
         if as_json:
@@ -2572,38 +2580,65 @@ def _run_examples_command(path: Path, as_json: bool, strict_skips: bool) -> int:
 
     files = sorted(root.rglob("*.ct"))
     dependency_status = inspect_library_dependencies()
+    compiler_hash = cache.compiler_fingerprint() if use_cache else ""
+    dependency_hash = (
+        hashlib.sha256(repr(dependency_status).encode("utf-8")).hexdigest()
+        if use_cache
+        else ""
+    )
     outcomes: list[dict] = []
     passed = 0
     skipped = 0
     failed = 0
     for source_path in files:
         relative = source_path.relative_to(root).as_posix()
+        cache_key = ""
+        if use_cache:
+            cache_key = cache.example_key(
+                source_path,
+                compiler=compiler_hash,
+                dependency_status=dependency_hash,
+                relative=relative,
+            )
+            cached = cache.load_example_outcome(cache_key)
+            if cached is not None:
+                status = cached.get("status")
+                if status == "passed":
+                    passed += 1
+                elif status == "skipped":
+                    skipped += 1
+                else:
+                    failed += 1
+                hit = dict(cached)
+                hit["cached"] = True
+                outcomes.append(hit)
+                continue
+        outcome: dict[str, object]
         try:
             summary = validate_file_with_summary(source_path)
             dependency_issues = _collect_dependency_issues(summary, dependency_status)
             if dependency_issues:
-                skipped += 1
-                outcomes.append(
-                    {
-                        "path": relative,
-                        "status": "skipped",
-                        "reason": "missing dependencies",
-                        "dependency_issues": dependency_issues,
-                    }
-                )
-                continue
-            compile_file(source_path)
-            passed += 1
-            outcomes.append({"path": relative, "status": "passed"})
-        except ClearTextError as error:
-            failed += 1
-            outcomes.append(
-                {
+                outcome = {
                     "path": relative,
-                    "status": "failed",
-                    "error": _error_payload(error, source_path.read_text(encoding="utf-8")),
+                    "status": "skipped",
+                    "reason": "missing dependencies",
+                    "dependency_issues": dependency_issues,
                 }
-            )
+                skipped += 1
+            else:
+                compile_file(source_path)
+                outcome = {"path": relative, "status": "passed"}
+                passed += 1
+        except ClearTextError as error:
+            outcome = {
+                "path": relative,
+                "status": "failed",
+                "error": _error_payload(error, source_path.read_text(encoding="utf-8")),
+            }
+            failed += 1
+        if use_cache and cache_key:
+            cache.store_example_outcome(cache_key, outcome)
+        outcomes.append(outcome)
 
     exit_code = 1 if failed > 0 else 0
     if strict_skips and skipped > 0 and exit_code == 0:

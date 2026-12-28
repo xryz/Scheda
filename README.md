@@ -93,6 +93,7 @@ cleartext compile examples/foundations/hello.ct --stdout
 cleartext run examples/foundations/hello.ct
 cleartext validate examples/foundations/hello.ct --json
 cleartext run-examples examples --json
+cleartext run-examples examples --json --cache
 uv run pytest -q
 ```
 
