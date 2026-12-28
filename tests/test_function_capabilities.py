@@ -75,3 +75,18 @@ def test_strict_needs_requires_declaration_even_when_none_given() -> None:
     with pytest.raises(ClearTextError) as error:
         compile_source(source, strict_needs=True)
     assert "needs capability `filesystem`" in str(error.value)
+
+
+def test_transpiler_injects_needs_for_capability_calls() -> None:
+    from cleartext.transpile_python import transpile_python_source
+
+    source = (
+        'import pathlib\n\n'
+        'def save(path):\n'
+        '    pathlib.Path(path).write_text("x", encoding="utf-8")\n\n'
+        'save("x.txt")\n'
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "Needs filesystem." in result.cleartext
+    compile_source(result.cleartext, strict_needs=True)

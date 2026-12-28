@@ -39,9 +39,11 @@ this table updated when a stage moves; it is the quickest way to find the right 
   declarations (missing capability raises a type error). Functions with no `Needs` remain
   unchecked by default; pass `--strict-needs` to `cleartext validate`/`cleartext check` (or
   `strict_needs=True` to compiler APIs) to require declarations for any capability-bearing library
-  call. Annotated so far: stdlib `read file as text`, `write text
-  to file` (`filesystem`), `request url as text` (`network`), `run command` (`process`),
-  `timestamp`/`sleep seconds` (`clock`), `environment variable` (`environment`).
+  call. Annotated so far: stdlib `read file as text`, `write text to file`, `open file`,
+  `read text file options`, `write text file options` (`filesystem`), `request url as text`
+  (`network`), `run command` (`process`), `timestamp`/`sleep seconds` (`clock`),
+  `environment variable` (`environment`). The Python transpiler post-pass adds `Needs` lines to
+  generated functions that call capability-bearing library functions.
 
 - **Incremental check:** `cleartext check [PATH] [--cache] [--json]` validates every `.ct` file
   under a path and (with `--cache`) reuses per-file validation outcomes keyed by source bytes,

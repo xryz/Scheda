@@ -3284,6 +3284,10 @@ def transpile_python_source(
         lines.append("")
         lines.extend(_BUILTIN_HELPER_LINES)
     cleartext = "\n".join(lines).rstrip() + "\n"
+    try:
+        cleartext = _inject_needs_declarations(cleartext)
+    except Exception:
+        pass
     modules: tuple[TranspileModule, ...] = ()
     if (_build_module_files and build_modules and _PROJECT_MODULE_USES
             and source_path_obj is not None):
@@ -3826,6 +3830,76 @@ def _generated_project_error(
         except Exception as exc:  # noqa: BLE001
             return f"Generated ClearText does not compile: {type(exc).__name__}: {exc}"
     return None
+
+
+def _inject_needs_declarations(cleartext: str) -> str:
+    """Add missing `Needs` lines to generated functions that call capability functions."""
+    import dataclasses
+
+    from cleartext import ast_nodes as nodes
+    from cleartext.libraries import list_libraries
+    from cleartext.parser import parse_source
+
+    capabilities_by_name: dict[str, set[str]] = {}
+    for library in list_libraries():
+        for function in library.functions:
+            required = set(function.capabilities)
+            if not required:
+                continue
+            capabilities_by_name[function.source_name] = required
+            for alias in function.aliases:
+                capabilities_by_name[alias] = required
+
+    program = parse_source(cleartext)
+    functions: list[object] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, nodes.FunctionDef):
+            functions.append(node)
+        if dataclasses.is_dataclass(node) and not isinstance(node, type):
+            for item in dataclasses.fields(node):
+                walk(getattr(node, item.name))
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                walk(item)
+
+    walk(program)
+
+    def collect_calls(node: object, found: set[str]) -> None:
+        if isinstance(node, nodes.FunctionCall):
+            found.add(node.name)
+        if dataclasses.is_dataclass(node) and not isinstance(node, type):
+            for item in dataclasses.fields(node):
+                collect_calls(getattr(node, item.name), found)
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                collect_calls(item, found)
+
+    lines = cleartext.splitlines(keepends=True)
+    inserts: list[tuple[int, str]] = []
+    for function in functions:
+        calls: set[str] = set()
+        collect_calls(function.body, calls)
+        needed: set[str] = set()
+        for name in calls:
+            needed.update(capabilities_by_name.get(name, set()))
+        if not needed:
+            continue
+        missing = sorted(needed - set(function.capabilities))
+        if not missing:
+            continue
+        header_index = function.span.line - 1
+        if header_index < 0 or header_index >= len(lines):
+            continue
+        header = lines[header_index]
+        indent = header[: len(header) - len(header.lstrip())] + "  "
+        newline = "\r\n" if header.endswith("\r\n") else "\n"
+        inserts.append(
+            (header_index + 1, indent + "Needs " + " and ".join(missing) + "." + newline)
+        )
+    for index, text in sorted(inserts, reverse=True):
+        lines.insert(index, text)
+    return "".join(lines)
 
 
 def generated_cleartext_error(cleartext: str) -> str | None:
