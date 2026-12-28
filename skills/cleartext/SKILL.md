@@ -21,6 +21,8 @@ This repository contains the compiler, language contracts, examples, and the sha
 
 ```sh
 cleartext --version
+cleartext new hello
+cleartext run hello/main.ct
 cleartext validate path/to/file.ct --json
 cleartext compile path/to/file.ct --stdout
 cleartext run path/to/file.ct

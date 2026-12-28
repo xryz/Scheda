@@ -87,6 +87,8 @@ Run a command through the activated environment in one step:
 ## 10-Minute Quickstart
 
 ```powershell
+cleartext new hello
+cleartext run hello/main.ct
 cleartext compile examples/foundations/hello.ct --stdout
 cleartext run examples/foundations/hello.ct
 cleartext validate examples/foundations/hello.ct --json

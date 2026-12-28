@@ -150,6 +150,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional module root for project imports.",
     )
 
+    new_parser = subcommands.add_parser(
+        "new", help="Create a small ClearText project directory with main.ct."
+    )
+    new_parser.add_argument("name", type=Path, help="Directory name/path to create.")
+
     validate_parser = subcommands.add_parser(
         "validate",
         help="Parse and type-check a .ct file without writing output files.",
@@ -518,6 +523,8 @@ def main(argv: list[str] | None = None) -> int:
             entrypoint=args.entrypoint,
             module_root=args.module_root,
         )
+    if args.command == "new":
+        return _new_command(name=args.name)
     if args.command == "compile":
         return _compile_command(
             args.path,
@@ -621,6 +628,33 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
         )
     raise AssertionError(f"Unhandled command: {args.command}")
+
+
+def _new_command(*, name: Path) -> int:
+    target = Path(name)
+    if target.exists():
+        if not target.is_dir():
+            print(f"Refusing to overwrite non-directory {target}", file=sys.stderr)
+            return 1
+        if any(target.iterdir()):
+            print(f"Directory already exists and is not empty: {target}", file=sys.stderr)
+            return 1
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        program = target / "main.ct"
+        program.write_text(
+            'using core.\n'
+            'using io.\n'
+            '\n'
+            f'Show "Hello from {target.name}.".\n',
+            encoding="utf-8",
+        )
+    except OSError as error:
+        print(f"Could not create project: {error}", file=sys.stderr)
+        return 1
+    print(f"Created {program}")
+    print(f"Next: cleartext run {program}")
+    return 0
 
 
 def _run_command(
