@@ -12,7 +12,7 @@ this table updated when a stage moves; it is the quickest way to find the right 
 | Python → ClearText transpiler | `transpile_python.py` | `uv run pytest -q tests/test_transpile_python.py` |
 | Coverage / gap measurement | `coverage.py` | `uv run pytest -q tests/test_coverage.py` |
 | Project config / toolchain pin | `packages.py` | `uv run pytest -q tests/test_packages.py tests/test_toolchain.py` |
-| CLI and diagnostics | `cli.py`, `errors.py`, `formatter.py`, `stubgen.py` | `uv run pytest -q tests/test_cli_version.py tests/test_errors.py` |
+| CLI and diagnostics | `cli.py`, `errors.py`, `formatter.py`, `stubgen.py`, `symbol_map.py` | `uv run pytest -q tests/test_cli_version.py tests/test_errors.py tests/test_symbol_map.py` |
 
 ## Contracts to preserve
 
@@ -27,6 +27,10 @@ this table updated when a stage moves; it is the quickest way to find the right 
 - **Toolchain pin.** A project may pin `toolchain = "X.Y.Z"` in `cleartext.packages.toml`;
   `cleartext toolchain show` prints current/pinned and `cleartext toolchain check` exits 1 on
   mismatch. Install/use/download remain the next toolchain slice.
+
+- **Discovery:** `cleartext map [pattern] [--docs] [--json]` lists compiler modules,
+  functions, classes and methods with line numbers and optional first docstring line; use it
+  before opening `src/cleartext` (`cleartext map compile_source`, `cleartext map toolchain --docs`).
 
 ## Related docs
 

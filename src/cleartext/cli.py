@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import importlib.metadata
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from cleartext.packages import (
     serialize_packages_config,
 )
 from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub_toml
+from cleartext.symbol_map import build_map, render_map
 from cleartext.transpile_python import transpile_python_source
 
 JSON_SCHEMA_VERSION = "1"
@@ -37,6 +39,7 @@ COMPAT_VALIDATE = "validate_json_v1"
 COMPAT_LIBRARIES = "libraries_json_v1"
 COMPAT_PACKAGES = "packages_json_v1"
 COMPAT_TOOLCHAIN = "toolchain_json_v1"
+COMPAT_MAP = "map_json_v1"
 COMPAT_RESOLVE_WORD = "resolve_word_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
 COMPAT_VOCABULARY = "vocabulary_json_v1"
@@ -202,6 +205,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="Emit machine-readable toolchain status.",
+    )
+
+    map_parser = subcommands.add_parser(
+        "map",
+        help="List compiler modules and symbols, optionally filtered by a regex.",
+    )
+    map_parser.add_argument(
+        "pattern",
+        nargs="?",
+        default=None,
+        help="Optional regex over module:name.",
+    )
+    map_parser.add_argument(
+        "--docs",
+        action="store_true",
+        help="Show the first docstring line for each entry.",
+    )
+    map_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable map entries.",
     )
 
     resolve_word_parser = subcommands.add_parser(
@@ -466,6 +490,10 @@ def main(argv: list[str] | None = None) -> int:
         return _toolchain_command(
             action=args.action, path=args.path, as_json=args.json
         )
+    if args.command == "map":
+        return _map_command(
+            pattern=args.pattern, include_docs=args.docs, as_json=args.json
+        )
     if args.command == "resolve-word":
         return _resolve_word_command(word=args.word, path=args.path, as_json=args.json)
     if args.command == "format":
@@ -675,6 +703,35 @@ def _compile_command(
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     print(f"Wrote {output_path}")
+    return 0
+
+
+def _map_command(
+    *, pattern: str | None, include_docs: bool, as_json: bool
+) -> int:
+    try:
+        entries = build_map(pattern, include_docs=include_docs)
+    except re.error as error:
+        print(f"Invalid map pattern: {error}", file=sys.stderr)
+        return 1
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "schema_version": JSON_SCHEMA_VERSION,
+                    "command": "map",
+                    "compat": COMPAT_MAP,
+                    "ok": True,
+                    "count": len(entries),
+                    "entries": entries,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    if entries:
+        print(render_map(entries, include_docs=include_docs))
     return 0
 
 
