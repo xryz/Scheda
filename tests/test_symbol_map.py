@@ -18,7 +18,7 @@ def test_build_map_lists_compiler_symbols() -> None:
 
 
 def test_build_map_docs_include_docstrings() -> None:
-    entries = build_map("toolchain", include_docs=True)
+    entries = build_map(None, include_docs=True)
     assert entries
     assert any(entry.get("doc") for entry in entries)
 
