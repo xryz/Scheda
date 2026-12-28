@@ -8,15 +8,18 @@ To digest text:
   return sha256 of text using text.
 
 To start watch:
+  Needs filesystem.
   expect root as string.
   return watch directory using root.
 
 To poll changes:
+  Needs filesystem.
   expect watch as object.
   expect wait_ms as integer.
   return poll watch using watch and wait_ms.
 
 To stop changes:
+  Needs filesystem.
   expect watch as object.
   return close watch using watch.
 
@@ -27,10 +30,12 @@ To task two:
   return 2.
 
 To both:
+  Needs threads.
   Set results to run tasks together using [callback task one, callback task two].
   return results.
 
 To now:
+  Needs clock.
   return timestamp.
 
 To tomlprobe:

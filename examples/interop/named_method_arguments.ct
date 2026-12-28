@@ -4,6 +4,7 @@ using stdlib.
 
 # Named arguments on method calls (matches function-call `name as value` syntax).
 To main:
+  Needs filesystem.
   Set watch to watch directory using ".".
   Set events to method poll on watch with timeout_ms as 500.
   Show events.

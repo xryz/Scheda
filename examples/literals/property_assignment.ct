@@ -10,6 +10,7 @@ To update property:
   return property status on payload.
 
 To main:
+  Needs filesystem.
   Set watch to watch directory using ".".
   Set watch to set property using watch and "label" and "demo".
   Set label to property label on watch.
