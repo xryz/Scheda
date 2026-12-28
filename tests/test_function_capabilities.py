@@ -128,6 +128,30 @@ def test_project_manifest_can_enable_strict_needs(tmp_path: Path) -> None:
     assert "needs capability `filesystem`" in str(error.value)
 
 
+def test_run_examples_strict_needs_flag(tmp_path: Path, capsys) -> None:
+    import json
+
+    from cleartext.cli import main
+
+    examples = tmp_path / "examples"
+    examples.mkdir()
+    (examples / "load.ct").write_text(
+        'using core.\n'
+        'using io.\n'
+        'using stdlib.\n\n'
+        'To load config:\n'
+        '  expect path as string.\n'
+        '  return read file as text using path.\n\n'
+        'Show load config using "config.txt".\n',
+        encoding="utf-8",
+    )
+    assert main(["run-examples", str(examples), "--json"]) == 0
+    capsys.readouterr()
+    assert main(["run-examples", str(examples), "--json", "--strict-needs"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["failed_count"] == 1
+
+
 def test_transpiler_injects_needs_for_capability_calls() -> None:
     from cleartext.transpile_python import transpile_python_source
 

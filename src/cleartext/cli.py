@@ -139,6 +139,11 @@ def build_parser() -> argparse.ArgumentParser:
             "(defaults to the source file's directory)."
         ),
     )
+    compile_parser.add_argument(
+        "--strict-needs",
+        action="store_true",
+        help="Require Needs declarations for capability-bearing library calls.",
+    )
 
     run_parser = subcommands.add_parser(
         "run", help="Compile a .ct file and execute its generated Python."
@@ -154,6 +159,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Optional module root for project imports.",
+    )
+    run_parser.add_argument(
+        "--strict-needs",
+        action="store_true",
+        help="Require Needs declarations for capability-bearing library calls.",
     )
 
     new_parser = subcommands.add_parser(
@@ -526,6 +536,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Reuse cached validate/compile outcomes keyed by source and compiler hash.",
     )
+    run_examples_parser.add_argument(
+        "--strict-needs",
+        action="store_true",
+        help="Require Needs declarations for capability-bearing library calls.",
+    )
 
     readability_parser = subcommands.add_parser(
         "readability",
@@ -625,6 +640,7 @@ def main(argv: list[str] | None = None) -> int:
             path=args.path,
             entrypoint=args.entrypoint,
             module_root=args.module_root,
+            strict_needs=args.strict_needs,
         )
     if args.command == "new":
         return _new_command(name=args.name)
@@ -639,6 +655,7 @@ def main(argv: list[str] | None = None) -> int:
             args.entrypoint,
             args.entrypoint_export,
             args.module_root,
+            strict_needs=args.strict_needs,
         )
     if args.command == "check":
         return _check_command(
@@ -729,6 +746,7 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
             strict_skips=args.strict_skips,
             use_cache=args.cache,
+            strict_needs=args.strict_needs,
         )
     if args.command == "readability":
         return _readability_command(path=args.path, as_json=args.json)
@@ -785,11 +803,18 @@ def _new_command(*, name: Path) -> int:
 
 
 def _run_command(
-    *, path: Path, entrypoint: str | None, module_root: Path | None
+    *,
+    path: Path,
+    entrypoint: str | None,
+    module_root: Path | None,
+    strict_needs: bool = False,
 ) -> int:
     try:
         python_source = compile_file(
-            path, entrypoint=entrypoint, module_root=module_root
+            path,
+            entrypoint=entrypoint,
+            module_root=module_root,
+            strict_needs=strict_needs,
         )
     except (OSError, ClearTextError) as error:
         print(str(error), file=sys.stderr)
@@ -820,10 +845,15 @@ def _compile_command(
     entrypoint: str | None,
     entrypoint_export: bool,
     module_root: Path | None = None,
+    strict_needs: bool = False,
 ) -> int:
     try:
         source = path.read_text(encoding="utf-8")
-        summary = validate_source_with_summary(source) if as_json or strict_warnings else None
+        summary = (
+            validate_source_with_summary(source, strict_needs=strict_needs)
+            if as_json or strict_warnings
+            else None
+        )
         if strict_warnings and summary is not None and summary.warnings:
             if as_json:
                 payload = _strict_warning_failure_payload(
@@ -856,6 +886,7 @@ def _compile_command(
                 entrypoint=entrypoint,
                 entrypoint_from_export=entrypoint_export,
                 module_root=module_root,
+                strict_needs=strict_needs,
             )
     except ClearTextError as error:
         if as_json:
@@ -2859,7 +2890,11 @@ def _render_vocabulary_markdown(
 
 
 def _run_examples_command(
-    path: Path, as_json: bool, strict_skips: bool, use_cache: bool = False
+    path: Path,
+    as_json: bool,
+    strict_skips: bool,
+    use_cache: bool = False,
+    strict_needs: bool = False,
 ) -> int:
     root = path
     if not root.exists() or not root.is_dir():
@@ -2903,6 +2938,7 @@ def _run_examples_command(
                 compiler=compiler_hash,
                 dependency_status=dependency_hash,
                 relative=relative,
+                strict_needs=strict_needs,
             )
             cached = cache.load_example_outcome(cache_key)
             if cached is not None:
@@ -2919,7 +2955,7 @@ def _run_examples_command(
                 continue
         outcome: dict[str, object]
         try:
-            summary = validate_file_with_summary(source_path)
+            summary = validate_file_with_summary(source_path, strict_needs=strict_needs)
             dependency_issues = _collect_dependency_issues(summary, dependency_status)
             if dependency_issues:
                 outcome = {
@@ -2930,7 +2966,7 @@ def _run_examples_command(
                 }
                 skipped += 1
             else:
-                compile_file(source_path)
+                compile_file(source_path, strict_needs=strict_needs)
                 outcome = {"path": relative, "status": "passed"}
                 passed += 1
         except ClearTextError as error:

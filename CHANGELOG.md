@@ -74,6 +74,8 @@ All notable changes to this project are documented in this file.
 - **Project strict policy:** `cleartext.packages.toml` accepts `strict_needs = true`; file-based
   compile/validate applies it automatically, searching upward from the source file for the
   manifest; class properties now track declared capabilities too; test added.
+- **Strict flags everywhere:** `--strict-needs` also on `compile`, `run`, and `run-examples`;
+  run-examples cache keys include the policy bit; tests added.
 - **Other library schemas:** annotated 20 functions across cad, data_apps, database, desktop,
   hardware, media, office and scientific schemas (filesystem); strict examples still 90/90.
 - **Stop expanding project module closure at the first cycle**: `_build_project_modules` now checks the import graph after each module and stops queuing further modules when a cycle is found; `hermes_dir_acl.py` fails in 0.9 s instead of >120 s, with the same cyclic-import unsupported error.

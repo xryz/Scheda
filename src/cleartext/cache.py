@@ -39,7 +39,12 @@ def compiler_fingerprint() -> str:
 
 
 def example_key(
-    source_path: Path, *, compiler: str, dependency_status: str, relative: str = ""
+    source_path: Path,
+    *,
+    compiler: str,
+    dependency_status: str,
+    relative: str = "",
+    strict_needs: bool = False,
 ) -> str:
     digest = hashlib.sha256()
     digest.update(source_path.read_bytes())
@@ -49,6 +54,8 @@ def example_key(
     digest.update(compiler.encode("utf-8"))
     digest.update(b"\0")
     digest.update(dependency_status.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(b"strict_needs=1" if strict_needs else b"strict_needs=0")
     return digest.hexdigest()
 
 
