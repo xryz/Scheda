@@ -40,3 +40,18 @@ def test_show_callers_lists_call_sites(capsys) -> None:
     assert payload["ok"] is True
     assert payload["name"] == "compile_source"
     assert any(site["module"] == "transpile_python" for site in payload["callers"])
+
+
+def test_show_deps_lists_imports(capsys) -> None:
+    exit_code = main(["show", "compile_source", "--deps", "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["entry"]["name"] == "compile_source"
+    assert payload["count"] > 0
+    assert any(item["module"] == "hashlib" for item in payload["deps"])
+
+    exit_code = main(["show", "compile_source", "--deps"])
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "import hashlib" in output

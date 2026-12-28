@@ -34,6 +34,7 @@ from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub
 from cleartext.symbol_map import (
     build_map,
     find_callers,
+    find_imports,
     find_symbols,
     render_map,
     render_symbol,
@@ -256,6 +257,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--callers",
         action="store_true",
         help="List call sites instead of printing the definition.",
+    )
+    show_parser.add_argument(
+        "--deps",
+        action="store_true",
+        help="List imports of the file that defines the symbol.",
     )
 
     resolve_word_parser = subcommands.add_parser(
@@ -529,7 +535,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "show":
         return _show_command(
-            name=args.name, as_json=args.json, callers=args.callers
+            name=args.name,
+            as_json=args.json,
+            callers=args.callers,
+            deps=args.deps,
         )
     if args.command == "resolve-word":
         return _resolve_word_command(word=args.word, path=args.path, as_json=args.json)
@@ -743,7 +752,9 @@ def _compile_command(
     return 0
 
 
-def _show_command(*, name: str, as_json: bool, callers: bool = False) -> int:
+def _show_command(
+    *, name: str, as_json: bool, callers: bool = False, deps: bool = False
+) -> int:
     if callers:
         sites = find_callers(name)
         if as_json:
@@ -813,6 +824,36 @@ def _show_command(*, name: str, as_json: bool, callers: bool = False) -> int:
             print(f"Ambiguous symbol {name}: {names}", file=sys.stderr)
         return 1
     entry = matches[0]
+    if deps:
+        imports = find_imports(entry)
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": JSON_SCHEMA_VERSION,
+                        "command": "show",
+                        "compat": COMPAT_SHOW,
+                        "ok": True,
+                        "entry": entry,
+                        "count": len(imports),
+                        "deps": imports,
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
+        for item in imports:
+            if item["kind"] == "from":
+                raw_names = item["names"]
+                if isinstance(raw_names, list):
+                    names = ", ".join(str(part) for part in raw_names)
+                else:
+                    names = str(raw_names)
+                print(f"{item['line']}  from {item['module']} import {names}")
+            else:
+                print(f"{item['line']}  import {item['module']}")
+        return 0
     source = render_symbol(entry)
     if as_json:
         print(

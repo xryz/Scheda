@@ -187,6 +187,37 @@ def find_callers(name: str, *, root: Path | None = None) -> list[dict[str, objec
     return callers
 
 
+def find_imports(entry: dict[str, object], *, root: Path | None = None) -> list[dict[str, object]]:
+    """List import statements in the file that defines *entry*."""
+    base = (root or PACKAGE_ROOT).resolve()
+    path = base / str(entry["file"])
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError:
+        return []
+    imports: list[dict[str, object]] = []
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            imports.append(
+                {
+                    "line": node.lineno,
+                    "kind": "import",
+                    "module": ",".join(alias.name for alias in node.names),
+                    "names": [alias.name for alias in node.names],
+                }
+            )
+        elif isinstance(node, ast.ImportFrom):
+            imports.append(
+                {
+                    "line": node.lineno,
+                    "kind": "from",
+                    "module": node.module or "",
+                    "names": [alias.name for alias in node.names],
+                }
+            )
+    return imports
+
+
 def render_symbol(entry: dict[str, object], *, root: Path | None = None) -> str:
     base = (root or PACKAGE_ROOT).resolve()
     path = base / str(entry["file"])
