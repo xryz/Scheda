@@ -30,7 +30,13 @@ from cleartext.packages import (
     serialize_packages_config,
 )
 from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub_toml
-from cleartext.symbol_map import build_map, find_symbols, render_map, render_symbol
+from cleartext.symbol_map import (
+    build_map,
+    find_callers,
+    find_symbols,
+    render_map,
+    render_symbol,
+)
 from cleartext.transpile_python import transpile_python_source
 
 JSON_SCHEMA_VERSION = "1"
@@ -238,6 +244,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="Emit the matching entry and source as JSON.",
+    )
+    show_parser.add_argument(
+        "--callers",
+        action="store_true",
+        help="List call sites instead of printing the definition.",
     )
 
     resolve_word_parser = subcommands.add_parser(
@@ -507,7 +518,9 @@ def main(argv: list[str] | None = None) -> int:
             pattern=args.pattern, include_docs=args.docs, as_json=args.json
         )
     if args.command == "show":
-        return _show_command(name=args.name, as_json=args.json)
+        return _show_command(
+            name=args.name, as_json=args.json, callers=args.callers
+        )
     if args.command == "resolve-word":
         return _resolve_word_command(word=args.word, path=args.path, as_json=args.json)
     if args.command == "format":
@@ -720,7 +733,32 @@ def _compile_command(
     return 0
 
 
-def _show_command(*, name: str, as_json: bool) -> int:
+def _show_command(*, name: str, as_json: bool, callers: bool = False) -> int:
+    if callers:
+        sites = find_callers(name)
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": JSON_SCHEMA_VERSION,
+                        "command": "show",
+                        "compat": COMPAT_SHOW,
+                        "ok": True,
+                        "name": name,
+                        "count": len(sites),
+                        "callers": sites,
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
+        if not sites:
+            print(f"No callers found for {name}")
+            return 0
+        for site in sites:
+            print(f"{site['module']}:{site['line']}  {site['name']}")
+        return 0
     matches = find_symbols(name)
     if not matches:
         if as_json:

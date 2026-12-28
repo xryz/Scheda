@@ -30,8 +30,8 @@ this table updated when a stage moves; it is the quickest way to find the right 
 
 - **Discovery:** `cleartext map [pattern] [--docs] [--json]` lists compiler modules,
   functions, classes and methods with line numbers and optional first docstring line; `cleartext
-  show NAME [--json]` prints a matching symbol's source and doc line. Use them before opening
-  `src/cleartext` (`cleartext map compile_source`, `cleartext show compile_source`).
+  show NAME [--json]` prints a matching symbol's source and doc line; `--callers` lists AST call
+  sites (`show compile_source --callers`). Use them before opening `src/cleartext`.
 
 ## Related docs
 

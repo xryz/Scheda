@@ -31,3 +31,12 @@ def test_show_missing_symbol_fails(capsys) -> None:
     assert exit_code == 1
     assert payload["ok"] is False
     assert "Symbol not found" in payload["error"]["message"]
+
+
+def test_show_callers_lists_call_sites(capsys) -> None:
+    exit_code = main(["show", "compile_source", "--callers", "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["ok"] is True
+    assert payload["name"] == "compile_source"
+    assert any(site["module"] == "transpile_python" for site in payload["callers"])

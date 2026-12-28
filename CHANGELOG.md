@@ -24,7 +24,8 @@ All notable changes to this project are documented in this file.
   classes and methods from `src/cleartext` with line numbers and optional first docstring line
   (`symbol_map.py`, `map_json_v1`), modeled on Blood's `blood map` discovery command.
 - **`cleartext show`:** `show NAME [--json]` prints a compiler symbol's source and first docstring
-  line (`show_json_v1`), modeled on `blood show`; ambiguous/missing symbols fail with CTM codes.
+  line (`show_json_v1`), modeled on `blood show`; `--callers` lists AST call sites; ambiguous/missing
+  symbols fail with CTM codes.
 - **Stop expanding project module closure at the first cycle**: `_build_project_modules` now checks the import graph after each module and stops queuing further modules when a cycle is found; `hermes_dir_acl.py` fails in 0.9 s instead of >120 s, with the same cyclic-import unsupported error.
 - **Runtime prelude generator**: `scripts/generate_runtime_prelude.py` rebuilds `src/cleartext/runtime.py` from compiler helpers + stdlib schema (with `--check` drift test); stdlib helper globals now resolve caller main-module globals/classes so the split prelude behaves like the old inline prelude.
 - **Example validation summaries handle class IR nodes**: `_count_ir_nodes`, `_collect_library_usage` and IR serialization now cover `IRClass`/`IRBaseCall`/`IRSetProperty`/`IRAwait`/`IRYield`, so `cleartext run-examples` completes on class examples (90 examples: 57 passed, 33 skipped, 0 failed).

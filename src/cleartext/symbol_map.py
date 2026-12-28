@@ -135,6 +135,58 @@ def find_symbols(name: str, *, root: Path | None = None) -> list[dict[str, objec
     ]
 
 
+def find_callers(name: str, *, root: Path | None = None) -> list[dict[str, object]]:
+    """Find call sites for a compiler symbol (approximate AST call matching)."""
+    base = (root or PACKAGE_ROOT).resolve()
+    short = name.rsplit(".", 1)[-1]
+    callers: list[dict[str, object]] = []
+    seen: set[tuple[str, str, int]] = set()
+    for path in sorted(base.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        module = _module_name(path, base)
+        relative_file = path.relative_to(base).as_posix()
+        parents: dict[int, ast.AST] = {}
+        for parent in ast.walk(tree):
+            for child in ast.iter_child_nodes(parent):
+                parents[id(child)] = parent
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Name):
+                callee = func.id
+            elif isinstance(func, ast.Attribute):
+                callee = func.attr
+            else:
+                continue
+            if callee != short:
+                continue
+            enclosing = parents.get(id(node))
+            while enclosing is not None and not isinstance(
+                enclosing, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            ):
+                enclosing = parents.get(id(enclosing))
+            caller_name = enclosing.name if enclosing is not None else "<module>"
+            key = (module, caller_name, node.lineno)
+            if key in seen:
+                continue
+            seen.add(key)
+            callers.append(
+                {
+                    "module": module,
+                    "name": caller_name,
+                    "line": node.lineno,
+                    "file": relative_file,
+                }
+            )
+    return callers
+
+
 def render_symbol(entry: dict[str, object], *, root: Path | None = None) -> str:
     base = (root or PACKAGE_ROOT).resolve()
     path = base / str(entry["file"])
