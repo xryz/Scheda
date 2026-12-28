@@ -26,6 +26,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Verify tag checkout
+        run: |
+          tag="${{ inputs.tag }}"
+          git rev-parse -q --verify "refs/tags/${tag}" >/dev/null || { echo "release tag not found: ${tag}" >&2; exit 1; }
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${tag}^{commit}")" || { echo "checkout is not the tag commit: ${tag}" >&2; exit 1; }
+          echo "Building from tag ${tag} at $(git rev-parse HEAD)"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -84,6 +93,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
 
       - name: Download artifacts
         uses: actions/download-artifact@v4

@@ -12,7 +12,8 @@ All notable changes to this project are documented in this file.
 - **Release slice S1–S4/S6:** added `SECURITY.md`, `docs/known-limitations.md`, a README pre-alpha
   boundary banner, `cleartext --version`, `scripts/install.sh` (SHA-256 fail-closed wheel install),
   `scripts/make_release_notes.py`, `.github/workflows/release.yml` (build-only dispatch, protected
-  publish job), `skills/cleartext/SKILL.md`, and release-policy notes in `docs/release-plan.md`.
+  publish job, builds checked out from the requested tag and verified against the tag commit),
+  `skills/cleartext/SKILL.md`, and release-policy notes in `docs/release-plan.md`.
 - **Slice S3 start + S5/S7 docs:** `cleartext.packages.toml` accepts `toolchain = "X.Y.Z"`
   (`cleartext toolchain show|check|list|use`; `check` exits 1 on mismatch; `list` reads
   `~/.cleartext/venvs`; `use` symlinks an installed version); added

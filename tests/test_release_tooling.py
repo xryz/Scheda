@@ -53,6 +53,15 @@ def test_release_preflight_accepts_matching_tag() -> None:
     assert "pyproject declares" in mismatch.stderr
 
 
+def test_release_workflow_builds_from_tag() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "ref: ${{ inputs.tag }}" in workflow
+    assert "Verify tag checkout" in workflow
+    assert "Building from tag" in workflow
+
+
 def test_installer_rejects_bad_checksum(tmp_path: Path) -> None:
     archive = tmp_path / "cleartext-0.7.0b1-py3-none-any.whl"
     archive.write_bytes(b"not a real wheel")

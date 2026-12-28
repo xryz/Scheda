@@ -14,8 +14,10 @@
 - **Versioning:** one version per immutable tag (`v<version>`); existing tags and releases are never
   moved or overwritten. Fixes ship as new versions.
 - **Automation:** `.github/workflows/release.yml` builds and verifies on manual dispatch without
-  write credentials; `publish=true` creates the GitHub release from the protected `release`
-  environment after `sha256sum -c SHA256SUMS.txt`.
+  write credentials; the build job checks out the requested tag explicitly and verifies the
+  checkout equals the tag commit (a release builds from the tag, never from a branch tip), then
+  `publish=true` creates the GitHub release from the protected `release` environment after
+  `sha256sum -c SHA256SUMS.txt`.
 - **Release contents:** wheel, sdist, `install.sh`, `RELEASE_NOTES.md` (generated from CHANGELOG by
   `scripts/make_release_notes.py`), and `SHA256SUMS.txt`.
 - **Installer:** `scripts/install.sh` verifies the wheel hash fail-closed, installs into
