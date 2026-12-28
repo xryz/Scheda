@@ -6,19 +6,21 @@ downstream tooling can compare claims against imports.
 """
 from __future__ import annotations
 
+ALLOWED_CAPABILITIES = (
+    "filesystem",
+    "environment",
+    "process",
+    "clock",
+    "network",
+    "signals",
+    "threads",
+)
+
 COMPILER_MANIFEST: dict[str, object] = {
     "schema_version": "compiler_manifest_v1",
     "name": "cleartext",
     "trust": "compiler",
-    "capabilities": [
-        "filesystem",
-        "environment",
-        "process",
-        "clock",
-        "network",
-        "signals",
-        "threads",
-    ],
+    "capabilities": list(ALLOWED_CAPABILITIES),
     "dependencies": [],
     "notes": (
         "Declarative only. `filesystem`, `environment`, `process` and `clock` cover the "

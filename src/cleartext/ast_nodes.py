@@ -73,6 +73,7 @@ class FunctionDef(Node):
     body: list[Statement]
     is_async: bool = False
     decorators: list[Expression] = field(default_factory=list)
+    capabilities: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

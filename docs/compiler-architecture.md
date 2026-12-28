@@ -31,6 +31,12 @@ this table updated when a stage moves; it is the quickest way to find the right 
   toolchain install VERSION [--repo OWNER/REPO | --archive WHEEL --checksums FILE]` downloads (or
   takes a local wheel), verifies SHA-256 fail-closed, and pip-installs into `~/.cleartext/venvs`.
 
+- **Per-function capabilities:** a function or class callable may declare
+  `Needs filesystem and clock.` (allowed names: `filesystem`, `environment`, `process`, `clock`,
+  `network`, `signals`, `threads`); parsed into `FunctionDef.capabilities` and rejected on unknown
+  names. Borrowed from Blood's `needs` declarations; currently declarative, not yet enforced
+  against library calls.
+
 - **Incremental check:** `cleartext check [PATH] [--cache] [--json]` validates every `.ct` file
   under a path and (with `--cache`) reuses per-file validation outcomes keyed by source bytes,
   relative path, compiler fingerprint and `cleartext.packages.toml` hash; modeled on `blood check`

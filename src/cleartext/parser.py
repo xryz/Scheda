@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from cleartext import ast_nodes as nodes
 from cleartext.errors import SourceSpan, syntax_error
 from cleartext.lexer import LexedLine, lex_lines
+from cleartext.manifest import ALLOWED_CAPABILITIES
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _FUNCTION_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?: [A-Za-z_][A-Za-z0-9_]*)*\Z")
@@ -508,11 +509,14 @@ class Parser:
     ) -> nodes.FunctionDef:
         body_indent = self._require_child_indent(line.indent, line)
         expects: list[nodes.Expect] = []
+        capabilities: list[str] = []
         body: list[nodes.Statement] = []
         while not self._at_end() and self._peek().indent == body_indent:
             current = self._peek()
             if current.text.startswith("expect "):
                 expects.append(self._parse_expect(self._advance()))
+            elif current.text.startswith("Needs "):
+                capabilities.extend(self._parse_needs(self._advance()))
             else:
                 body.append(self._parse_statement(body_indent))
         if not body:
@@ -526,6 +530,7 @@ class Parser:
             expects=expects,
             body=body,
             is_async=is_async,
+            capabilities=capabilities,
             span=line.span,
         )
 
@@ -698,11 +703,14 @@ class Parser:
             )
         body_indent = self._require_child_indent(indent, line)
         expects: list[nodes.Expect] = []
+        capabilities: list[str] = []
         body: list[nodes.Statement] = []
         while not self._at_end() and self._peek().indent == body_indent:
             current = self._peek()
             if current.text.startswith("expect "):
                 expects.append(self._parse_expect(self._advance()))
+            elif current.text.startswith("Needs "):
+                capabilities.extend(self._parse_needs(self._advance()))
             else:
                 body.append(self._parse_statement(body_indent))
         if not body:
@@ -713,8 +721,30 @@ class Parser:
             expects=expects,
             body=body,
             is_async=is_async,
+            capabilities=capabilities,
             span=line.span,
         )
+
+    def _parse_needs(self, line: LexedLine) -> list[str]:
+        match = re.fullmatch(r"Needs (.+)\.", line.text)
+        if not match:
+            raise syntax_error("Expected `Needs capability.` or `Needs a and b.`.", line.span)
+        raw = match.group(1).strip()
+        if not raw:
+            raise syntax_error("`Needs` requires at least one capability.", line.span)
+        capabilities: list[str] = []
+        for part in raw.split(" and "):
+            name = part.strip()
+            if name not in ALLOWED_CAPABILITIES:
+                raise syntax_error(
+                    "Unknown capability `" + name + "`. Allowed: "
+                    + ", ".join(ALLOWED_CAPABILITIES)
+                    + ".",
+                    line.span,
+                )
+            if name not in capabilities:
+                capabilities.append(name)
+        return capabilities
 
     def _parse_expect(self, line: LexedLine) -> nodes.Expect:
         match = re.fullmatch(
