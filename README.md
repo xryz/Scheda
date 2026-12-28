@@ -88,6 +88,7 @@ Run a command through the activated environment in one step:
 
 ```powershell
 cleartext compile examples/foundations/hello.ct --stdout
+cleartext run examples/foundations/hello.ct
 cleartext validate examples/foundations/hello.ct --json
 cleartext run-examples examples --json
 uv run pytest -q

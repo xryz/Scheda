@@ -23,6 +23,7 @@ This repository contains the compiler, language contracts, examples, and the sha
 cleartext --version
 cleartext validate path/to/file.ct --json
 cleartext compile path/to/file.ct --stdout
+cleartext run path/to/file.ct
 cleartext run-examples examples/foundations --json
 uv run pytest -q
 ```

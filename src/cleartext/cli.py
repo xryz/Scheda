@@ -6,7 +6,9 @@ import importlib.metadata
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from cleartext import ir
@@ -130,6 +132,22 @@ def build_parser() -> argparse.ArgumentParser:
             "Directory that `use module.path.` imports resolve against "
             "(defaults to the source file's directory)."
         ),
+    )
+
+    run_parser = subcommands.add_parser(
+        "run", help="Compile a .ct file and execute its generated Python."
+    )
+    run_parser.add_argument("path", type=Path)
+    run_parser.add_argument(
+        "--entrypoint",
+        default=None,
+        help="Optional entrypoint function to call from the generated __main__ guard.",
+    )
+    run_parser.add_argument(
+        "--module-root",
+        type=Path,
+        default=None,
+        help="Optional module root for project imports.",
     )
 
     validate_parser = subcommands.add_parser(
@@ -494,6 +512,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "run":
+        return _run_command(
+            path=args.path,
+            entrypoint=args.entrypoint,
+            module_root=args.module_root,
+        )
     if args.command == "compile":
         return _compile_command(
             args.path,
@@ -597,6 +621,32 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
         )
     raise AssertionError(f"Unhandled command: {args.command}")
+
+
+def _run_command(
+    *, path: Path, entrypoint: str | None, module_root: Path | None
+) -> int:
+    try:
+        python_source = compile_file(
+            path, entrypoint=entrypoint, module_root=module_root
+        )
+    except (OSError, ClearTextError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    with tempfile.TemporaryDirectory(prefix="cleartext-run-") as temporary:
+        script = Path(temporary) / "main.py"
+        script.write_text(python_source, encoding="utf-8")
+        env = dict(os.environ)
+        package_parent = str(Path(__file__).resolve().parent.parent)
+        existing = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = (
+            package_parent if not existing else package_parent + os.pathsep + existing
+        )
+        try:
+            completed = subprocess.run([sys.executable, str(script)], env=env)
+        except KeyboardInterrupt:
+            return 130
+        return completed.returncode
 
 
 def _compile_command(
