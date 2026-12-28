@@ -18,6 +18,7 @@ python_expression = 'float(numpy.linspace({arg0}, {arg1}, int({arg2})).sum())'
 [[functions]]
 source_name = "mean of csv column"
 symbol_name = "scientific.mean_of_csv_column"
+capabilities = ["filesystem"]
 parameter_types = ["string", "string"]
 return_type = "float"
 python_expression = 'float(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].mean())'
@@ -25,6 +26,7 @@ python_expression = 'float(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].mean())
 [[functions]]
 source_name = "describe csv column"
 symbol_name = "scientific.describe_csv_column"
+capabilities = ["filesystem"]
 parameter_types = ["string", "string"]
 return_type = "string"
 python_expression = 'str(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].describe().to_dict())'

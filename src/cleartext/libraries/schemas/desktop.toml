@@ -56,6 +56,7 @@ python_expression = '(lambda position: f"mouse position={position[0]},{position[
 [[functions]]
 source_name = "save desktop screenshot"
 symbol_name = "desktop.save_desktop_screenshot"
+capabilities = ["filesystem"]
 parameter_types = ["string"]
 return_type = "string"
 python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), pyautogui.screenshot(str(target)), str(target))[-1])(pathlib.Path({arg0}))'

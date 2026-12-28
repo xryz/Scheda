@@ -40,7 +40,7 @@ this table updated when a stage moves; it is the quickest way to find the right 
   unchecked by default; pass `--strict-needs` to `cleartext validate`/`cleartext check` (or
   `strict_needs=True` to compiler APIs) to require declarations for any capability-bearing library
   call. A project may also set `strict_needs = true` in `cleartext.packages.toml`; file-based
-  compile/validate reads that setting. Stdlib capability coverage now spans **252 functions** derived from schema categories and
+  compile/validate reads that setting. Library capability coverage now spans **272 functions** derived from schema categories and
   `python_expression` patterns (filesystem, network, process, clock, environment, signals,
   threads). The Python transpiler post-pass adds `Needs` lines to generated functions that call
   capability-bearing library functions. `cleartext libraries --json` and `--verbose` expose each

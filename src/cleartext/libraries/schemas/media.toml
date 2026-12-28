@@ -54,6 +54,7 @@ examples = ["Set melody to generate waveform from note names using [\"C4\", \"E4
 [[functions]]
 source_name = "save wave file"
 symbol_name = "media.save_wave_file"
+capabilities = ["filesystem"]
 parameter_names = ["samples", "path", "sample_rate"]
 parameter_types = ["audio_samples", "path", "integer"]
 return_type = "path"
@@ -79,6 +80,7 @@ keywords = ["wav", "metadata"]
 [[functions]]
 source_name = "describe wave file metadata"
 symbol_name = "media.describe_wave_file_metadata"
+capabilities = ["filesystem"]
 parameter_names = ["path"]
 parameter_types = ["path"]
 return_type = "artifact_metadata"
@@ -105,6 +107,7 @@ keywords = ["midi", "notes"]
 [[functions]]
 source_name = "save midi file"
 symbol_name = "media.save_midi_file"
+capabilities = ["filesystem"]
 parameter_names = ["midi_file", "path"]
 parameter_types = ["midi_file", "path"]
 return_type = "path"
@@ -116,6 +119,7 @@ keywords = ["midi"]
 [[functions]]
 source_name = "create qr code"
 symbol_name = "media.create_qr_code"
+capabilities = ["filesystem"]
 parameter_names = ["text", "path"]
 parameter_types = ["string", "path"]
 return_type = "path"
@@ -128,6 +132,7 @@ keywords = ["qr", "barcode"]
 [[functions]]
 source_name = "render markdown to html"
 symbol_name = "media.render_markdown_to_html"
+capabilities = ["filesystem"]
 parameter_names = ["markdown_text", "path"]
 parameter_types = ["string", "path"]
 return_type = "path"

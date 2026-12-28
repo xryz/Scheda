@@ -11,6 +11,7 @@ python_imports = ["import pathlib", "import win32com.client"]
 [[functions]]
 source_name = "create excel workbook"
 symbol_name = "office.create_excel_workbook"
+capabilities = ["filesystem"]
 parameter_names = ["path", "sheet_name"]
 parameter_types = ["string", "string"]
 return_type = "object"

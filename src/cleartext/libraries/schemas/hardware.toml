@@ -228,6 +228,7 @@ keywords = ["serial", "policy-bundle", "trust"]
 [[functions]]
 source_name = "save serial policy bundle to file"
 symbol_name = "hardware.save_serial_policy_bundle_to_file"
+capabilities = ["filesystem"]
 parameter_names = ["bundle", "path"]
 parameter_types = ["serial_policy_bundle", "path"]
 return_type = "path"
@@ -240,6 +241,7 @@ keywords = ["serial", "policy-bundle", "file"]
 [[functions]]
 source_name = "load serial policy bundle from file"
 symbol_name = "hardware.load_serial_policy_bundle_from_file"
+capabilities = ["filesystem"]
 parameter_names = ["path"]
 parameter_types = ["path"]
 return_type = "serial_policy_bundle"
@@ -332,6 +334,7 @@ keywords = ["serial", "audit", "record"]
 [[functions]]
 source_name = "append serial audit record to file"
 symbol_name = "hardware.append_serial_audit_record_to_file"
+capabilities = ["filesystem"]
 parameter_names = ["record", "path"]
 parameter_types = ["string", "path"]
 return_type = "path"

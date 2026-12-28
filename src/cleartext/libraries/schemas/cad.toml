@@ -27,6 +27,7 @@ python_expression = '{arg0}.faces(">Z").workplane().hole(float({arg1}))'
 [[functions]]
 source_name = "save cad model as step"
 symbol_name = "cad.save_cad_model_as_step"
+capabilities = ["filesystem"]
 parameter_types = ["object", "string"]
 return_type = "string"
 python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), cq.exporters.export({arg0}, str(target)), str(target))[-1])(pathlib.Path({arg1}))'
