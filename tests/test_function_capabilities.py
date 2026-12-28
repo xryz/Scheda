@@ -77,6 +77,20 @@ def test_strict_needs_requires_declaration_even_when_none_given() -> None:
     assert "needs capability `filesystem`" in str(error.value)
 
 
+def test_libraries_json_reports_function_capabilities(capsys) -> None:
+    import json
+
+    from cleartext.cli import main
+
+    assert main(["libraries", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    stdlib = next(library for library in payload["libraries"] if library["name"] == "stdlib")
+    function = next(
+        item for item in stdlib["functions"] if item["source_name"] == "read file as text"
+    )
+    assert function["capabilities"] == ["filesystem"]
+
+
 def test_transpiler_injects_needs_for_capability_calls() -> None:
     from cleartext.transpile_python import transpile_python_source
 

@@ -65,7 +65,8 @@ All notable changes to this project are documented in this file.
 - **Transpiler emits `Needs`:** post-pass inspects generated functions and adds missing `Needs`
   lines for capability-bearing library calls; annotated `open file`, `read text file options` and
   `write text file options` as filesystem; test verifies generated source compiles under
-  `strict_needs=True`.
+  `strict_needs=True`; `cleartext libraries --json`/`--verbose` now include per-function
+  capabilities.
 - **Stop expanding project module closure at the first cycle**: `_build_project_modules` now checks the import graph after each module and stops queuing further modules when a cycle is found; `hermes_dir_acl.py` fails in 0.9 s instead of >120 s, with the same cyclic-import unsupported error.
 - **Runtime prelude generator**: `scripts/generate_runtime_prelude.py` rebuilds `src/cleartext/runtime.py` from compiler helpers + stdlib schema (with `--check` drift test); stdlib helper globals now resolve caller main-module globals/classes so the split prelude behaves like the old inline prelude.
 - **Example validation summaries handle class IR nodes**: `_count_ir_nodes`, `_collect_library_usage` and IR serialization now cover `IRClass`/`IRBaseCall`/`IRSetProperty`/`IRAwait`/`IRYield`, so `cleartext run-examples` completes on class examples (90 examples: 57 passed, 33 skipped, 0 failed).

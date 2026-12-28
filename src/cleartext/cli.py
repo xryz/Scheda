@@ -2280,6 +2280,7 @@ def _libraries_command(verbose: bool, as_json: bool, check_deps: bool = False) -
                         "source_name": function.source_name,
                         "aliases": list(function.aliases),
                         "category": function.category,
+                        "capabilities": list(function.capabilities),
                         "concepts": list(function.concepts),
                         "keywords": list(function.keywords),
                         "examples": list(function.examples),
@@ -2390,6 +2391,8 @@ def _libraries_command(verbose: bool, as_json: bool, check_deps: bool = False) -
                             print(f"      aliases: {', '.join(function.aliases)}")
                         if function.category:
                             print(f"      category: {function.category}")
+                        if function.capabilities:
+                            print(f"      capabilities: {', '.join(function.capabilities)}")
                         if function.concepts:
                             print(f"      concepts: {', '.join(function.concepts)}")
                         if function.keywords:

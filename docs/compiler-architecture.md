@@ -43,7 +43,8 @@ this table updated when a stage moves; it is the quickest way to find the right 
   `read text file options`, `write text file options` (`filesystem`), `request url as text`
   (`network`), `run command` (`process`), `timestamp`/`sleep seconds` (`clock`),
   `environment variable` (`environment`). The Python transpiler post-pass adds `Needs` lines to
-  generated functions that call capability-bearing library functions.
+  generated functions that call capability-bearing library functions. `cleartext libraries --json`
+  and `--verbose` expose each function's capabilities.
 
 - **Incremental check:** `cleartext check [PATH] [--cache] [--json]` validates every `.ct` file
   under a path and (with `--cache`) reuses per-file validation outcomes keyed by source bytes,
