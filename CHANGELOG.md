@@ -39,6 +39,9 @@ All notable changes to this project are documented in this file.
   `$CLEARTEXT_CACHE_DIR` (default `~/.cache/cleartext`), keyed by source bytes, relative path,
   compiler package fingerprint and library-dependency status; source or compiler changes invalidate
   entries; tests cover reuse and invalidation.
+- **Compiler manifest:** `cleartext manifest [--json]` reports trust/capabilities (`filesystem`,
+  `environment`, `process`, `clock`, `network`, `signals`, `threads`) borrowed from Blood's package
+  trust/caps declaration; declarative metadata, tests added.
 - **Stop expanding project module closure at the first cycle**: `_build_project_modules` now checks the import graph after each module and stops queuing further modules when a cycle is found; `hermes_dir_acl.py` fails in 0.9 s instead of >120 s, with the same cyclic-import unsupported error.
 - **Runtime prelude generator**: `scripts/generate_runtime_prelude.py` rebuilds `src/cleartext/runtime.py` from compiler helpers + stdlib schema (with `--check` drift test); stdlib helper globals now resolve caller main-module globals/classes so the split prelude behaves like the old inline prelude.
 - **Example validation summaries handle class IR nodes**: `_count_ir_nodes`, `_collect_library_usage` and IR serialization now cover `IRClass`/`IRBaseCall`/`IRSetProperty`/`IRAwait`/`IRYield`, so `cleartext run-examples` completes on class examples (90 examples: 57 passed, 33 skipped, 0 failed).

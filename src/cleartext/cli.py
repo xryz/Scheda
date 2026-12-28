@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from cleartext import cache, ir
+from cleartext.manifest import COMPILER_MANIFEST
 from cleartext.compiler import (
     compile_file,
     lower_file_to_ir,
@@ -50,6 +51,7 @@ COMPAT_LIBRARIES = "libraries_json_v1"
 COMPAT_PACKAGES = "packages_json_v1"
 COMPAT_TOOLCHAIN = "toolchain_json_v1"
 COMPAT_MAP = "map_json_v1"
+COMPAT_MANIFEST = "compiler_manifest_json_v1"
 COMPAT_SHOW = "show_json_v1"
 COMPAT_RESOLVE_WORD = "resolve_word_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
@@ -269,6 +271,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--deps",
         action="store_true",
         help="List top-level imports per matched module instead of symbols.",
+    )
+
+    manifest_parser = subcommands.add_parser(
+        "manifest",
+        help="Print the compiler package trust/capabilities declaration.",
+    )
+    manifest_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit the manifest as machine-readable JSON.",
     )
 
     show_parser = subcommands.add_parser(
@@ -577,6 +589,8 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
             deps=args.deps,
         )
+    if args.command == "manifest":
+        return _manifest_command(as_json=args.json)
     if args.command == "show":
         return _show_command(
             name=args.name,
@@ -847,6 +861,37 @@ def _compile_command(
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     print(f"Wrote {output_path}")
+    return 0
+
+
+def _manifest_command(*, as_json: bool) -> int:
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "schema_version": JSON_SCHEMA_VERSION,
+                    "command": "manifest",
+                    "compat": COMPAT_MANIFEST,
+                    "ok": True,
+                    "manifest": COMPILER_MANIFEST,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    print(f"name: {COMPILER_MANIFEST['name']}")
+    print(f"trust: {COMPILER_MANIFEST['trust']}")
+    capabilities = COMPILER_MANIFEST.get("capabilities")
+    if isinstance(capabilities, list):
+        print("capabilities: " + ", ".join(str(item) for item in capabilities))
+    else:
+        print("capabilities: none")
+    dependencies = COMPILER_MANIFEST.get("dependencies")
+    if isinstance(dependencies, list) and dependencies:
+        print("dependencies: " + ", ".join(str(item) for item in dependencies))
+    else:
+        print("dependencies: none")
     return 0
 
 

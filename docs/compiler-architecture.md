@@ -30,6 +30,11 @@ this table updated when a stage moves; it is the quickest way to find the right 
   `cleartext toolchain use VERSION` links `cleartext` to an installed version. Install/download
   remains the `scripts/install.sh` path.
 
+- **Trust/capabilities manifest:** `cleartext manifest [--json]` prints the compiler package
+  declaration (`trust: compiler`; capabilities covering filesystem, environment, process, clock,
+  network, signals, threads) modeled on Blood's `Package { trust, caps, deps }`; declarative
+  metadata, not a sandbox.
+
 - **Discovery:** `cleartext map [pattern] [--docs] [--deps] [--json]` lists compiler modules,
   functions, classes and methods with line numbers, optional first docstring line, and per-module
   imports; `cleartext show NAME [--json]` prints a matching symbol's source and doc line;
