@@ -105,6 +105,7 @@ class FunctionSignature:
     required_parameter_count: int
     return_type: str
     accepts_any_arguments: bool = False
+    capabilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -198,6 +199,8 @@ class TypeChecker:
 
     def check(self) -> TypeCheckResult:
         self._expression_types: dict[int, str] = {}
+        self._current_capabilities: set[str] = set()
+        self._current_function_name: str | None = None
         self._check_exports()
         library_contracts = self._check_libraries()
         env: dict[str, str] = {}
@@ -485,6 +488,7 @@ class TypeChecker:
                     parameter_types=list(function.parameter_types),
                     required_parameter_count=function.required_parameter_count,
                     return_type=function.return_type,
+                    capabilities=function.capabilities,
                 )
                 signatures[function.source_name] = signature
                 for alias in function.aliases:
@@ -703,13 +707,21 @@ class TypeChecker:
                         class_method_env[expect.name] = expect.type_name
                     for local_name in _collect_function_local_names(class_method.body):
                         class_method_env.setdefault(local_name, "unknown")
-                    for class_method_statement in class_method.body:
-                        self._check_statement(
-                            class_method_statement,
-                            class_method_env,
-                            functions,
-                            loaded_libraries,
-                        )
+                    previous_capabilities = self._current_capabilities
+                    previous_function_name = self._current_function_name
+                    self._current_capabilities = set(class_method.capabilities)
+                    self._current_function_name = class_method.name
+                    try:
+                        for class_method_statement in class_method.body:
+                            self._check_statement(
+                                class_method_statement,
+                                class_method_env,
+                                functions,
+                                loaded_libraries,
+                            )
+                    finally:
+                        self._current_capabilities = previous_capabilities
+                        self._current_function_name = previous_function_name
             finally:
                 self._current_class_bases = previous_base
                 self._current_class_name = previous_name
@@ -755,15 +767,23 @@ class TypeChecker:
                         return_type="unknown",
                     )
             return_types: list[str] = []
-            for body_statement in statement.body:
-                current_return = self._check_statement(
-                    body_statement,
-                    local_env,
-                    functions,
-                    loaded_libraries,
-                )
-                if current_return is not None:
-                    return_types.append(current_return)
+            previous_capabilities = self._current_capabilities
+            previous_function_name = self._current_function_name
+            self._current_capabilities = set(statement.capabilities)
+            self._current_function_name = statement.name
+            try:
+                for body_statement in statement.body:
+                    current_return = self._check_statement(
+                        body_statement,
+                        local_env,
+                        functions,
+                        loaded_libraries,
+                    )
+                    if current_return is not None:
+                        return_types.append(current_return)
+            finally:
+                self._current_capabilities = previous_capabilities
+                self._current_function_name = previous_function_name
             return_type = self._resolve_return_type(return_types, statement.span)
             functions[statement.name] = FunctionSignature(
                 name=statement.name,
@@ -979,15 +999,23 @@ class TypeChecker:
         for local_name in _collect_function_local_names(member.body):
             local_env.setdefault(local_name, "unknown")
         return_types: list[str] = []
-        for body_statement in member.body:
-            current_return = self._check_statement(
-                body_statement,
-                local_env,
-                functions,
-                loaded_libraries,
-            )
-            if current_return is not None:
-                return_types.append(current_return)
+        previous_capabilities = self._current_capabilities
+        previous_function_name = self._current_function_name
+        self._current_capabilities = set(member.capabilities)
+        self._current_function_name = member.name
+        try:
+            for body_statement in member.body:
+                current_return = self._check_statement(
+                    body_statement,
+                    local_env,
+                    functions,
+                    loaded_libraries,
+                )
+                if current_return is not None:
+                    return_types.append(current_return)
+        finally:
+            self._current_capabilities = previous_capabilities
+            self._current_function_name = previous_function_name
         if is_constructor:
             for return_type in return_types:
                 if return_type not in {"object", "nil", "unknown"}:
@@ -1264,6 +1292,24 @@ class TypeChecker:
             signature = functions.get(expression.name)
             if signature is None:
                 raise unknown_function(expression.name, expression.span)
+            if (
+                signature.capabilities
+                and self._current_function_name is not None
+                and self._current_capabilities
+            ):
+                missing = sorted(
+                    capability
+                    for capability in signature.capabilities
+                    if capability not in self._current_capabilities
+                )
+                if missing:
+                    needed = " and ".join(missing)
+                    raise type_error(
+                        f"`{self._current_function_name}` calls `{expression.name}`, "
+                        f"which needs capability `{needed}`; declare `Needs {needed}.` "
+                        "in the function.",
+                        expression.span,
+                    )
             bound_arguments, overflow_count = self._bind_call_arguments(signature, expression)
             actual_count = len(bound_arguments) + overflow_count
             min_count = signature.required_parameter_count

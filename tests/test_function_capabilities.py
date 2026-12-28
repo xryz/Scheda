@@ -41,3 +41,21 @@ def test_unknown_function_capability_is_rejected() -> None:
     with pytest.raises(ClearTextError) as error:
         parse_source(source)
     assert "Unknown capability" in str(error.value)
+
+
+def test_function_call_requires_declared_capability() -> None:
+    body = (
+        'using core.\n'
+        'using io.\n'
+        'using stdlib.\n\n'
+        'To load config:\n'
+        '{needs}'
+        '  expect path as string.\n'
+        '  return read file as text using path.\n\n'
+        'Show load config using "config.txt".\n'
+    )
+    with pytest.raises(ClearTextError) as error:
+        compile_source(body.format(needs="  Needs clock.\n"))
+    assert "needs capability `filesystem`" in str(error.value)
+
+    compile_source(body.format(needs="  Needs filesystem and clock.\n"))

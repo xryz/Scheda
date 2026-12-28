@@ -762,6 +762,7 @@ python_expression = '{arg1}.lower() in str({arg0}).lower()'
 [[functions]]
 source_name = "read file as text"
 symbol_name = "stdlib.read_file_as_text"
+capabilities = ["filesystem"]
 parameter_types = ["string"]
 return_type = "string"
 python_expression = 'pathlib.Path({arg0}).read_text(encoding="utf-8")'
@@ -769,6 +770,7 @@ python_expression = 'pathlib.Path({arg0}).read_text(encoding="utf-8")'
 [[functions]]
 source_name = "request url as text"
 symbol_name = "stdlib.request_url_as_text"
+capabilities = ["network"]
 parameter_types = ["string"]
 return_type = "string"
 python_expression = 'urllib.request.urlopen(urllib.request.Request({arg0}, headers={"User-Agent": "ClearText-stdlib-demo/0.1"}), timeout=10).read().decode("utf-8", errors="replace")'
@@ -820,6 +822,7 @@ concepts = ["file writing", "saving text"]
 keywords = ["write", "save", "file", "text"]
 examples = ["Set count to write text to file using path and text."]
 symbol_name = "stdlib.write_text_to_file"
+capabilities = ["filesystem"]
 parameter_types = ["string", "string"]
 return_type = "integer"
 python_expression = 'pathlib.Path({arg0}).write_text({arg1}, encoding="utf-8")'
@@ -966,6 +969,7 @@ concepts = ["subprocess capture", "command execution"]
 keywords = ["run", "command", "process", "capture"]
 examples = ["Set result to run command using [\"git\", \"status\"]."]
 symbol_name = "stdlib.run_command"
+capabilities = ["process"]
 parameter_types = ["iterable[string]"]
 return_type = "object"
 python_expression = '(lambda r: {"code": r.returncode, "stdout": r.stdout, "stderr": r.stderr})(subprocess.run([str(part) for part in {arg0}], capture_output=True, text=True))'
@@ -1009,6 +1013,7 @@ concepts = ["wall clock", "timestamp text"]
 keywords = ["utc", "time", "timestamp", "now"]
 examples = ["Set stamp to timestamp."]
 symbol_name = "stdlib.utc_time_text"
+capabilities = ["clock"]
 parameter_types = []
 return_type = "string"
 python_expression = 'time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())'
@@ -1019,6 +1024,7 @@ concepts = ["delay", "wait"]
 keywords = ["sleep", "pause", "seconds", "timer"]
 examples = ["Set waited to sleep seconds using 1.5."]
 symbol_name = "stdlib.sleep_seconds"
+capabilities = ["clock"]
 parameter_types = ["number"]
 return_type = "integer"
 python_expression = '(time.sleep({arg0}) or 0)'
@@ -1039,6 +1045,7 @@ concepts = ["environment lookup", "process environment"]
 keywords = ["environment", "variable", "env", "path"]
 examples = ["Set mode to environment variable using \"MODE\"."]
 symbol_name = "stdlib.environment_variable"
+capabilities = ["environment"]
 parameter_types = ["string"]
 return_type = "string"
 python_expression = 'os.environ.get({arg0}, "")'

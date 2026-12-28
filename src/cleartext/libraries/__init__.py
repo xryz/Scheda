@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from cleartext.libraries.contracts import FunctionContract, LibraryContract, RequiredOption
+from cleartext.manifest import ALLOWED_CAPABILITIES
 
 SCHEMAS_DIR = Path(__file__).with_name("schemas")
 SEMVER_RE = re.compile(r"\d+\.\d+\.\d+\Z")
@@ -95,6 +96,13 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
     concepts = tuple(_require_string_list(data, "concepts", required=False))
     keywords = tuple(_require_string_list(data, "keywords", required=False))
     examples = tuple(_require_string_list(data, "examples", required=False))
+    capabilities = tuple(_require_string_list(data, "capabilities", required=False))
+    for capability in capabilities:
+        if capability not in ALLOWED_CAPABILITIES:
+            raise ValueError(
+                f"`capabilities` contains unknown capability `{capability}` "
+                f"for function `{_require_string(data, 'source_name')}`."
+            )
     default_arguments = tuple(_require_string_list(data, "default_arguments", required=False))
     category = _require_string(data, "category", required=False)
     if any(not alias.strip() for alias in aliases):
@@ -163,6 +171,7 @@ def _parse_function_contract(data: dict[str, Any]) -> FunctionContract:
         concepts=concepts,
         keywords=keywords,
         examples=examples,
+        capabilities=capabilities,
     )
 
 
