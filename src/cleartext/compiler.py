@@ -13,7 +13,11 @@ from cleartext import ir
 from cleartext.errors import SourceSpan, type_error
 from cleartext.ir import IRExpression, IRProgram, IRStatement
 from cleartext.libraries import get_library, list_libraries, resolve_library
-from cleartext.packages import DictionaryAlias, load_packages_aliases, load_packages_config
+from cleartext.packages import (
+    DictionaryAlias,
+    load_packages_aliases,
+    load_packages_config,
+)
 from cleartext.parser import parse_source
 from cleartext.typesys import TypeCheckResult, check_program
 
@@ -60,6 +64,11 @@ class ValidationSummary:
 
 
 def _strict_needs_from_config(source_path: Path) -> bool:
+    for directory in (source_path.parent, *source_path.parent.parents):
+        candidate = directory / "cleartext.packages.toml"
+        if candidate.is_file():
+            config = load_packages_config(path=candidate)
+            return bool(config.strict_needs) if config is not None else False
     config = load_packages_config(cwd=source_path.parent)
     return bool(config.strict_needs) if config is not None else False
 

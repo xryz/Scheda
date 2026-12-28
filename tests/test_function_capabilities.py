@@ -110,7 +110,9 @@ def test_project_manifest_can_enable_strict_needs(tmp_path: Path) -> None:
     config = load_packages_config(path=manifest)
     assert config is not None
     assert config.strict_needs is True
-    program = tmp_path / "load.ct"
+    subdirectory = tmp_path / "sub"
+    subdirectory.mkdir()
+    program = subdirectory / "load.ct"
     program.write_text(
         'using core.\n'
         'using io.\n'

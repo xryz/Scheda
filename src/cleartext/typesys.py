@@ -689,13 +689,21 @@ class TypeChecker:
                         property_env.setdefault(top_name, "unknown")
                     for local_name in _collect_function_local_names(property_member.body):
                         property_env.setdefault(local_name, "unknown")
-                    for property_statement in property_member.body:
-                        self._check_statement(
-                            property_statement,
-                            property_env,
-                            functions,
-                            loaded_libraries,
-                        )
+                    previous_capabilities = self._current_capabilities
+                    previous_function_name = self._current_function_name
+                    self._current_capabilities = set(property_member.capabilities)
+                    self._current_function_name = property_member.name
+                    try:
+                        for property_statement in property_member.body:
+                            self._check_statement(
+                                property_statement,
+                                property_env,
+                                functions,
+                                loaded_libraries,
+                            )
+                    finally:
+                        self._current_capabilities = previous_capabilities
+                        self._current_function_name = previous_function_name
                 for class_method in statement.class_methods:
                     for decorator in class_method.decorators:
                         self._check_expression(decorator, env, functions)
