@@ -31,6 +31,11 @@ this table updated when a stage moves; it is the quickest way to find the right 
   toolchain install VERSION [--repo OWNER/REPO | --archive WHEEL --checksums FILE]` downloads (or
   takes a local wheel), verifies SHA-256 fail-closed, and pip-installs into `~/.cleartext/venvs`.
 
+- **Property checks with replay tokens:** `cleartext property [PATH] [--seed N] [--replay
+  TOKEN] [--json]` deterministically shuffles `.ct` files and checks formatter idempotence plus
+  formatted-source compilation; failures print `ctp1_<seed>_<pathhash>` replay tokens and `--replay`
+  reruns the failing file. Modeled on Blood's seeded property tests and `--replay` tokens.
+
 - **Trust/capabilities manifest:** `cleartext manifest [--json]` prints the compiler package
   declaration (`trust: compiler`; capabilities covering filesystem, environment, process, clock,
   network, signals, threads) modeled on Blood's `Package { trust, caps, deps }`; declarative

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from cleartext import cache, ir
 from cleartext.manifest import COMPILER_MANIFEST
+from cleartext.property import PROPERTY_SCHEMA, run_properties
 from cleartext.toolchain import ToolchainInstallError, install_toolchain
 from cleartext.compiler import (
     compile_file,
@@ -53,6 +54,7 @@ COMPAT_PACKAGES = "packages_json_v1"
 COMPAT_TOOLCHAIN = "toolchain_json_v1"
 COMPAT_MAP = "map_json_v1"
 COMPAT_MANIFEST = "compiler_manifest_json_v1"
+COMPAT_PROPERTY = "property_json_v1"
 COMPAT_SHOW = "show_json_v1"
 COMPAT_RESOLVE_WORD = "resolve_word_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
@@ -289,6 +291,34 @@ def build_parser() -> argparse.ArgumentParser:
         "--deps",
         action="store_true",
         help="List top-level imports per matched module instead of symbols.",
+    )
+
+    property_parser = subcommands.add_parser(
+        "property",
+        help="Run deterministic format/compile property checks with replay tokens.",
+    )
+    property_parser.add_argument(
+        "path",
+        nargs="?",
+        default=Path("examples"),
+        type=Path,
+        help="Directory containing .ct files. Defaults to ./examples",
+    )
+    property_parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Deterministic shuffle seed (default 0).",
+    )
+    property_parser.add_argument(
+        "--replay",
+        default=None,
+        help="Replay token printed by a failed run (ctp1_<seed>_<pathhash>).",
+    )
+    property_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output property results as JSON.",
     )
 
     manifest_parser = subcommands.add_parser(
@@ -610,6 +640,13 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
             deps=args.deps,
         )
+    if args.command == "property":
+        return _property_command(
+            path=args.path,
+            seed=args.seed,
+            replay=args.replay,
+            as_json=args.json,
+        )
     if args.command == "manifest":
         return _manifest_command(as_json=args.json)
     if args.command == "show":
@@ -883,6 +920,35 @@ def _compile_command(
         return 0
     print(f"Wrote {output_path}")
     return 0
+
+
+def _property_command(
+    *, path: Path, seed: int, replay: str | None, as_json: bool
+) -> int:
+    result = run_properties(path, seed=seed, replay=replay)
+    if as_json:
+        payload = {
+            "schema_version": JSON_SCHEMA_VERSION,
+            "command": "property",
+            "compat": COMPAT_PROPERTY,
+            "warnings": [],
+            **result,
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    elif result.get("ok"):
+        print(f"Property checks passed ({result['checked']} files, seed {result.get('seed', seed)})")
+    else:
+        if result.get("error"):
+            print(f"Property checks failed: {result['error']}", file=sys.stderr)
+        for failure in result.get("failures", []):
+            if not isinstance(failure, dict):
+                continue
+            print(
+                f"{failure['path']}: {failure['failure']} — {failure['message']} "
+                f"[{failure['replay']}]",
+                file=sys.stderr,
+            )
+    return 0 if result.get("ok") else 1
 
 
 def _manifest_command(*, as_json: bool) -> int:
