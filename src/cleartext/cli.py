@@ -49,6 +49,7 @@ from cleartext.transpile_python import transpile_python_source
 JSON_SCHEMA_VERSION = "1"
 COMPAT_COMPILE = "compile_json_v1"
 COMPAT_VALIDATE = "validate_json_v1"
+COMPAT_CHECK = "check_json_v1"
 COMPAT_LIBRARIES = "libraries_json_v1"
 COMPAT_PACKAGES = "packages_json_v1"
 COMPAT_TOOLCHAIN = "toolchain_json_v1"
@@ -159,6 +160,28 @@ def build_parser() -> argparse.ArgumentParser:
         "new", help="Create a small ClearText project directory with main.ct."
     )
     new_parser.add_argument("name", type=Path, help="Directory name/path to create.")
+
+    check_parser = subcommands.add_parser(
+        "check",
+        help="Validate every .ct file under a path, optionally using the incremental cache.",
+    )
+    check_parser.add_argument(
+        "path",
+        nargs="?",
+        default=Path("."),
+        type=Path,
+        help="Directory to scan. Defaults to current directory.",
+    )
+    check_parser.add_argument(
+        "--cache",
+        action="store_true",
+        help="Reuse cached per-file validation outcomes keyed by source and compiler hash.",
+    )
+    check_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output check results as JSON.",
+    )
 
     validate_parser = subcommands.add_parser(
         "validate",
@@ -607,6 +630,8 @@ def main(argv: list[str] | None = None) -> int:
             args.entrypoint_export,
             args.module_root,
         )
+    if args.command == "check":
+        return _check_command(path=args.path, use_cache=args.cache, as_json=args.json)
     if args.command == "validate":
         return _validate_command(
             args.path,
@@ -1980,6 +2005,91 @@ def _transpile_python_command(
         for item in unsupported_payload:
             print(f"- line {item['line']}: {item['message']}")
     return 0
+
+
+def _check_command(*, path: Path, use_cache: bool, as_json: bool) -> int:
+    root = path
+    if not root.exists() or not root.is_dir():
+        print(f"Path is not a directory: {root}", file=sys.stderr)
+        return 1
+    files = sorted(root.rglob("*.ct"))
+    manifest_path = Path.cwd() / "cleartext.packages.toml"
+    manifest_hash = ""
+    if manifest_path.is_file():
+        manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    compiler_hash = cache.compiler_fingerprint() if use_cache else ""
+    results: list[dict[str, object]] = []
+    passed = 0
+    failed = 0
+    cached_count = 0
+    for source_path in files:
+        relative = source_path.relative_to(root).as_posix()
+        cache_key = ""
+        if use_cache:
+            cache_key = cache.validation_key(
+                source_path,
+                compiler=compiler_hash,
+                manifest_hash=manifest_hash,
+                relative=relative,
+            )
+            cached = cache.load_validation_outcome(cache_key)
+            if cached is not None:
+                hit = dict(cached)
+                hit["cached"] = True
+                cached_count += 1
+                if hit.get("ok"):
+                    passed += 1
+                else:
+                    failed += 1
+                results.append(hit)
+                continue
+        try:
+            summary = validate_file_with_summary(source_path)
+            outcome: dict[str, object] = {
+                "path": relative,
+                "ok": True,
+                "warnings": _warnings_payload(summary),
+            }
+            passed += 1
+        except ClearTextError as error:
+            source_text = source_path.read_text(encoding="utf-8", errors="replace")
+            outcome = {
+                "path": relative,
+                "ok": False,
+                "error": _error_payload(error, source_text),
+            }
+            failed += 1
+        if use_cache and cache_key:
+            cache.store_validation_outcome(cache_key, outcome)
+        results.append(outcome)
+    payload = {
+        "schema_version": JSON_SCHEMA_VERSION,
+        "command": "check",
+        "compat": COMPAT_CHECK,
+        "ok": failed == 0,
+        "path": str(root),
+        "warnings": [],
+        "summary": {
+            "checked": len(files),
+            "passed": passed,
+            "failed": failed,
+            "cached": cached_count,
+        },
+        "results": results,
+    }
+    if as_json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(
+            f"Checked {len(files)} files: {passed} passed, {failed} failed"
+            + (f", {cached_count} cached" if cached_count else "")
+        )
+        for item in results:
+            if not item.get("ok"):
+                error = item.get("error")
+                message = error.get("message") if isinstance(error, dict) else "failed"
+                print(f"{item.get('path')}: {message}", file=sys.stderr)
+    return 0 if failed == 0 else 1
 
 
 def _validate_command(

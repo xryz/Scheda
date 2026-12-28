@@ -31,6 +31,11 @@ this table updated when a stage moves; it is the quickest way to find the right 
   toolchain install VERSION [--repo OWNER/REPO | --archive WHEEL --checksums FILE]` downloads (or
   takes a local wheel), verifies SHA-256 fail-closed, and pip-installs into `~/.cleartext/venvs`.
 
+- **Incremental check:** `cleartext check [PATH] [--cache] [--json]` validates every `.ct` file
+  under a path and (with `--cache`) reuses per-file validation outcomes keyed by source bytes,
+  relative path, compiler fingerprint and `cleartext.packages.toml` hash; modeled on `blood check`
+  and Blood's incremental-checking story.
+
 - **Property checks with replay tokens:** `cleartext property [PATH] [--seed N] [--replay
   TOKEN] [--json]` deterministically shuffles `.ct` files and checks formatter idempotence plus
   formatted-source compilation; failures print `ctp1_<seed>_<pathhash>` replay tokens and `--replay`

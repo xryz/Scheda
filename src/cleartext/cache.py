@@ -53,7 +53,41 @@ def example_key(
 
 
 def load_example_outcome(key: str) -> dict[str, object] | None:
-    path = cache_root() / "examples" / f"{key}.json"
+    return _load_outcome("examples", key)
+
+
+def store_example_outcome(key: str, outcome: dict[str, object]) -> None:
+    _store_outcome("examples", key, outcome)
+
+
+def validation_key(
+    source_path: Path,
+    *,
+    compiler: str,
+    manifest_hash: str,
+    relative: str,
+) -> str:
+    digest = hashlib.sha256()
+    digest.update(source_path.read_bytes())
+    digest.update(b"\0")
+    digest.update(relative.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(compiler.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(manifest_hash.encode("utf-8"))
+    return digest.hexdigest()
+
+
+def load_validation_outcome(key: str) -> dict[str, object] | None:
+    return _load_outcome("validation", key)
+
+
+def store_validation_outcome(key: str, outcome: dict[str, object]) -> None:
+    _store_outcome("validation", key, outcome)
+
+
+def _load_outcome(kind: str, key: str) -> dict[str, object] | None:
+    path = cache_root() / kind / f"{key}.json"
     if not path.is_file():
         return None
     try:
@@ -65,8 +99,8 @@ def load_example_outcome(key: str) -> dict[str, object] | None:
     return payload
 
 
-def store_example_outcome(key: str, outcome: dict[str, object]) -> None:
-    directory = cache_root() / "examples"
+def _store_outcome(kind: str, key: str, outcome: dict[str, object]) -> None:
+    directory = cache_root() / kind
     try:
         directory.mkdir(parents=True, exist_ok=True)
         handle, temporary = tempfile.mkstemp(dir=directory, suffix=".tmp")
