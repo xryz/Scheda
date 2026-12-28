@@ -40,6 +40,8 @@ Start here:
 
 - Standard beta contract: `docs/public-beta-standard-dialect.md`
 - Compiler map: `docs/compiler-architecture.md`
+- IR identity contract: `docs/ir-identity-contract.md`
+- Proof/contract gate policy: `docs/proof-gate.md`
 - Coding-agent skill: `skills/cleartext/SKILL.md`
 - Security and trust boundary: `SECURITY.md`
 - Known limitations: `docs/known-limitations.md`

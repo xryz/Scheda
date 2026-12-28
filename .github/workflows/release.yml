@@ -49,6 +49,9 @@ jobs:
           PYTHONPATH=src uv run python -m cleartext.cli run-examples examples/foundations --strict-skips --json
           PYTHONPATH=src uv run python -m cleartext.cli run-examples examples/literals --strict-skips --json
 
+      - name: Release preflight
+        run: python scripts/release_preflight.py --tag "${{ inputs.tag }}"
+
       - name: Build wheel and sdist
         run: uv build --out-dir dist
 

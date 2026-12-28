@@ -33,6 +33,26 @@ def test_release_notes_are_capped_and_marked_pre_alpha(tmp_path: Path) -> None:
     assert len(notes) <= 4096
 
 
+def test_release_preflight_accepts_matching_tag() -> None:
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "release_preflight.py"), "--tag", "v0.7.0b1"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    mismatch = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "release_preflight.py"), "--tag", "v9.9.9"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert mismatch.returncode == 1
+    assert "pyproject declares" in mismatch.stderr
+
+
 def test_installer_rejects_bad_checksum(tmp_path: Path) -> None:
     archive = tmp_path / "cleartext-0.7.0b1-py3-none-any.whl"
     archive.write_bytes(b"not a real wheel")
