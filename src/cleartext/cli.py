@@ -36,6 +36,7 @@ COMPAT_COMPILE = "compile_json_v1"
 COMPAT_VALIDATE = "validate_json_v1"
 COMPAT_LIBRARIES = "libraries_json_v1"
 COMPAT_PACKAGES = "packages_json_v1"
+COMPAT_TOOLCHAIN = "toolchain_json_v1"
 COMPAT_RESOLVE_WORD = "resolve_word_json_v1"
 COMPAT_SEARCH_FUNCTIONS = "search_functions_json_v1"
 COMPAT_VOCABULARY = "vocabulary_json_v1"
@@ -179,6 +180,28 @@ def build_parser() -> argparse.ArgumentParser:
         "--path",
         type=Path,
         help="Optional explicit path to a packages manifest file.",
+    )
+
+    toolchain_parser = subcommands.add_parser(
+        "toolchain",
+        help="Show or check the project toolchain pin in cleartext.packages.toml.",
+    )
+    toolchain_parser.add_argument(
+        "action",
+        nargs="?",
+        choices=("show", "check"),
+        default="show",
+        help="show (default) prints current and pinned versions; check exits 1 on mismatch.",
+    )
+    toolchain_parser.add_argument(
+        "--path",
+        type=Path,
+        help="Optional explicit path to a packages manifest file.",
+    )
+    toolchain_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable toolchain status.",
     )
 
     resolve_word_parser = subcommands.add_parser(
@@ -439,6 +462,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "packages":
         return _packages_command(path=args.path, as_json=args.json)
+    if args.command == "toolchain":
+        return _toolchain_command(
+            action=args.action, path=args.path, as_json=args.json
+        )
     if args.command == "resolve-word":
         return _resolve_word_command(word=args.word, path=args.path, as_json=args.json)
     if args.command == "format":
@@ -648,6 +675,68 @@ def _compile_command(
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
     print(f"Wrote {output_path}")
+    return 0
+
+
+def _toolchain_command(
+    *, action: str, path: Path | None, as_json: bool
+) -> int:
+    current = _package_version()
+    try:
+        config = load_packages_config(path=path)
+    except (OSError, ValueError) as error:
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "schema_version": JSON_SCHEMA_VERSION,
+                        "command": "toolchain",
+                        "compat": COMPAT_TOOLCHAIN,
+                        "ok": False,
+                        "action": action,
+                        "current": current,
+                        "pinned": None,
+                        "error": {
+                            "code": "CTP1001",
+                            "title": "Invalid packages manifest",
+                            "message": str(error),
+                        },
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 1
+        print(f"Invalid packages manifest: {error}", file=sys.stderr)
+        return 1
+    pinned = config.toolchain if config is not None else None
+    mismatch = action == "check" and pinned is not None and pinned != current
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "schema_version": JSON_SCHEMA_VERSION,
+                    "command": "toolchain",
+                    "compat": COMPAT_TOOLCHAIN,
+                    "ok": not mismatch,
+                    "action": action,
+                    "current": current,
+                    "pinned": pinned,
+                    "found": config is not None,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 1 if mismatch else 0
+    print(f"Current ClearText: {current}")
+    print(f"Pinned toolchain: {pinned if pinned is not None else 'none'}")
+    if mismatch:
+        print(
+            f"Toolchain mismatch: manifest pins {pinned}, running {current}.",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 

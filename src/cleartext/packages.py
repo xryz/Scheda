@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 DEFAULT_PACKAGES_FILE = "cleartext.packages.toml"
+TOOLCHAIN_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[A-Za-z0-9.-]+)?$")
 ALLOWED_PRECEDENCE = {
     "local",
     "explicit_namespace",
@@ -40,6 +42,7 @@ class PackagesConfig:
     project_dictionary_path: Path | None
     dictionaries: tuple[DictionaryRef, ...]
     source_path: Path
+    toolchain: str | None = None
 
 
 @dataclass(frozen=True)
@@ -91,6 +94,7 @@ def serialize_packages_config(config: PackagesConfig) -> dict[str, Any]:
             for item in config.dictionaries
         ],
         "source_path": str(config.source_path),
+        "toolchain": config.toolchain,
     }
 
 
@@ -164,6 +168,7 @@ def _parse_packages_config(data: dict[str, Any], *, source_path: Path) -> Packag
 
     project_dictionary_path = _parse_project_dictionary_path(data, source_path.parent)
     dictionaries = _parse_dictionaries(data, source_path.parent)
+    toolchain = _parse_toolchain(data)
 
     return PackagesConfig(
         schema_version=schema_version,
@@ -175,7 +180,22 @@ def _parse_packages_config(data: dict[str, Any], *, source_path: Path) -> Packag
         project_dictionary_path=project_dictionary_path,
         dictionaries=dictionaries,
         source_path=source_path,
+        toolchain=toolchain,
     )
+
+
+def _parse_toolchain(data: dict[str, Any]) -> str | None:
+    value = data.get("toolchain")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("`toolchain` must be a non-empty version string.")
+    toolchain = value.strip()
+    if toolchain.startswith("v"):
+        toolchain = toolchain[1:]
+    if not TOOLCHAIN_PATTERN.match(toolchain):
+        raise ValueError(f"`toolchain` is not a valid version: {value!r}.")
+    return toolchain
 
 
 def _parse_project_dictionary_path(data: dict[str, Any], base_dir: Path) -> Path | None:

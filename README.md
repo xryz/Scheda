@@ -39,6 +39,7 @@ The installer verifies the wheel SHA-256 fail-closed before creating an isolated
 Start here:
 
 - Standard beta contract: `docs/public-beta-standard-dialect.md`
+- Compiler map: `docs/compiler-architecture.md`
 - Coding-agent skill: `skills/cleartext/SKILL.md`
 - Security and trust boundary: `SECURITY.md`
 - Known limitations: `docs/known-limitations.md`
