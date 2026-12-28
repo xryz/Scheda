@@ -59,3 +59,19 @@ def test_function_call_requires_declared_capability() -> None:
     assert "needs capability `filesystem`" in str(error.value)
 
     compile_source(body.format(needs="  Needs filesystem and clock.\n"))
+
+
+def test_strict_needs_requires_declaration_even_when_none_given() -> None:
+    source = (
+        'using core.\n'
+        'using io.\n'
+        'using stdlib.\n\n'
+        'To load config:\n'
+        '  expect path as string.\n'
+        '  return read file as text using path.\n\n'
+        'Show load config using "config.txt".\n'
+    )
+    compile_source(source)
+    with pytest.raises(ClearTextError) as error:
+        compile_source(source, strict_needs=True)
+    assert "needs capability `filesystem`" in str(error.value)

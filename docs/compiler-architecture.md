@@ -37,7 +37,9 @@ this table updated when a stage moves; it is the quickest way to find the right 
   names. Library schema functions can declare `capabilities = [...]`; when a function declares at
   least one `Needs`, calls to capability-bearing library functions must be covered by its
   declarations (missing capability raises a type error). Functions with no `Needs` remain
-  unchecked for backward compatibility. Annotated so far: stdlib `read file as text`, `write text
+  unchecked by default; pass `--strict-needs` to `cleartext validate`/`cleartext check` (or
+  `strict_needs=True` to compiler APIs) to require declarations for any capability-bearing library
+  call. Annotated so far: stdlib `read file as text`, `write text
   to file` (`filesystem`), `request url as text` (`network`), `run command` (`process`),
   `timestamp`/`sleep seconds` (`clock`), `environment variable` (`environment`).
 

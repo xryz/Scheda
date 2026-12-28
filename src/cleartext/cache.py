@@ -66,6 +66,7 @@ def validation_key(
     compiler: str,
     manifest_hash: str,
     relative: str,
+    strict_needs: bool = False,
 ) -> str:
     digest = hashlib.sha256()
     digest.update(source_path.read_bytes())
@@ -75,6 +76,8 @@ def validation_key(
     digest.update(compiler.encode("utf-8"))
     digest.update(b"\0")
     digest.update(manifest_hash.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(b"strict_needs=1" if strict_needs else b"strict_needs=0")
     return digest.hexdigest()
 
 

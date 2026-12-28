@@ -196,6 +196,7 @@ def _collect_function_local_names(statements: list[nodes.Statement]) -> set[str]
 @dataclass
 class TypeChecker:
     program: nodes.Program
+    strict_needs: bool = False
 
     def check(self) -> TypeCheckResult:
         self._expression_types: dict[int, str] = {}
@@ -1295,7 +1296,7 @@ class TypeChecker:
             if (
                 signature.capabilities
                 and self._current_function_name is not None
-                and self._current_capabilities
+                and (self.strict_needs or self._current_capabilities)
             ):
                 missing = sorted(
                     capability
@@ -1555,8 +1556,10 @@ class TypeChecker:
         return bound, overflow_count
 
 
-def check_program(program: nodes.Program) -> TypeCheckResult:
-    return TypeChecker(program).check()
+def check_program(
+    program: nodes.Program, *, strict_needs: bool = False
+) -> TypeCheckResult:
+    return TypeChecker(program, strict_needs=strict_needs).check()
 
 
 def _is_number(type_name: str) -> bool:

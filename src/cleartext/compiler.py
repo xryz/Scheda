@@ -59,10 +59,10 @@ class ValidationSummary:
     warnings: list[ValidationWarning]
 
 
-def compile_source(source: str) -> str:
+def compile_source(source: str, *, strict_needs: bool = False) -> str:
     program = parse_source(source)
     program = _resolve_program_modules(program, None, None)
-    type_info = check_program(program)
+    type_info = check_program(program, strict_needs=strict_needs)
     return compile_program_to_python(program, type_info)
 
 
@@ -72,13 +72,14 @@ def compile_file(
     entrypoint: str | None = None,
     entrypoint_from_export: bool = False,
     module_root: str | Path | None = None,
+    strict_needs: bool = False,
 ) -> str:
     source_path = Path(path)
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
-    type_info = check_program(program)
+    type_info = check_program(program, strict_needs=strict_needs)
     entrypoint_symbol = _resolve_entrypoint_symbol(
         program,
         entrypoint=entrypoint,
@@ -87,29 +88,34 @@ def compile_file(
     return compile_program_to_python(program, type_info, entrypoint_symbol=entrypoint_symbol)
 
 
-def validate_source(source: str) -> TypeCheckResult:
+def validate_source(
+    source: str, *, strict_needs: bool = False
+) -> TypeCheckResult:
     program = parse_source(source)
     program = _resolve_program_modules(program, None, None)
-    return check_program(program)
+    return check_program(program, strict_needs=strict_needs)
 
 
 def validate_file(
     path: str | Path,
     *,
     module_root: str | Path | None = None,
+    strict_needs: bool = False,
 ) -> TypeCheckResult:
     source_path = Path(path)
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
-    return check_program(program)
+    return check_program(program, strict_needs=strict_needs)
 
 
-def validate_source_with_summary(source: str) -> ValidationSummary:
+def validate_source_with_summary(
+    source: str, *, strict_needs: bool = False
+) -> ValidationSummary:
     program = parse_source(source)
     program = _resolve_program_modules(program, None, None)
-    type_info = check_program(program)
+    type_info = check_program(program, strict_needs=strict_needs)
     ir_program = ir.lower_program(program, type_info.expression_types)
     resolved_libraries: list[ResolvedLibrarySummary] = []
     for using in program.usings:
@@ -153,13 +159,14 @@ def validate_file_with_summary(
     path: str | Path,
     *,
     module_root: str | Path | None = None,
+    strict_needs: bool = False,
 ) -> ValidationSummary:
     source_path = Path(path)
     source = source_path.read_text(encoding="utf-8")
     program = parse_source(source)
     program = _resolve_program_modules(program, source_path, module_root)
     program = _resolve_program_dictionary_aliases(program, source_path)
-    type_info = check_program(program)
+    type_info = check_program(program, strict_needs=strict_needs)
     ir_program = ir.lower_program(program, type_info.expression_types)
     resolved_libraries: list[ResolvedLibrarySummary] = []
     for using in program.usings:

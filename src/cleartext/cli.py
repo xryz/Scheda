@@ -182,6 +182,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Output check results as JSON.",
     )
+    check_parser.add_argument(
+        "--strict-needs",
+        action="store_true",
+        help="Require Needs declarations for any capability-bearing library calls in functions.",
+    )
 
     validate_parser = subcommands.add_parser(
         "validate",
@@ -208,6 +213,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--check-deps",
         action="store_true",
         help="Report missing declared schema dependencies for referenced libraries.",
+    )
+    validate_parser.add_argument(
+        "--strict-needs",
+        action="store_true",
+        help="Require Needs declarations for any capability-bearing library calls in functions.",
     )
 
     libraries_parser = subcommands.add_parser(
@@ -631,14 +641,20 @@ def main(argv: list[str] | None = None) -> int:
             args.module_root,
         )
     if args.command == "check":
-        return _check_command(path=args.path, use_cache=args.cache, as_json=args.json)
+        return _check_command(
+            path=args.path,
+            use_cache=args.cache,
+            as_json=args.json,
+            strict_needs=args.strict_needs,
+        )
     if args.command == "validate":
         return _validate_command(
             args.path,
-            as_json=args.json,
-            json_errors=args.json_errors,
-            strict_warnings=args.strict_warnings,
-            check_deps=args.check_deps,
+            args.json,
+            args.json_errors,
+            args.strict_warnings,
+            args.check_deps,
+            strict_needs=args.strict_needs,
         )
     if args.command == "libraries":
         return _libraries_command(
@@ -2007,7 +2023,9 @@ def _transpile_python_command(
     return 0
 
 
-def _check_command(*, path: Path, use_cache: bool, as_json: bool) -> int:
+def _check_command(
+    *, path: Path, use_cache: bool, as_json: bool, strict_needs: bool = False
+) -> int:
     root = path
     if not root.exists() or not root.is_dir():
         print(f"Path is not a directory: {root}", file=sys.stderr)
@@ -2031,6 +2049,7 @@ def _check_command(*, path: Path, use_cache: bool, as_json: bool) -> int:
                 compiler=compiler_hash,
                 manifest_hash=manifest_hash,
                 relative=relative,
+                strict_needs=strict_needs,
             )
             cached = cache.load_validation_outcome(cache_key)
             if cached is not None:
@@ -2044,7 +2063,7 @@ def _check_command(*, path: Path, use_cache: bool, as_json: bool) -> int:
                 results.append(hit)
                 continue
         try:
-            summary = validate_file_with_summary(source_path)
+            summary = validate_file_with_summary(source_path, strict_needs=strict_needs)
             outcome: dict[str, object] = {
                 "path": relative,
                 "ok": True,
@@ -2098,13 +2117,14 @@ def _validate_command(
     json_errors: bool,
     strict_warnings: bool,
     check_deps: bool = False,
+    strict_needs: bool = False,
 ) -> int:
     try:
         source = path.read_text(encoding="utf-8")
-        if as_json or strict_warnings or check_deps:
-            summary = validate_file_with_summary(path)
+        if as_json or strict_warnings or check_deps or strict_needs:
+            summary = validate_file_with_summary(path, strict_needs=strict_needs)
         else:
-            validate_file(path)
+            validate_file(path, strict_needs=strict_needs)
             summary = None
         dependency_issues = _collect_dependency_issues(summary) if check_deps else []
         has_warnings = summary is not None and bool(summary.warnings)
