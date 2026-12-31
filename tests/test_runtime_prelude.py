@@ -1,8 +1,8 @@
 """The generated main is thin and imports the shared runtime prelude."""
 from __future__ import annotations
 
-from cleartext.compiler import compile_source
 from cleartext import runtime
+from cleartext.compiler import compile_source
 
 
 def test_compile_source_emits_thin_main_importing_runtime() -> None:

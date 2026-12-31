@@ -32,6 +32,7 @@ def build_runtime_source() -> str:
     for imp in sorted(set(stdlib.python_imports)):
         lines.append(imp)
     lines.append("")
+    lines.append("")
     for helper in list(PythonBackend._CORE_HELPERS.values()):
         lines.extend(helper)
         lines.append("")

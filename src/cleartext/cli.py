@@ -12,9 +12,6 @@ import tempfile
 from pathlib import Path
 
 from cleartext import cache, ir
-from cleartext.manifest import COMPILER_MANIFEST
-from cleartext.property import PROPERTY_SCHEMA, run_properties
-from cleartext.toolchain import ToolchainInstallError, install_toolchain
 from cleartext.compiler import (
     compile_file,
     lower_file_to_ir,
@@ -29,12 +26,14 @@ from cleartext.libraries import (
     list_libraries,
     list_library_load_errors,
 )
+from cleartext.manifest import COMPILER_MANIFEST
 from cleartext.packages import (
     DictionaryAlias,
     load_packages_aliases,
     load_packages_config,
     serialize_packages_config,
 )
+from cleartext.property import run_properties
 from cleartext.stubgen import generate_module_stub, render_stub_toml, write_stub_toml
 from cleartext.symbol_map import (
     build_map,
@@ -44,6 +43,7 @@ from cleartext.symbol_map import (
     render_map,
     render_symbol,
 )
+from cleartext.toolchain import ToolchainInstallError, install_toolchain
 from cleartext.transpile_python import transpile_python_source
 
 JSON_SCHEMA_VERSION = "1"

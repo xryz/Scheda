@@ -24,7 +24,6 @@ class ToolchainInstallError(RuntimeError):
 
 
 def _expected_hash(checksums_path: Path, filename: str) -> str:
-    pattern = f" {filename}"
     for line in checksums_path.read_text(encoding="utf-8", errors="replace").splitlines():
         stripped = line.strip()
         if not stripped:

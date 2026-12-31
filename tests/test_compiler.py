@@ -4839,7 +4839,7 @@ def test_repeat_while_zero_iterations_and_type_error() -> None:
     exec(python, namespace)
     assert namespace["done"](0) == 0
     assert namespace["done"](3) == 0
-    with pytest.raises(Exception):
+    with pytest.raises(ClearTextError):
         compile_source(
             "using core.\n\n"
             "To bad:\n"
@@ -4848,7 +4848,7 @@ def test_repeat_while_zero_iterations_and_type_error() -> None:
             "    Set n to n minus 1.\n"
             "  return n.\n"
         )
-    with pytest.raises(Exception):
+    with pytest.raises(ClearTextError):
         compile_source(
             "using core.\n\n"
             "To loose:\n"

@@ -1,9 +1,9 @@
 """Function-level `Needs` capability declaration tests."""
 from __future__ import annotations
 
-import pytest
-
 from pathlib import Path
+
+import pytest
 
 from cleartext import ast_nodes as nodes
 from cleartext.compiler import compile_source

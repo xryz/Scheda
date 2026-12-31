@@ -2897,9 +2897,10 @@ def test_transpile_python_source_lowers_try_except_finally() -> None:
 
 
 def test_transpile_python_source_checks_exception_types_with_isinstance() -> None:
-    from cleartext.compiler import compile_source
     import json
     import re
+
+    from cleartext.compiler import compile_source
 
     source = (
         "import json\n"
@@ -5834,9 +5835,9 @@ def test_transpile_python_source_lowers_path_attributes_and_reflags() -> None:
 
 
 def test_transpile_python_source_lowers_path_statement_methods_and_astuple() -> None:
-    from cleartext.compiler import compile_source
     import tempfile
-    from pathlib import Path
+
+    from cleartext.compiler import compile_source
 
     source = (
         "from pathlib import Path\n"
@@ -6064,9 +6065,10 @@ def test_transpile_python_source_lowers_nested_and_multiple_assignment_targets()
 
 
 def test_transpile_python_source_supports_sys_stdin_surface() -> None:
-    from cleartext.compiler import compile_source
     import io
     import sys
+
+    from cleartext.compiler import compile_source
 
     source = (
         "import sys\n"
@@ -6102,9 +6104,10 @@ def test_transpile_python_source_supports_sys_stdin_surface() -> None:
 
 
 def test_transpile_python_source_lowers_extended_print_arguments() -> None:
-    from cleartext.compiler import compile_source
     import contextlib
     import io
+
+    from cleartext.compiler import compile_source
 
     source = (
         "import sys\n"
@@ -6139,10 +6142,11 @@ def test_transpile_python_source_lowers_extended_print_arguments() -> None:
 
 
 def test_transpile_python_source_lowers_with_item_expressions_and_suppress() -> None:
-    from cleartext.compiler import compile_source
     import contextlib  # noqa: F401
     import io
     import types
+
+    from cleartext.compiler import compile_source
 
     source = (
         "import contextlib\n"
@@ -6853,6 +6857,7 @@ def test_transpile_python_source_lowers_module_qualified_dataclass_field() -> No
 def test_transpile_python_source_supports_numpy_dynamic_module_attributes() -> None:
     import sys
     import types
+
     from cleartext.compiler import compile_source
 
     fake_numpy = types.ModuleType("numpy")
@@ -6923,6 +6928,7 @@ def test_transpile_python_source_lowers_dataclass_lambda_default_factories() -> 
 
 def test_transpile_python_source_lowers_dynamic_env_and_attribute_slice_targets() -> None:
     import os
+
     from cleartext.compiler import compile_source
 
     source = (
@@ -6954,6 +6960,7 @@ def test_transpile_python_source_lowers_dynamic_env_and_attribute_slice_targets(
 def test_transpile_python_source_supports_expanded_dynamic_modules_and_bases() -> None:
     import sys
     import types
+
     from cleartext.compiler import compile_source
 
     fake_package = types.ModuleType("darwinian_evolver")
@@ -7114,6 +7121,7 @@ def test_transpile_python_source_lowers_positional_only_method_parameters() -> N
 def test_transpile_python_source_supports_dotted_dynamic_project_imports() -> None:
     import sys
     import types
+
     from cleartext.compiler import compile_source
 
     fake_pm = types.ModuleType("pm")
@@ -7215,8 +7223,8 @@ def test_transpile_python_source_lowers_dynamic_class_bases_and_typing_field_def
 
 
 def test_transpile_python_source_lowers_attribute_class_bases() -> None:
+
     from cleartext.compiler import compile_source
-    import logging
 
     source = (
         "import logging\n"
@@ -7236,6 +7244,7 @@ def test_transpile_python_source_lowers_attribute_class_bases() -> None:
 def test_transpile_python_source_supports_dingtalk_dynamic_imports_and_conditional_base() -> None:
     import sys
     import types
+
     from cleartext.compiler import compile_source
 
     fake_stream = types.ModuleType("dingtalk_stream")
@@ -7347,7 +7356,6 @@ def test_transpile_python_source_lowers_callable_divmod_and_single_arg_max_min()
 
 
 def test_transpile_python_source_lowers_compile_helpers_class_properties_and_defaults() -> None:
-    import sys
     from cleartext.compiler import compile_source
 
     source = (
@@ -7486,11 +7494,8 @@ def test_transpile_python_source_lowers_bytes_join() -> None:
 
 
 def test_transpile_python_source_lowers_walrus_comparisons_and_collection_helpers() -> None:
-    import tempfile
-    from pathlib import Path
     from cleartext.compiler import compile_source
     from cleartext.transpile_python import transpile_python_source as transpile
-    from cleartext.compiler import compile_file
 
     source = (
         "def run():\n"
@@ -7929,8 +7934,9 @@ def test_transpile_python_imported_signatures_do_not_pollute_local_scopes(
 
 
 def test_transpile_python_source_renders_typing_any_as_runtime_value() -> None:
-    from cleartext.compiler import compile_source
     import typing
+
+    from cleartext.compiler import compile_source
 
     source = (
         "from typing import Any\n"

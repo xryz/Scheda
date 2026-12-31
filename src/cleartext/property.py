@@ -9,7 +9,6 @@ A seeded failure prints a `ctp1_<seed>_<pathhex>` token so the exact file can be
 from __future__ import annotations
 
 import hashlib
-import json
 import random
 from pathlib import Path
 

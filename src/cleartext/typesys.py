@@ -360,9 +360,12 @@ class TypeChecker:
                 inherited_method = inherited_methods.get(method.name)
                 if (inherited_method is not None
                         and list(inherited_method.parameter_types) != method_types):
+                    inherited_owner = inherited_method_base.get(
+                        method.name, base_names[0] if base_names else base_name
+                    )
                     raise type_error(
                         f"Method `{method.name}` in class `{class_name}` must match "
-                        f"the signature of `{inherited_method_base.get(method.name, base_names[0] if base_names else base_name)}.{method.name}`.",
+                        f"the signature of `{inherited_owner}.{method.name}`.",
                         method.span,
                     )
                 methods[method.name] = FunctionSignature(

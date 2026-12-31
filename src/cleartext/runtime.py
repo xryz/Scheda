@@ -59,6 +59,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
+
 def range_numbers(start, end):
     return range(int(start), int(end) + 1)
 

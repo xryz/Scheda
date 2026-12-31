@@ -84,7 +84,7 @@ def build_notes(version: str, changelog: str) -> str:
         "sha256sum -c SHA256SUMS.txt",
         "```",
         "",
-        f"Generated {datetime.datetime.now(datetime.timezone.utc).date().isoformat()} by scripts/make_release_notes.py.",
+        f"Generated {datetime.datetime.now(datetime.UTC).date().isoformat()} by scripts/make_release_notes.py.",
         "",
     ]
     return "\n".join(header)

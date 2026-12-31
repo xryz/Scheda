@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
-import dataclasses
-from dataclasses import asdict, dataclass, fields as dataclass_fields, replace
+from dataclasses import asdict, dataclass, replace
 from dataclasses import field as dataclass_field
+from dataclasses import fields as dataclass_fields
 from pathlib import Path
 
 from cleartext import ast_nodes as nodes

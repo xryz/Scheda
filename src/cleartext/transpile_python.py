@@ -7,6 +7,7 @@ import string
 from dataclasses import dataclass
 from pathlib import Path
 
+
 def _json_string_literal(value: str) -> str:
     rendered = json.dumps(value, ensure_ascii=False)
     return (
@@ -151,7 +152,8 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "modal", "snowballstemmer", "mistralai", "faster_whisper", "piper", "elevenlabs", "cairosvg", "svglib",
     "pyopen_wakeword", "pvporcupine",
     "compression", "sandbox", "parallel", "hermes_undo", "authority_controls_peer", "authority_clarify_peer", "pm", "tui_gateway",
-    "_thread", "socketserver", "dingtalk_stream", "alibabacloud_dingtalk", "alibabacloud_tea_openapi", "alibabacloud_tea_util", "concurrent_log_handler",
+    "_thread", "socketserver", "dingtalk_stream", "alibabacloud_dingtalk",
+    "alibabacloud_tea_openapi", "alibabacloud_tea_util", "concurrent_log_handler",
 })
 
 _MODULE_ALIASES: dict[str, str] = {}
@@ -2439,13 +2441,16 @@ def _hoist_branch_functions(tree: ast.Module) -> None:
                 hoisted_def = copy.deepcopy(statement)
                 hoisted_def.name = hoisted_name
 
+                source_name = statement.name
+                target_name = hoisted_name
+
                 class _SelfReferenceRenamer(ast.NodeTransformer):
                     def visit_Name(self, node: ast.Name) -> ast.expr:
                         if (
-                            node.id == statement.name
+                            node.id == source_name  # noqa: B023
                             and isinstance(node.ctx, ast.Load)
                         ):
-                            return ast.Name(id=hoisted_name, ctx=ast.Load())
+                            return ast.Name(id=target_name, ctx=ast.Load())  # noqa: B023
                         return node
 
                 _SelfReferenceRenamer().visit(hoisted_def)
@@ -2562,13 +2567,15 @@ def _hoist_class_staticmethod_aliases(tree: ast.Module) -> None:
                     alias_def.decorator_list = []
                     module_aliases.append(alias_def)
                     break
+        alias_lookup = alias_map
+
         class _StaticAliasRenamer(ast.NodeTransformer):
             def visit_Name(self, node: ast.Name) -> ast.expr:
                 if (
                     isinstance(node.ctx, ast.Load)
-                    and node.id in alias_map
+                    and node.id in alias_lookup  # noqa: B023
                 ):
-                    return ast.Name(id=alias_map[node.id], ctx=ast.Load())
+                    return ast.Name(id=alias_lookup[node.id], ctx=ast.Load())  # noqa: B023
                 return node
 
         for child in class_node.body:
@@ -4643,7 +4650,6 @@ def _render_class_statement(
         )
         return None
     base_name: str | None = None
-    base_expression_text: str | None = None
     exception_base_name: str | None = None
     base_names: list[str] = []
     base_expression_texts: list[str] = []
@@ -4689,8 +4695,6 @@ def _render_class_statement(
         ordered_base_texts.append(rendered_base)
     if base_names:
         base_name = base_names[0]
-    if base_expression_texts:
-        base_expression_text = base_expression_texts[0]
     if exception_base_name is not None:
         for child in statement.body:
             if isinstance(child, ast.FunctionDef) and child.name == "message":
@@ -10958,8 +10962,6 @@ def _render_expression(
                 )
             if function_id == "locals" and not expression.args and not expression.keywords:
                 return "current locals"
-            if function_id == "locals" and not expression.args and not expression.keywords:
-                return prelude, "current locals"
             if (function_id in _TYPING_CAST_NAMES
                     or (function_id == "cast"
                         and function_id not in _PARAMETER_NAMES
@@ -11206,50 +11208,6 @@ def _render_expression(
                         return None
                     global_arguments.append(rendered_argument)
                 return (
-                    "call global function using "
-                    + json.dumps(function_id)
-                    + " and ["
-                    + ", ".join(global_arguments)
-                    + "]"
-                )
-            if (_is_unresolved_global_call(function_id, local_function_signatures)
-                    and not expression.keywords
-                    and not any(isinstance(argument, ast.Starred)
-                                for argument in expression.args)):
-                if any(isinstance(argument, ast.Starred) for argument in expression.args):
-                    return None
-                global_arguments = []
-                for global_index, argument in enumerate(expression.args):
-                    lowered_argument = _render_expression_with_prelude(
-                        statement=statement, expression=argument, prefix=prefix,
-                        indent=indent, in_function=in_function,
-                        local_function_signatures=local_function_signatures,
-                    )
-                    if lowered_argument is None:
-                        return None
-                    argument_prelude, argument_text = lowered_argument
-                    prelude.extend(argument_prelude)
-                    argument_temp = f"__ct_arg_{line}_{col}_{global_index}"
-                    prelude.append(f"{prefix}Set {argument_temp} to {argument_text}.")
-                    global_arguments.append(argument_temp)
-                if expression.keywords:
-                    global_options = _render_prelude_options_map(
-                        statement=statement, keywords=expression.keywords,
-                        prefix=prefix, indent=indent, in_function=in_function,
-                        local_function_signatures=local_function_signatures,
-                        prelude=prelude, line=line, col=col, temp_prefix="gkw",
-                    )
-                    if global_options is None:
-                        return None
-                    return prelude, (
-                        "call global function options using "
-                        + json.dumps(function_id)
-                        + " and ["
-                        + ", ".join(global_arguments)
-                        + "] and "
-                        + global_options
-                    )
-                return prelude, (
                     "call global function using "
                     + json.dumps(function_id)
                     + " and ["
@@ -15383,7 +15341,7 @@ def _render_expression_with_prelude(
                                         )
                                         defaults_temps: list[str] = []
                                         defaults_ok = True
-                                        for default_index, kwonly_name in enumerate(kwonly_names):
+                                        for _, kwonly_name in enumerate(kwonly_names):
                                             lowered_default = _render_expression_with_prelude(
                                                 statement=statement,
                                                 expression=kwonly_defaults[kwonly_name],
@@ -16618,7 +16576,7 @@ def _str_format_to_joined_str(call: ast.Call) -> ast.JoinedStr | None:
     return joined
 
 
-def _string_formatter() -> "string.Formatter":
+def _string_formatter() -> string.Formatter:
     return string.Formatter()
 
 
@@ -16638,7 +16596,11 @@ def _is_unresolved_global_call(
         return False
     if name in _ACTIVE_PARAMETER_NAMES or name in _ASSIGNED_NAMES:
         return False
-    if name in {"print", "isinstance", "range", "len", "str", "int", "list", "dict", "set", "tuple", "bool", "float", "min", "max", "sum", "any", "all", "sorted", "reversed", "enumerate", "zip", "open", "super", "type", "object"}:
+    if name in {
+        "print", "isinstance", "range", "len", "str", "int", "list", "dict", "set",
+        "tuple", "bool", "float", "min", "max", "sum", "any", "all", "sorted",
+        "reversed", "enumerate", "zip", "open", "super", "type", "object",
+    }:
         return False
     return True
 
@@ -17823,7 +17785,7 @@ def _rename_cleartext_identifier(text: str, old: str, new: str) -> str:
                 elif character == "'":
                     pieces.append(pattern.sub(new, body[segment_start:cursor + 1]))
                     segment_start = cursor + 1
-                    single_end = c = cursor + 1
+                    c = cursor + 1
                     while c < len(body):
                         if body[c] == "'" and body[c - 1] != "\\":
                             break
