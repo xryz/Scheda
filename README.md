@@ -28,11 +28,11 @@ software environment (`bench/environment.json`, `environments/Dockerfile`), flak
 environments, and a runnable paper (`PAPER.md`). Public release is gated on living internal
 usage, not on example counts alone.
 
-Install from a GitHub release (after the public repository exists, run from the release assets):
+Install from a GitHub release:
 
 ```sh
-curl -fsSLO https://github.com/<owner>/<repo>/releases/latest/download/install.sh
-sh install.sh --repo <owner>/<repo> --version 0.7.0b1
+curl -fsSLO https://github.com/xryz/Scheda/releases/latest/download/install.sh
+sh install.sh --repo xryz/Scheda --version 0.7.0b1
 # or from a checkout:
 sh scripts/install.sh --archive dist/scheda-0.7.0b1-py3-none-any.whl --checksums dist/SHA256SUMS.txt
 ```
@@ -42,6 +42,8 @@ The installer verifies the wheel SHA-256 fail-closed before creating an isolated
 
 Start here:
 
+- Proof surface: `docs/proof.md`
+- Launch note: `docs/launch.md`
 - Standard beta contract: `docs/public-beta-standard-dialect.md`
 - Compiler map: `docs/compiler-architecture.md`
 - IR identity contract: `docs/ir-identity-contract.md`

@@ -1,0 +1,62 @@
+{
+ "root": "/opt/hermes-agent",
+ "mode": "project",
+ "files": 2935,
+ "clean": 2928,
+ "compile_ok": 738,
+ "compile_failures": [
+  {
+   "file": "hermes_cli/browser_runtime.py",
+   "error": "Cyclic project module import is not supported in transpile subset: pm.paths -> pm.environments -> pm.paths."
+  },
+  {
+   "file": "hermes_cli/telegram_managed_bot.py",
+   "error": "Cyclic project module import is not supported in transpile subset: pm.extras -> pm.client -> pm.extras."
+  },
+  {
+   "file": "plugins/disk-cleanup/__init__.py",
+   "error": "Cyclic project module import is not supported in transpile subset: hermes_constants -> hermes_dir_acl -> hermes_constants."
+  },
+  {
+   "file": "plugins/platforms/qqbot/onboard.py",
+   "error": "Cyclic project module import is not supported in transpile subset: pm.extras -> pm.client -> pm.extras."
+  },
+  {
+   "file": "scripts/build/icon_environment.py",
+   "error": "Cyclic project module import is not supported in transpile subset: pm.client -> pm.install -> pm.extras -> pm.client."
+  },
+  {
+   "file": "scripts/termux/build_wheels.py",
+   "error": "Cyclic project module import is not supported in transpile subset: pm.client -> pm.install -> pm.extras -> pm.client."
+  },
+  {
+   "file": "skills/productivity/google-workspace/scripts/google_api.py",
+   "error": "Cyclic project module import is not supported in transpile subset: hermes_constants -> hermes_dir_acl -> hermes_constants."
+  },
+  {
+   "file": "skills/productivity/google-workspace/scripts/gws_bridge.py",
+   "error": "Cyclic project module import is not supported in transpile subset: hermes_constants -> hermes_dir_acl -> hermes_constants."
+  },
+  {
+   "file": "skills/productivity/google-workspace/scripts/setup.py",
+   "error": "Cyclic project module import is not supported in transpile subset: pm.client -> pm.extras -> pm.client."
+  },
+  {
+   "file": "skills/research/grounded-citations/scripts/sources.py",
+   "error": "Cyclic project module import is not supported in transpile subset: hermes_constants -> hermes_dir_acl -> hermes_constants."
+  },
+  {
+   "file": "tools/mcp_tool_node_abi.py",
+   "error": "Cyclic project module import is not supported in transpile subset: pm.paths -> pm.environments -> pm.paths."
+  }
+ ],
+ "compile_failure_count": 11,
+ "skipped_module_findings": 0,
+ "skipped_large_closure": 2179,
+ "parse_errors": 0,
+ "findings": 8,
+ "messages": {
+  "Call expression statement is not in the supported Python subset.": 8
+ },
+ "seconds": 704.4
+}
