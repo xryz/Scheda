@@ -14,6 +14,10 @@ Development history: this project started with Codex as a compiler engineering c
 Status: **pre-alpha** (`v0.7.0-beta.1` / `0.7.0b1`, contributor-first). Public release uses GitHub
 tags and releases; release policy is in `docs/release-plan.md`.
 
+## Support Scheda
+
+If Scheda is useful to you, you can leave a tip on Ko-fi: <https://ko-fi.com/kris690383>.
+
 ## Living evidence
 
 Scheda is used daily inside the Bionic Jarvis cabinet. The internal tools repository
