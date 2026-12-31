@@ -1,0 +1,33 @@
+name = "cad"
+namespace = "scheda.cad"
+version = "0.1.0"
+description = "Semantic Scheda vocabulary for simple CADQuery/FreeCAD-style solid modeling experiments."
+reading_level = "technical literacy with basic 3D geometry"
+assumed_knowledge = ["box", "hole", "STEP file"]
+domain_knowledge = ["CADQuery", "FreeCAD"]
+requires = ["cadquery"]
+python_imports = ["import pathlib", "import cadquery as cq"]
+
+[[functions]]
+source_name = "make box model"
+symbol_name = "cad.make_box_model"
+parameter_names = ["width", "depth", "height"]
+parameter_types = ["number", "number", "number"]
+return_type = "object"
+python_expression = 'cq.Workplane("XY").box(float({arg0}), float({arg1}), float({arg2}))'
+
+[[functions]]
+source_name = "add center hole"
+symbol_name = "cad.add_center_hole"
+parameter_names = ["model", "diameter"]
+parameter_types = ["object", "number"]
+return_type = "object"
+python_expression = '{arg0}.faces(">Z").workplane().hole(float({arg1}))'
+
+[[functions]]
+source_name = "save cad model as step"
+symbol_name = "cad.save_cad_model_as_step"
+capabilities = ["filesystem"]
+parameter_types = ["object", "string"]
+return_type = "string"
+python_expression = '(lambda target: (target.parent.mkdir(parents=True, exist_ok=True), cq.exporters.export({arg0}, str(target)), str(target))[-1])(pathlib.Path({arg1}))'

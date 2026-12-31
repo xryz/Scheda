@@ -1,9 +1,9 @@
-"""`cleartext new` tests."""
+"""`scheda new` tests."""
 from __future__ import annotations
 
 from pathlib import Path
 
-from cleartext.cli import main
+from scheda.cli import main
 
 
 def test_new_creates_runnable_project(tmp_path: Path, monkeypatch, capfd) -> None:

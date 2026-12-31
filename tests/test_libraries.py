@@ -1,8 +1,8 @@
 import pytest
 
-import cleartext.libraries as libraries
-from cleartext.libraries import REGISTRY, get_library
-from cleartext.libraries.contracts import FunctionContract, LibraryContract
+import scheda.libraries as libraries
+from scheda.libraries import REGISTRY, get_library
+from scheda.libraries.contracts import FunctionContract, LibraryContract
 
 
 def test_validate_contract_collisions_rejects_duplicate_source_name_in_library() -> None:
@@ -41,7 +41,7 @@ def test_registry_loads_schema_defined_libraries() -> None:
 def test_core_schema_exposes_iterable_function_contract() -> None:
     core = get_library("core")
     assert core is not None
-    assert core.namespace == "cleartext.core"
+    assert core.namespace == "scheda.core"
     assert core.version == "1.0.0"
     assert any(
         function.source_name == "range numbers" and function.return_type == "iterable[number]"
@@ -307,7 +307,7 @@ def test_parse_library_contract_rejects_invalid_version() -> None:
         libraries._parse_library_contract(
             {
                 "name": "demo",
-                "namespace": "cleartext.demo",
+                "namespace": "scheda.demo",
                 "version": "v1",
                 "description": "Demo contract",
                 "python_imports": [],
@@ -323,13 +323,13 @@ def test_validate_contract_collisions_rejects_duplicate_namespace_version() -> N
     libraries._LIBRARY_IDENTITY_OWNERS.clear()
     first = LibraryContract(
         name="first",
-        namespace="cleartext.shared",
+        namespace="scheda.shared",
         version="1.0.0",
         description="desc",
     )
     second = LibraryContract(
         name="second",
-        namespace="cleartext.shared",
+        namespace="scheda.shared",
         version="1.0.0",
         description="desc",
     )

@@ -63,7 +63,7 @@ def test_release_workflow_builds_from_tag() -> None:
 
 
 def test_installer_rejects_bad_checksum(tmp_path: Path) -> None:
-    archive = tmp_path / "cleartext-0.7.0b1-py3-none-any.whl"
+    archive = tmp_path / "scheda-0.7.0b1-py3-none-any.whl"
     archive.write_bytes(b"not a real wheel")
     checksums = tmp_path / "SHA256SUMS.txt"
     checksums.write_text(

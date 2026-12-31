@@ -1,11 +1,11 @@
-# Contributing to ClearText
+# Contributing to Scheda
 
 Thanks for contributing. Public beta is contributor-first, and we optimize for deterministic behavior, clear diagnostics, and stable Standard syntax.
 
 ## Development setup
 
 1. Run `.\setup.ps1`.
-2. Open an activated shell with `.\run.ps1 -EnvName cleartext-py312 -UseVenv`.
+2. Open an activated shell with `.\run.ps1 -EnvName scheda-py312 -UseVenv`.
 3. Run checks before opening a PR:
    - `uv run pytest -q`
    - `uv run ruff check .`
@@ -20,7 +20,7 @@ Thanks for contributing. Public beta is contributor-first, and we optimize for d
 
 ## Library contract changes
 
-When editing schemas under `src/cleartext/libraries/schemas/`:
+When editing schemas under `src/scheda/libraries/schemas/`:
 
 - Preserve stable `source_name` and `symbol_name` unless intentionally changing the public contract.
 - Keep `parameter_types`, defaults, and return types explicit.
@@ -53,7 +53,7 @@ Examples are part of the product surface.
 
 ## Licence and sign-off
 
-ClearText is licensed under the Apache License, Version 2.0 (see `LICENSE`). By submitting a pull
+Scheda is licensed under the Apache License, Version 2.0 (see `LICENSE`). By submitting a pull
 request you agree that your contribution is licensed under those terms, and you certify it as your
 own work — sign off each commit with `git commit -s` (Developer Certificate of Origin,
 https://developercertificate.org).

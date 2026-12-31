@@ -1,4 +1,4 @@
-# ClearText Roadmap
+# Scheda Roadmap
 
 This roadmap is scoped for public beta and early hardening.
 
@@ -6,7 +6,7 @@ This roadmap is scoped for public beta and early hardening.
 
 Focus:
 
-- Keep Standard ClearText syntax stable.
+- Keep Standard Scheda syntax stable.
 - Improve contributor throughput and diagnostics quality.
 - Preserve deterministic compiler and CLI behavior.
 
@@ -47,7 +47,7 @@ Focus:
 
 Internal adoption gate (recorded 2026-12-24):
 
-- Real internal ClearText tools run daily in the cabinet (`cleartext-tools`) before public release.
+- Real internal Scheda tools run daily in the cabinet (`scheda-tools`) before public release.
 - Reproducible measurements and a runnable paper per tool: source size, compile/recompile time,
   start-to-usable time, memory, idle CPU, run time, pinned software stack and recorded system config.
 - Compiler gaps exposed by internal tools become the next release's backlog; the fix loop is the

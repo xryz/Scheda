@@ -1,5 +1,5 @@
 using io.
-using cleartext.demo@1.0.0.
+using scheda.demo@1.0.0.
 
 Set default_latency to format latency using 12.8.
 Set seconds_latency to format latency using unit as "s" and value as 0.45.

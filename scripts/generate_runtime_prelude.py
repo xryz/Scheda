@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate src/cleartext/runtime.py from the compiler helpers and stdlib schema.
+"""Regenerate src/scheda/runtime.py from the compiler helpers and stdlib schema.
 
 Usage:
   .venv/bin/python scripts/generate_runtime_prelude.py
@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from cleartext.compiler import PythonBackend  # noqa: E402
-from cleartext.libraries import get_library  # noqa: E402
+from scheda.compiler import PythonBackend  # noqa: E402
+from scheda.libraries import get_library  # noqa: E402
 
 
 def build_runtime_source() -> str:
@@ -25,8 +25,8 @@ def build_runtime_source() -> str:
     if stdlib is None:
         raise RuntimeError("stdlib library contract is not available")
     lines = [
-        "# ClearText shared runtime prelude. Generated from the stdlib schema and core helpers.",
-        "# Imported by generated main files via: from cleartext.runtime import *",
+        "# Scheda shared runtime prelude. Generated from the stdlib schema and core helpers.",
+        "# Imported by generated main files via: from scheda.runtime import *",
         "",
     ]
     for imp in sorted(set(stdlib.python_imports)):
@@ -69,7 +69,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    target = ROOT / "src" / "cleartext" / "runtime.py"
+    target = ROOT / "src" / "scheda" / "runtime.py"
     source = build_runtime_source()
     current = target.read_text(encoding="utf-8")
     if args.check:

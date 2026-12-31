@@ -1,6 +1,6 @@
-# ClearText interop TODO goals
+# Scheda interop TODO goals
 
-This branch adds practical curated Python interop examples for the standard library, NumPy/Pandas/SciPy, NiceGUI, and p5.py. The goal is to make those examples compile from ClearText vocabulary and schema data instead of helper Python modules that hide unsupported language features.
+This branch adds practical curated Python interop examples for the standard library, NumPy/Pandas/SciPy, NiceGUI, and p5.py. The goal is to make those examples compile from Scheda vocabulary and schema data instead of helper Python modules that hide unsupported language features.
 
 Canonical RC tracking board: `docs/v1-rc-workboard.md`.
 
@@ -11,9 +11,9 @@ Canonical RC tracking board: `docs/v1-rc-workboard.md`.
 - [x] Serial safety policies include capability + allowlist + trust profile + rate-limit + audit hooks.
   Evidence: `test_compiles_serial_trust_profile_guarded_send_call` and `test_compiles_serial_rate_limit_and_audit_flow` in `tests/test_compiler.py`.
 - [x] Error boundary and fallback model exists for interop calls.
-  Evidence: `test_compiles_try_otherwise_statement` and generated `_cleartext_interop_guard` assertions in compiler tests.
+  Evidence: `test_compiles_try_otherwise_statement` and generated `_scheda_interop_guard` assertions in compiler tests.
 - [x] Schema discoverability and diagnostics paths are present.
-  Evidence: tests for `cleartext search-functions`, `cleartext libraries --check-deps`, and `cleartext run-examples` in `tests/test_compiler.py`.
+  Evidence: tests for `scheda search-functions`, `scheda libraries --check-deps`, and `scheda run-examples` in `tests/test_compiler.py`.
 - [x] Entrypoint/export and callback wiring for app-style examples is present.
   Evidence: `test_compile_file_entrypoint_export_uses_first_export`, `test_compiles_flask_callback_route_with_explicit_callback_reference`, parser callback-reference tests.
 - [x] Current regression suite is green after these interop additions.
@@ -31,7 +31,7 @@ Blocker closure checklists, approved RC signatures, implementation runbooks, com
 - Scalar values: `number`, `integer`, `float`, `string`, `boolean`, and `unknown`.
 - Iterable contracts such as `iterable[string]` for `Repeat for each ...` loops.
 - Schema-level `python_expression` templates for semantic vocabulary that needs object construction, method calls, generators, or formatting.
-- Stub generation with `cleartext generate-stub --module ...`, best for simple module-level functions with inspectable signatures.
+- Stub generation with `scheda generate-stub --module ...`, best for simple module-level functions with inspectable signatures.
 
 ## Added examples
 
@@ -81,7 +81,7 @@ Blocker closure checklists, approved RC signatures, implementation runbooks, com
 
 ### 1. Object values and method calls
 
-Many Python APIs are object-first: `Path(...).rglob(...)`, `DataFrame.mean()`, `ui.card()`, and p5/NiceGUI context managers. ClearText can now compile schema-owned expression templates for those operations and now exposes object property/method access, scoped lifetime blocks, and record-style object construction inside list literals. Remaining pressure is mostly around richer first-class object construction ergonomics for UI-heavy flows.
+Many Python APIs are object-first: `Path(...).rglob(...)`, `DataFrame.mean()`, `ui.card()`, and p5/NiceGUI context managers. Scheda can now compile schema-owned expression templates for those operations and now exposes object property/method access, scoped lifetime blocks, and record-style object construction inside list literals. Remaining pressure is mostly around richer first-class object construction ergonomics for UI-heavy flows.
 
 Needed features:
 
@@ -92,7 +92,7 @@ Needed features:
 
 ### 2. Native list/map/table literals
 
-ClearText now supports native list/map/record literal flows and direct map-field access for interop payload modeling.
+Scheda now supports native list/map/record literal flows and direct map-field access for interop payload modeling.
 
 Needed features:
 
@@ -108,7 +108,7 @@ Python libraries often rely on defaults and keyword-only parameters. The current
 Needed features:
 
 - Done: optional parameter metadata in library contracts (`required_parameter_count` and `default_arguments`).
-- Done: keyword argument call syntax in ClearText (`function using name as value`).
+- Done: keyword argument call syntax in Scheda (`function using name as value`).
 - Done: default value serialization in schemas for trailing optional arguments.
 
 ### 4. Better stubgen type mapping
@@ -130,18 +130,18 @@ Third-party examples should declare external package requirements in library sch
 Needed features:
 
 - Done: schema field for Python package dependencies (`requires = ["numpy", "pandas"]`).
-- Done: `cleartext validate --check-deps` reports missing declared dependencies for referenced libraries before runtime.
-- Done: `cleartext run-examples` skips examples that require missing declared dependencies.
+- Done: `scheda validate --check-deps` reports missing declared dependencies for referenced libraries before runtime.
+- Done: `scheda run-examples` skips examples that require missing declared dependencies.
 
 ### 6. Error handling
 
-Network requests, CSV parsing, Pandas reads, and UI startup can fail. ClearText currently relies on Python exceptions from generated output.
+Network requests, CSV parsing, Pandas reads, and UI startup can fail. Scheda currently relies on Python exceptions from generated output.
 
 Needed features:
 
 - Done: `Try` / `Otherwise` block syntax for explicit fallback control flow around potentially failing operations.
 - Done: standard result/error envelope type via schema-backed `result` helpers (`ok result`, `error result`, `result is ok`, `result value`, `result error`).
-- Done: generated interop error boundaries for schema `python_expression` calls (`_cleartext_interop_guard`) with contextual runtime failure messages.
+- Done: generated interop error boundaries for schema `python_expression` calls (`_scheda_interop_guard`) with contextual runtime failure messages.
 
 ### 7. Multi-file/module output
 
@@ -150,14 +150,14 @@ NiceGUI and p5 work better when user-defined functions can be wired to framework
 Needed features:
 
 - Done: explicit export declarations via `Export function name.` for module surfaces.
-- Done: generated module entrypoint control (`cleartext compile --entrypoint ...` or `--entrypoint-export`).
+- Done: generated module entrypoint control (`scheda compile --entrypoint ...` or `--entrypoint-export`).
 - Done: callback registration without helper-side global discovery via explicit callback references (`callback function name`) in route-registration contracts.
 
 ## Semantic vocabulary goals
 
 - Done: first-class `aliases` on schema functions so multiple readable phrases can resolve to one implementation symbol.
-- Done: `cleartext search-functions "<query>"` command that searches function `source_name`, `aliases`, and `symbol_name`.
+- Done: `scheda search-functions "<query>"` command that searches function `source_name`, `aliases`, and `symbol_name`.
 - Done: schema function contracts support `category`, `keywords`, and `concepts` for dynamic lookup and tooling search.
-- Done: generated grouped docs via `cleartext vocabulary --markdown` (with optional `--output`).
+- Done: generated grouped docs via `scheda vocabulary --markdown` (with optional `--output`).
 - Done: optional examples on schema entries for snippet/tooling display.
 - Done: search supports concepts and examples.

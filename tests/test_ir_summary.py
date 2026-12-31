@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cleartext.compiler import validate_file_with_summary
+from scheda.compiler import validate_file_with_summary
 
 
 def test_summary_handles_class_ir_nodes() -> None:

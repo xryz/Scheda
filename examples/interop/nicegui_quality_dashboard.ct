@@ -4,7 +4,7 @@ using scientific.
 using nicegui.
 
 Set path to "examples/data/quality.csv".
-Set title to page title using "ClearText Quality Dashboard".
+Set title to page title using "Scheda Quality Dashboard".
 Set mean_throughput to mean of csv column using path and "throughput".
 Set first_card to metric card using "Mean throughput" and mean_throughput and "parts/hour".
 Set load_score to sum linear space using 10 and 50 and 9.

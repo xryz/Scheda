@@ -1,17 +1,17 @@
-"""Incremental `cleartext check` tests."""
+"""Incremental `scheda check` tests."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from cleartext.cli import main
+from scheda.cli import main
 
 
 def test_check_incremental_cache_hits_and_invalidation(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
     cache_dir = tmp_path / "cache"
-    monkeypatch.setenv("CLEARTEXT_CACHE_DIR", str(cache_dir))
+    monkeypatch.setenv("SCHEDA_CACHE_DIR", str(cache_dir))
     project = tmp_path / "project"
     project.mkdir()
     good = project / "good.ct"

@@ -4,8 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from cleartext.cli import main
-from cleartext.property import make_replay_token, parse_replay_token
+from scheda.cli import main
+from scheda.property import make_replay_token, parse_replay_token
 
 
 def test_property_checks_pass_on_example(tmp_path: Path, capsys) -> None:

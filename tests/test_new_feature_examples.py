@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from cleartext.compiler import compile_source
+from scheda.compiler import compile_source
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = (

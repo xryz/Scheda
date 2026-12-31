@@ -1,9 +1,9 @@
-"""`cleartext run` tests: compile and execute a .ct file."""
+"""`scheda run` tests: compile and execute a .ct file."""
 from __future__ import annotations
 
 from pathlib import Path
 
-from cleartext.cli import main
+from scheda.cli import main
 
 
 def test_run_executes_program(tmp_path: Path, capfd) -> None:

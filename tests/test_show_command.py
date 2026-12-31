@@ -1,9 +1,9 @@
-"""`cleartext show` compiler-symbol tests."""
+"""`scheda show` compiler-symbol tests."""
 from __future__ import annotations
 
 import json
 
-from cleartext.cli import main
+from scheda.cli import main
 
 
 def test_show_prints_symbol_source(capsys) -> None:

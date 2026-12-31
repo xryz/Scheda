@@ -1,0 +1,39 @@
+name = "scientific"
+namespace = "scheda.scientific"
+version = "0.2.0"
+description = "Semantic Scheda vocabulary over direct NumPy, Pandas, and SciPy calls."
+reading_level = "technical literacy with introductory statistics"
+assumed_knowledge = ["CSV data", "mean", "summary statistics", "normal distribution"]
+domain_knowledge = ["scientific Python", "statistics", "quality analysis"]
+requires = ["numpy", "pandas", "scipy"]
+python_imports = ["import numpy", "import pandas", "import pathlib", "import scipy.stats"]
+
+[[functions]]
+source_name = "sum linear space"
+symbol_name = "scientific.sum_linear_space"
+parameter_types = ["number", "number", "number"]
+return_type = "float"
+python_expression = 'float(numpy.linspace({arg0}, {arg1}, int({arg2})).sum())'
+
+[[functions]]
+source_name = "mean of csv column"
+symbol_name = "scientific.mean_of_csv_column"
+capabilities = ["filesystem"]
+parameter_types = ["string", "string"]
+return_type = "float"
+python_expression = 'float(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].mean())'
+
+[[functions]]
+source_name = "describe csv column"
+symbol_name = "scientific.describe_csv_column"
+capabilities = ["filesystem"]
+parameter_types = ["string", "string"]
+return_type = "string"
+python_expression = 'str(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].describe().to_dict())'
+
+[[functions]]
+source_name = "normal distribution cdf"
+symbol_name = "scientific.normal_distribution_cdf"
+parameter_types = ["number"]
+return_type = "float"
+python_expression = 'float(scipy.stats.norm.cdf({arg0}))'

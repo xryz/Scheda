@@ -53,7 +53,7 @@ def build_notes(version: str, changelog: str) -> str:
         used += len(line)
     bullets = capped
     header = [
-        f"# ClearText {version} — pre-alpha",
+        f"# Scheda {version} — pre-alpha",
         "",
         "> **Early pre-alpha.** No backward-compatibility promise before 1.0. Not production-certified.",
         "> Read SECURITY.md (trust boundary) and docs/known-limitations.md (measured limits).",
@@ -74,7 +74,7 @@ def build_notes(version: str, changelog: str) -> str:
         "## Living evidence",
         "",
         "Five internal tools (PKB date audit, harness dashboard, daily planner renderer, homelab",
-        "health board, tools status) run daily in the cabinet; see the `cleartext-tools` repository",
+        "health board, tools status) run daily in the cabinet; see the `scheda-tools` repository",
         "for source, tests, measurements and PAPER.md. Compile snapshot v34: 738 OK / 11 cyclic",
         "failures of 749 attempted (98.5%); 2,179 files skipped for import closure > 25.",
         "",

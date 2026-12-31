@@ -1,13 +1,13 @@
-# ClearText
+# Scheda
 
-> **Pre-alpha — v0.7.0b1.** ClearText will change, with **no backward-compatibility promise before
+> **Pre-alpha — v0.7.0b1.** Scheda will change, with **no backward-compatibility promise before
 > 1.0**. It is not production-certified. Read [`SECURITY.md`](SECURITY.md) for the trust boundary
 > and [`docs/known-limitations.md`](docs/known-limitations.md) for measured limits before relying
 > on it.
 
-ClearText is a deterministic controlled-English programming language that compiles to readable Python. Generated files are thin mains importing a shared `cleartext.runtime` prelude.
+Scheda is a deterministic controlled-English programming language that compiles to readable Python. Generated files are thin mains importing a shared `scheda.runtime` prelude.
 
-It is a compiler project, not an AI prompt interpreter. ClearText only accepts source text that is valid according to its grammar, type system, and loaded library contracts. It does not infer unstated business logic, intentions, safety policies, or edge-case behavior.
+It is a compiler project, not an AI prompt interpreter. Scheda only accepts source text that is valid according to its grammar, type system, and loaded library contracts. It does not infer unstated business logic, intentions, safety policies, or edge-case behavior.
 
 Development history: this project started with Codex as a compiler engineering copilot, had some Claude Code work, and now runs inside the Bionic Jarvis cabinet/PKB with DeepSeek running the agent sessions.
 
@@ -16,8 +16,8 @@ tags and releases; release policy is in `docs/release-plan.md`.
 
 ## Living evidence
 
-ClearText is used daily inside the Bionic Jarvis cabinet. The internal tools repository
-`forgejo_admin/cleartext-tools` contains five real tools written in ClearText — a PKB date
+Scheda is used daily inside the Bionic Jarvis cabinet. The internal tools repository
+`forgejo_admin/scheda-tools` contains five real tools written in Scheda — a PKB date
 auditor, a harness dashboard, a daily planner renderer, a homelab health board, and a tools status
 checker — with fixture tests, a reproducible measurement harness (`bench/measure.py`), a pinned
 software environment (`bench/environment.json`, `environments/Dockerfile`), flake/Docker
@@ -30,11 +30,11 @@ Install from a GitHub release (after the public repository exists, run from the 
 curl -fsSLO https://github.com/<owner>/<repo>/releases/latest/download/install.sh
 sh install.sh --repo <owner>/<repo> --version 0.7.0b1
 # or from a checkout:
-sh scripts/install.sh --archive dist/cleartext-0.7.0b1-py3-none-any.whl --checksums dist/SHA256SUMS.txt
+sh scripts/install.sh --archive dist/scheda-0.7.0b1-py3-none-any.whl --checksums dist/SHA256SUMS.txt
 ```
 
 The installer verifies the wheel SHA-256 fail-closed before creating an isolated venv and
-`~/.local/bin/cleartext`. `cleartext --version` prints the installed version.
+`~/.local/bin/scheda`. `scheda --version` prints the installed version.
 
 Start here:
 
@@ -42,7 +42,7 @@ Start here:
 - Compiler map: `docs/compiler-architecture.md`
 - IR identity contract: `docs/ir-identity-contract.md`
 - Proof/contract gate policy: `docs/proof-gate.md`
-- Coding-agent skill: `skills/cleartext/SKILL.md`
+- Coding-agent skill: `skills/scheda/SKILL.md`
 - Security and trust boundary: `SECURITY.md`
 - Known limitations: `docs/known-limitations.md`
 - Migration policy: `docs/migration-policy.md`
@@ -58,14 +58,14 @@ Start here:
 .\setup.ps1
 ```
 
-The default setup creates a Conda environment named `cleartext-py312`, builds a project-local `.venv` from that Conda Python with `uv`, and installs the package plus dev dependencies into the `.venv`.
+The default setup creates a Conda environment named `scheda-py312`, builds a project-local `.venv` from that Conda Python with `uv`, and installs the package plus dev dependencies into the `.venv`.
 
 Useful options:
 
 ```powershell
 .\setup.ps1 -Recreate
 .\setup.ps1 -SkipVenv
-.\setup.ps1 -EnvName cleartext-dev -PythonVersion 3.12
+.\setup.ps1 -EnvName scheda-dev -PythonVersion 3.12
 ```
 
 ## Activate and Run
@@ -73,47 +73,47 @@ Useful options:
 Open a nested shell with Conda and `.venv` already active:
 
 ```powershell
-.\run.ps1 -EnvName cleartext-py312 -UseVenv
+.\run.ps1 -EnvName scheda-py312 -UseVenv
 ```
 
 Run a command through the activated environment in one step:
 
 ```powershell
-.\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "cleartext compile examples/foundations/hello.ct --stdout"
-.\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "python -m pytest -q"
-.\run.ps1 -EnvName cleartext-py312 -UseVenv -Exec "python -c 'import sys; print(sys.version)'"
+.\run.ps1 -EnvName scheda-py312 -UseVenv -Exec "scheda compile examples/foundations/hello.ct --stdout"
+.\run.ps1 -EnvName scheda-py312 -UseVenv -Exec "python -m pytest -q"
+.\run.ps1 -EnvName scheda-py312 -UseVenv -Exec "python -c 'import sys; print(sys.version)'"
 ```
 
 ## 10-Minute Quickstart
 
 ```powershell
-cleartext new hello
-cleartext run hello/main.ct
-cleartext compile examples/foundations/hello.ct --stdout
-cleartext run examples/foundations/hello.ct
-cleartext validate examples/foundations/hello.ct --json
-cleartext run-examples examples --json
-cleartext run-examples examples --json --cache
+scheda new hello
+scheda run hello/main.ct
+scheda compile examples/foundations/hello.ct --stdout
+scheda run examples/foundations/hello.ct
+scheda validate examples/foundations/hello.ct --json
+scheda run-examples examples --json
+scheda run-examples examples --json --cache
 uv run pytest -q
 ```
 
 ## Compile a File
 
 ```powershell
-cleartext compile examples/foundations/hello.ct
-cleartext compile examples/foundations/hello.ct --stdout
-cleartext compile examples/foundations/hello.ct --json-errors
-cleartext compile examples/foundations/hello.ct --json
-cleartext compile examples/foundations/hello.ct --strict-warnings
-cleartext compile examples/foundations/hello.ct --emit-ir --stdout
-cleartext compile examples/foundations/hello.ct --entrypoint "run app" --stdout
-cleartext compile examples/foundations/hello.ct --entrypoint-export --stdout
-cleartext validate examples/foundations/hello.ct
-cleartext validate examples/foundations/hello.ct --json
-cleartext validate examples/foundations/hello.ct --json-errors
-cleartext validate examples/foundations/hello.ct --strict-warnings
-cleartext validate examples/foundations/hello.ct --check-deps
-cleartext generate-stub --module math --name my_math --stdout --max-functions 10
+scheda compile examples/foundations/hello.ct
+scheda compile examples/foundations/hello.ct --stdout
+scheda compile examples/foundations/hello.ct --json-errors
+scheda compile examples/foundations/hello.ct --json
+scheda compile examples/foundations/hello.ct --strict-warnings
+scheda compile examples/foundations/hello.ct --emit-ir --stdout
+scheda compile examples/foundations/hello.ct --entrypoint "run app" --stdout
+scheda compile examples/foundations/hello.ct --entrypoint-export --stdout
+scheda validate examples/foundations/hello.ct
+scheda validate examples/foundations/hello.ct --json
+scheda validate examples/foundations/hello.ct --json-errors
+scheda validate examples/foundations/hello.ct --strict-warnings
+scheda validate examples/foundations/hello.ct --check-deps
+scheda generate-stub --module math --name my_math --stdout --max-functions 10
 ```
 
 Without `--stdout`, the compiler writes a `.py` file next to the source file.
@@ -140,39 +140,39 @@ Exit codes are stable: `0` success, `1` compile/validate error, `2` strict-warni
 Inspect loaded library contracts and schema load health:
 
 ```powershell
-cleartext libraries
-cleartext libraries --verbose
-cleartext libraries --json
+scheda libraries
+scheda libraries --verbose
+scheda libraries --json
 ```
 
 Generate an interop schema stub from a Python module:
 
 ```powershell
-cleartext generate-stub --module math --name my_math --stdout --max-functions 10
-cleartext generate-stub --module math --name my_math --output src/cleartext/libraries/schemas/my_math.toml
-cleartext generate-stub --module some_module --name demo --stdout --unknown-params-as number
+scheda generate-stub --module math --name my_math --stdout --max-functions 10
+scheda generate-stub --module math --name my_math --output src/scheda/libraries/schemas/my_math.toml
+scheda generate-stub --module some_module --name demo --stdout --unknown-params-as number
 ```
 
 Search the semantic vocabulary registry:
 
 ```powershell
-cleartext search-functions "json field"
-cleartext search-functions "csv average" --json
-cleartext search-functions "json field" --library stdlib
-cleartext search-functions "normal distribution" --library cleartext.scientific@0.2.0 --json
-cleartext search-functions "parse_json_field" --in symbol --json
-cleartext search-functions "extract" --in keyword
-cleartext search-functions "not-a-real-function" --strict
-cleartext vocabulary --markdown
-cleartext vocabulary --group-by concept --markdown --output docs/vocabulary.md
-cleartext run-examples
-cleartext run-examples examples --strict-skips
-cleartext run-examples examples --json
-cleartext readability examples/foundations/hello.ct
-cleartext readability examples/foundations/hello.ct --json
-cleartext packages
-cleartext packages --json
-cleartext packages --path cleartext.packages.toml --json
+scheda search-functions "json field"
+scheda search-functions "csv average" --json
+scheda search-functions "json field" --library stdlib
+scheda search-functions "normal distribution" --library scheda.scientific@0.2.0 --json
+scheda search-functions "parse_json_field" --in symbol --json
+scheda search-functions "extract" --in keyword
+scheda search-functions "not-a-real-function" --strict
+scheda vocabulary --markdown
+scheda vocabulary --group-by concept --markdown --output docs/vocabulary.md
+scheda run-examples
+scheda run-examples examples --strict-skips
+scheda run-examples examples --json
+scheda readability examples/foundations/hello.ct
+scheda readability examples/foundations/hello.ct --json
+scheda packages
+scheda packages --json
+scheda packages --path scheda.packages.toml --json
 ```
 
 Library schemas can also define `python_expression` templates for semantic vocabulary
@@ -198,7 +198,7 @@ domain_knowledge = ["scientific Python", "quality analysis"]
 
 ## Public Beta Syntax
 
-```cleartext
+```scheda
 using core.
 using io.
 use helpers.math.
@@ -208,7 +208,7 @@ Set result to increment using start.
 Show result.
 ```
 
-```cleartext
+```scheda
 using core.
 using io.
 
@@ -219,7 +219,7 @@ Set total to price plus tax.
 Show total.
 ```
 
-```cleartext
+```scheda
 using core.
 
 To calculate sales tax:
@@ -249,7 +249,7 @@ At present, `Repeat for each` is intentionally stricter than the parser surface 
 
 Example with a core library contract:
 
-```cleartext
+```scheda
 using core.
 using io.
 
@@ -288,7 +288,7 @@ These are complete, self-contained programs with a `To main:` entrypoint; each i
 
 ### FNV-1a checksum over UTF-8 bytes (with bitwise/wrap contracts)
 
-```cleartext
+```scheda
 using core.
 using io.
 using stdlib.
@@ -318,7 +318,7 @@ Running it prints `9404853` and `d4cb6a46…29a4e38`.
 
 ### Log summarizer with regex extraction and JSON output
 
-```cleartext
+```scheda
 using core.
 using io.
 using stdlib.
@@ -345,7 +345,7 @@ To main:
 
 ### TOML config round-trip
 
-```cleartext
+```scheda
 using core.
 using io.
 using stdlib.
@@ -367,7 +367,7 @@ To main:
 
 ## Philosophy
 
-ClearText makes only mechanical assumptions defined by the language, such as obvious literal types:
+Scheda makes only mechanical assumptions defined by the language, such as obvious literal types:
 
 - `5` is an integer
 - `5.2` is a float
@@ -380,7 +380,7 @@ It does not "think through" application consequences. If duplicate email handlin
 
 ## Compiler Architecture
 
-ClearText is implemented as a multi-layer compiler:
+Scheda is implemented as a multi-layer compiler:
 
 - surface syntax parser and semantic lowering
 - typed semantic IR
@@ -390,23 +390,23 @@ ClearText is implemented as a multi-layer compiler:
 IR nodes now carry deterministic IDs, and function calls carry deterministic target IDs (`local:<symbol>` or `<namespace>@<version>:<symbol>`) to support composition and tooling workflows.
 IR expressions also carry resolved type metadata from the checker, so downstream tooling can consume type information directly from IR.
 
-Library contracts are now schema-driven. Built-in contracts live under `src/cleartext/libraries/schemas/*.toml` and are loaded at compiler startup.
+Library contracts are now schema-driven. Built-in contracts live under `src/scheda/libraries/schemas/*.toml` and are loaded at compiler startup.
 Schema loading now includes semantic collision validation for function source names, symbol names, and library identity (`namespace@version`).
 Contracts can declare `interop_module` for Python FFI-style wrappers. When present, generated Python includes `import <interop_module>` automatically (unless the runtime prelude already provides it).
-If a used library contract declares `python_imports`, those imports are emitted deterministically in generated Python unless they are part of the shared `cleartext.runtime` prelude.
+If a used library contract declares `python_imports`, those imports are emitted deterministically in generated Python unless they are part of the shared `scheda.runtime` prelude.
 
 ## Generated Python layout
 
 The compiler no longer packs the runtime prelude into every main file. Each compiled file is a thin
-main that starts with `from cleartext.runtime import *` followed by the converted ClearText program.
-`cleartext.runtime` (shipped in the `cleartext` package at `src/cleartext/runtime.py`) holds the stdlib
+main that starts with `from scheda.runtime import *` followed by the converted Scheda program.
+`scheda.runtime` (shipped in the `scheda` package at `src/scheda/runtime.py`) holds the stdlib
 imports, core helpers (`range_numbers`, byte checks, `_CTErrorText`, interop guard) and stdlib helper
 definitions once. Non-stdlib library imports (for example Flask) remain in the main file. Generated
-Python therefore runs with the `cleartext` package installed; the pinned benchmark environment provides it.
+Python therefore runs with the `scheda` package installed; the pinned benchmark environment provides it.
 
 ## Error Style
 
-ClearText reports compiler errors with source locations:
+Scheda reports compiler errors with source locations:
 
 ```text
 Error CT1002: Unknown variable

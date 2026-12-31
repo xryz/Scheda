@@ -4,14 +4,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from cleartext.cli import main
+from scheda.cli import main
 
 
 def test_run_examples_cache_reuses_and_invalidates(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
     cache_dir = tmp_path / "cache"
-    monkeypatch.setenv("CLEARTEXT_CACHE_DIR", str(cache_dir))
+    monkeypatch.setenv("SCHEDA_CACHE_DIR", str(cache_dir))
     examples = tmp_path / "examples"
     examples.mkdir()
     program = examples / "hello.ct"

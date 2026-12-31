@@ -1,4 +1,4 @@
-# ClearText Release Plan
+# Scheda Release Plan
 
 > **Historical note (2026-12-27):** the May 2026 beta checkpoints below are kept for the record;
 > they are superseded by the current pre-alpha policy immediately below.
@@ -7,7 +7,7 @@
 
 - **Public host:** GitHub (release assets, tags, issues and Actions). Porkbun is the registrar for
   the lead public name **Scheda** (`scheda.dev` primary, `scheda-lang.org` defensive); the code
-  rename follows a separate slice, so this repository and CLI are still `ClearText` / `cleartext`
+  rename follows a separate slice, so this repository and CLI are still `Scheda` / `scheda`
   until then.
 - **Status:** early pre-alpha (`0.7.0b1`). No backward-compatibility promise before 1.0; see
   `SECURITY.md` and `docs/known-limitations.md`.
@@ -21,7 +21,7 @@
 - **Release contents:** wheel, sdist, `install.sh`, `RELEASE_NOTES.md` (generated from CHANGELOG by
   `scripts/make_release_notes.py`), and `SHA256SUMS.txt`.
 - **Installer:** `scripts/install.sh` verifies the wheel hash fail-closed, installs into
-  `~/.cleartext/venvs/<version>`, and links `~/.local/bin/cleartext`. `cleartext --version` prints
+  `~/.scheda/venvs/<version>`, and links `~/.local/bin/scheda`. `scheda --version` prints
   the installed version. Update/upgrade notes are explicit.
 - **Cadence:** patch releases as fixes land; a stable channel only after outside usage and
   feature-freeze. Issue labels: `pain`, `compiler-gap`, `docs`, `good-first`, `security`.
@@ -36,7 +36,7 @@ This plan tracks public beta delivery and post-beta hardening.
 
 Positioning:
 
-- Stable Standard ClearText dialect for contributors.
+- Stable Standard Scheda dialect for contributors.
 - Deterministic compiler and diagnostics remain primary release criteria.
 - Experimental future directions are tracked separately from beta contract docs.
 
@@ -68,7 +68,7 @@ Positioning:
 ## Current beta evidence (2026-05-28)
 
 - Tag published: `v0.7.0-beta.1`
-- GitHub prerelease: `https://github.com/xryz/ClearText-Lang/releases/tag/v0.7.0-beta.1`
+- GitHub prerelease: `https://github.com/xryz/Scheda-Lang/releases/tag/v0.7.0-beta.1`
 - Quality gate snapshot:
   - `uv run ruff check .` -> `All checks passed!`
   - `uv run pytest -q` -> `447 passed in 1.28s`
@@ -87,17 +87,17 @@ Positioning:
 
 ## Architecture update (2026-12-25)
 
-Generated Python is split into a thin main plus the shared `cleartext.runtime` prelude. The
+Generated Python is split into a thin main plus the shared `scheda.runtime` prelude. The
 emitter no longer packs the 791-line stdlib/helper prelude into each file; main files contain only
-library imports not provided by the runtime and the converted ClearText program. The internal tools
+library imports not provided by the runtime and the converted Scheda program. The internal tools
 exercise this path (30–48 line mains after recompilation).
 
 ## Internal adoption gate (2026-12-24)
 
 A public release needs living evidence, not only a passing example catalogue:
 
-- three or more internal tools written in ClearText and used daily/scheduled in the cabinet
-  (`cleartext-tools`: PKB date auditor, harness dashboard, daily planner renderer, homelab health board);
+- three or more internal tools written in Scheda and used daily/scheduled in the cabinet
+  (`scheda-tools`: PKB date auditor, harness dashboard, daily planner renderer, homelab health board);
 - a maintenance record: source, commits, issues, and compiler gaps found and fixed from those tools;
 - a reproducible measurement harness and runnable paper per tool, with a pinned software stack
   (`bench/environment.json`) and recorded system configuration;

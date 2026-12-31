@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from cleartext.cli import main
+from scheda.cli import main
 
 
 def test_manifest_json_reports_trust_and_capabilities(capsys) -> None:
@@ -13,7 +13,7 @@ def test_manifest_json_reports_trust_and_capabilities(capsys) -> None:
     assert payload["ok"] is True
     assert payload["compat"] == "compiler_manifest_json_v1"
     manifest = payload["manifest"]
-    assert manifest["name"] == "cleartext"
+    assert manifest["name"] == "scheda"
     assert manifest["trust"] == "compiler"
     assert "filesystem" in manifest["capabilities"]
     assert isinstance(manifest["dependencies"], list)

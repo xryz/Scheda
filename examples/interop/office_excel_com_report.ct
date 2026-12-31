@@ -2,7 +2,7 @@ using io.
 using office.
 
 Set workbook to create excel workbook using "examples/output/quality_report.xlsx", "Quality".
-Set with_title to write excel cell using workbook, "A1", "ClearText Office COM report".
+Set with_title to write excel cell using workbook, "A1", "Scheda Office COM report".
 Set with_station to write excel cell using with_title, "A2", "Station".
 Set with_value to write excel cell using with_station, "B2", "Throughput".
 Set output_file to close excel workbook using with_value.

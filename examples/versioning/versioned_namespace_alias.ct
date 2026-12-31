@@ -1,6 +1,6 @@
 using io.
-using cleartext.stdlib@0.2.0.
+using scheda.stdlib@0.2.0.
 
-Set response to "{\"project\": {\"name\": \"ClearText\"}}".
+Set response to "{\"project\": {\"name\": \"Scheda\"}}".
 Set project_name to json field using response and "project.name".
 Show project_name.

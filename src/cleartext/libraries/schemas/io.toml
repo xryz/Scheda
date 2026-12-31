@@ -1,5 +1,0 @@
-name = "io"
-namespace = "cleartext.io"
-version = "1.0.0"
-description = "Basic input/output operations. Show compiles to Python print."
-python_imports = []

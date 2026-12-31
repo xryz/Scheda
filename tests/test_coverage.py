@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
-from cleartext import coverage
-from cleartext.coverage import CoverageOptions
+from scheda import coverage
+from scheda.coverage import CoverageOptions
 
 
 def test_coverage_scan_counts_clean_findings_and_compiles(tmp_path: Path) -> None:

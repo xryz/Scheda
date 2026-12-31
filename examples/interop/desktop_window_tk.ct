@@ -1,8 +1,8 @@
 using io.
 using desktop.
 
-Set window to make desktop window using "ClearText desktop experiment", 460, 240.
-Set with_label to add window label using window, "This window was assembled from ClearText phrases.".
+Set window to make desktop window using "Scheda desktop experiment", 460, 240.
+Set with_label to add window label using window, "This window was assembled from Scheda phrases.".
 Set with_button to add window button using with_label, "Close".
 Set result to show desktop window using with_button.
 Show result.

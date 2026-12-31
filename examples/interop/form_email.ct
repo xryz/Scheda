@@ -3,7 +3,7 @@ using io.
 using email.
 
 Set recipient to normalize recipient using "kris@example.com".
-Set subject to "ClearText demo".
+Set subject to "Scheda demo".
 Show subject.
 Show recipient.
 

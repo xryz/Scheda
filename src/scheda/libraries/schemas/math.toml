@@ -1,0 +1,24 @@
+name = "math"
+namespace = "scheda.math"
+version = "1.0.0"
+description = "Interop bindings to Python's math module."
+interop_module = "math"
+python_imports = []
+
+[[functions]]
+source_name = "square root"
+symbol_name = "math.sqrt"
+parameter_types = ["number"]
+return_type = "float"
+
+[[functions]]
+source_name = "round up"
+symbol_name = "math.ceil"
+parameter_types = ["number"]
+return_type = "integer"
+
+[[functions]]
+source_name = "round down"
+symbol_name = "math.floor"
+parameter_types = ["number"]
+return_type = "integer"

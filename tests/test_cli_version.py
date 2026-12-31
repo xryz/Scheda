@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from cleartext import cli
+from scheda import cli
 
 
 def test_version_flag_prints_package_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -11,5 +11,5 @@ def test_version_flag_prints_package_version(capsys: pytest.CaptureFixture[str])
         cli.main(["--version"])
     assert excinfo.value.code == 0
     output = capsys.readouterr().out.strip()
-    assert output.startswith("cleartext ")
+    assert output.startswith("scheda ")
     assert output.endswith("0.7.0b1")

@@ -3,7 +3,7 @@
 Status: `v0.7.0-beta.1` public beta contract  
 Audience: contributors and early builders
 
-This document defines the Standard ClearText dialect we treat as stable for public beta.
+This document defines the Standard Scheda dialect we treat as stable for public beta.
 
 ## Beta promise
 

@@ -1,4 +1,4 @@
-"""Project toolchain pin tests (cleartext.packages.toml toolchain field)."""
+"""Project toolchain pin tests (scheda.packages.toml toolchain field)."""
 from __future__ import annotations
 
 import json
@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from cleartext.cli import main
-from cleartext.packages import load_packages_config
+from scheda.cli import main
+from scheda.packages import load_packages_config
 
 MANIFEST = (
     'schema_version = "1"\n'
@@ -22,7 +22,7 @@ MANIFEST = (
 
 
 def _write_manifest(directory: Path, version: str) -> Path:
-    path = directory / "cleartext.packages.toml"
+    path = directory / "scheda.packages.toml"
     path.write_text(MANIFEST.format(version=version), encoding="utf-8")
     return path
 
@@ -68,33 +68,33 @@ def test_cli_toolchain_install_local_wheel(tmp_path: Path, monkeypatch, capsys) 
 
     home = tmp_path / "home"
     bin_dir = tmp_path / "bin"
-    wheel = tmp_path / "cleartext-0.7.0b1-py3-none-any.whl"
+    wheel = tmp_path / "scheda-0.7.0b1-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
-        archive.writestr("cleartext/__init__.py", "__version__ = '0.7.0b1'\n")
+        archive.writestr("scheda/__init__.py", "__version__ = '0.7.0b1'\n")
         archive.writestr(
-            "cleartext/cli.py",
-            "def main():\n    print('cleartext 0.7.0b1')\n    return 0\n",
+            "scheda/cli.py",
+            "def main():\n    print('scheda 0.7.0b1')\n    return 0\n",
         )
         archive.writestr(
-            "cleartext-0.7.0b1.dist-info/METADATA",
-            "Metadata-Version: 2.1\nName: cleartext\nVersion: 0.7.0b1\n",
+            "scheda-0.7.0b1.dist-info/METADATA",
+            "Metadata-Version: 2.1\nName: scheda\nVersion: 0.7.0b1\n",
         )
         archive.writestr(
-            "cleartext-0.7.0b1.dist-info/WHEEL",
+            "scheda-0.7.0b1.dist-info/WHEEL",
             "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
         )
         archive.writestr(
-            "cleartext-0.7.0b1.dist-info/entry_points.txt",
-            "[console_scripts]\ncleartext = cleartext.cli:main\n",
+            "scheda-0.7.0b1.dist-info/entry_points.txt",
+            "[console_scripts]\nscheda = scheda.cli:main\n",
         )
-        archive.writestr("cleartext-0.7.0b1.dist-info/RECORD", "")
+        archive.writestr("scheda-0.7.0b1.dist-info/RECORD", "")
     checksums = tmp_path / "SHA256SUMS.txt"
     checksums.write_text(
         f"{hashlib.sha256(wheel.read_bytes()).hexdigest()}  {wheel.name}\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("CLEARTEXT_HOME", str(home))
-    monkeypatch.setenv("CLEARTEXT_BIN_DIR", str(bin_dir))
+    monkeypatch.setenv("SCHEDA_HOME", str(home))
+    monkeypatch.setenv("SCHEDA_BIN_DIR", str(bin_dir))
 
     bad = main(
         [
@@ -124,18 +124,18 @@ def test_cli_toolchain_install_local_wheel(tmp_path: Path, monkeypatch, capsys) 
     ) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["ok"] is True
-    assert (home / "venvs" / "0.7.0b1" / "bin" / "cleartext").is_file()
+    assert (home / "venvs" / "0.7.0b1" / "bin" / "scheda").is_file()
 
 
 def test_cli_toolchain_list_and_use(tmp_path: Path, monkeypatch, capsys) -> None:
     home = tmp_path / "home"
     bin_dir = tmp_path / "bin"
-    binary = home / "venvs" / "0.7.0b1" / "bin" / "cleartext"
+    binary = home / "venvs" / "0.7.0b1" / "bin" / "scheda"
     binary.parent.mkdir(parents=True)
-    binary.write_text("#!/bin/sh\necho cleartext 0.7.0b1\n", encoding="utf-8")
+    binary.write_text("#!/bin/sh\necho scheda 0.7.0b1\n", encoding="utf-8")
     binary.chmod(0o755)
-    monkeypatch.setenv("CLEARTEXT_HOME", str(home))
-    monkeypatch.setenv("CLEARTEXT_BIN_DIR", str(bin_dir))
+    monkeypatch.setenv("SCHEDA_HOME", str(home))
+    monkeypatch.setenv("SCHEDA_BIN_DIR", str(bin_dir))
 
     assert main(["toolchain", "list", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
@@ -143,7 +143,7 @@ def test_cli_toolchain_list_and_use(tmp_path: Path, monkeypatch, capsys) -> None
 
     assert main(["toolchain", "use", "0.7.0b1"]) == 0
     capsys.readouterr()
-    link = bin_dir / "cleartext"
+    link = bin_dir / "scheda"
     assert link.is_symlink()
     assert link.resolve() == binary.resolve()
 

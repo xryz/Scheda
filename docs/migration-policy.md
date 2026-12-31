@@ -1,4 +1,4 @@
-# ClearText Migration Policy
+# Scheda Migration Policy
 
 Status: active for public beta (`v0.7.x`)
 

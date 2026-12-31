@@ -14,16 +14,16 @@ This matrix tracks optional integration dependencies declared in library schemas
 
 | Library namespace | Schema requires | Package install name(s) | Platform notes | Validation status |
 | --- | --- | --- | --- | --- |
-| `cleartext.webapps` | `flask`, `fasthtml` | `flask`, `python-fasthtml` | Cross-platform | Baseline documented |
-| `cleartext.media` | `numpy`, `mido`, `qrcode`, `markdown` | `numpy`, `mido`, `qrcode`, `Markdown` | Cross-platform | Baseline documented |
-| `cleartext.hardware` | `serial` | `pyserial` | Cross-platform, device access varies | Baseline documented |
-| `cleartext.data_apps` | `plotly`, `PIL` | `plotly`, `Pillow` | Cross-platform | Baseline documented |
-| `cleartext.desktop` | `pyautogui` | `pyautogui` | GUI/session permissions vary | Baseline documented |
-| `cleartext.cad` | `cadquery` | `cadquery` | Heavier native stack; environment-specific | Baseline documented |
-| `cleartext.scientific` | `numpy`, `pandas`, `scipy` | `numpy`, `pandas`, `scipy` | Cross-platform | Baseline documented |
-| `cleartext.office` | `win32com.client` | `pywin32` | Windows-focused COM automation | Baseline documented |
-| `cleartext.nicegui` | `nicegui` | `nicegui` | Cross-platform | Baseline documented |
-| `cleartext.p5` | `p5` | `p5` | Graphics/runtime environment dependent | Baseline documented |
+| `scheda.webapps` | `flask`, `fasthtml` | `flask`, `python-fasthtml` | Cross-platform | Baseline documented |
+| `scheda.media` | `numpy`, `mido`, `qrcode`, `markdown` | `numpy`, `mido`, `qrcode`, `Markdown` | Cross-platform | Baseline documented |
+| `scheda.hardware` | `serial` | `pyserial` | Cross-platform, device access varies | Baseline documented |
+| `scheda.data_apps` | `plotly`, `PIL` | `plotly`, `Pillow` | Cross-platform | Baseline documented |
+| `scheda.desktop` | `pyautogui` | `pyautogui` | GUI/session permissions vary | Baseline documented |
+| `scheda.cad` | `cadquery` | `cadquery` | Heavier native stack; environment-specific | Baseline documented |
+| `scheda.scientific` | `numpy`, `pandas`, `scipy` | `numpy`, `pandas`, `scipy` | Cross-platform | Baseline documented |
+| `scheda.office` | `win32com.client` | `pywin32` | Windows-focused COM automation | Baseline documented |
+| `scheda.nicegui` | `nicegui` | `nicegui` | Cross-platform | Baseline documented |
+| `scheda.p5` | `p5` | `p5` | Graphics/runtime environment dependent | Baseline documented |
 
 ## Reproducible checks
 
@@ -37,15 +37,15 @@ uv run pytest -q
 Dependency diagnostics checks:
 
 ```bash
-cleartext validate examples/interop/flask_serve_modes.ct --check-deps
-cleartext validate examples/interop/audio_tone_and_midi.ct --check-deps
-cleartext validate examples/interop/serial_trust_profile_guard.ct --check-deps
+scheda validate examples/interop/flask_serve_modes.ct --check-deps
+scheda validate examples/interop/audio_tone_and_midi.ct --check-deps
+scheda validate examples/interop/serial_trust_profile_guard.ct --check-deps
 ```
 
 Example execution + skip behavior check:
 
 ```bash
-cleartext run-examples examples --json
+scheda run-examples examples --json
 ```
 
 ## Next increments

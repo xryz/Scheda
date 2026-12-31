@@ -1,10 +1,10 @@
-"""Compiler symbol map tests (`cleartext map`)."""
+"""Compiler symbol map tests (`scheda map`)."""
 from __future__ import annotations
 
 import json
 
-from cleartext.cli import main
-from cleartext.symbol_map import build_map
+from scheda.cli import main
+from scheda.symbol_map import build_map
 
 
 def test_build_map_lists_compiler_symbols() -> None:

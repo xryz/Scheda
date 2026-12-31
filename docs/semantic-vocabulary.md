@@ -1,8 +1,8 @@
 # Semantic vocabulary for interop schemas
 
-ClearText schema `source_name` values should be treated as the language-facing vocabulary, not as a literal copy of Python function names.
+Scheda schema `source_name` values should be treated as the language-facing vocabulary, not as a literal copy of Python function names.
 
-The Python target remains explicit in `symbol_name` or `python_expression`, but the ClearText phrase should answer: **what is the programmer trying to express?** That makes the language feel like runnable pseudocode while still compiling to deterministic Python.
+The Python target remains explicit in `symbol_name` or `python_expression`, but the Scheda phrase should answer: **what is the programmer trying to express?** That makes the language feel like runnable pseudocode while still compiling to deterministic Python.
 
 ## Naming rules
 
@@ -30,18 +30,18 @@ symbol_name = "scientific.mean_of_csv_column"
 python_expression = "float(pandas.read_csv(pathlib.Path({arg0}))[{arg1}].mean())"
 ```
 
-- `source_name` is the ClearText phrase users write.
+- `source_name` is the Scheda phrase users write.
 - `symbol_name` is the stable implementation identity used for diagnostics and non-template calls.
 - `python_expression` is an optional compiler-owned template for APIs that need object construction, methods, generators, keyword arguments, or formatting.
 - `requires` is an optional library-level dependency list for non-stdlib packages.
 - `reading_level`, `assumed_knowledge`, and `domain_knowledge` are optional
   library-level reader-profile fields for generated docs and tooling.
 
-This lets ClearText grow a semantic function table over time. The table can act like a persistent vocabulary of states and transition triggers: programs express intent in readable phrases, while the compiler/runtime resolves those phrases into concrete Python standard-library calls or third-party-library bridges.
+This lets Scheda grow a semantic function table over time. The table can act like a persistent vocabulary of states and transition triggers: programs express intent in readable phrases, while the compiler/runtime resolves those phrases into concrete Python standard-library calls or third-party-library bridges.
 
 ## Design target
 
-ClearText should gradually become a hybrid system:
+Scheda should gradually become a hybrid system:
 
 - data-driven: schemas define available vocabulary and type contracts
 - reader-aware: schemas can state the reading level and domain knowledge assumed by the library
@@ -64,7 +64,7 @@ Aliases preserve discoverability while allowing the canonical phrase to remain c
 
 Use CLI vocabulary output to generate intent-grouped docs directly from loaded schemas:
 
-- `cleartext vocabulary` groups by `category`.
-- `cleartext vocabulary --group-by concept` groups by each declared concept.
-- `cleartext vocabulary --json` emits machine-readable grouped output for editor/tooling use.
-- `cleartext libraries --check-deps` reports missing declared Python dependencies.
+- `scheda vocabulary` groups by `category`.
+- `scheda vocabulary --group-by concept` groups by each declared concept.
+- `scheda vocabulary --json` emits machine-readable grouped output for editor/tooling use.
+- `scheda libraries --check-deps` reports missing declared Python dependencies.

@@ -2,10 +2,10 @@ using io.
 using media.
 
 Set tone to create sine wave using 440, 0.25.
-Set wave_path to save wave file using tone, "examples/output/cleartext_tone.wav".
+Set wave_path to save wave file using tone, "examples/output/scheda_tone.wav".
 Set wave_summary to describe wave file using wave_path.
 Show wave_summary.
 
 Set melody to create midi note sequence using [60, 64, 67, 72], 90.
-Set midi_path to save midi file using melody, "examples/output/cleartext_melody.mid".
+Set midi_path to save midi file using melody, "examples/output/scheda_melody.mid".
 Show midi_path.

@@ -1,14 +1,14 @@
 # Security and trust boundary
 
-ClearText is **early pre-alpha** (`v0.7.0b1`). It is not a production security boundary and has no
+Scheda is **early pre-alpha** (`v0.7.0b1`). It is not a production security boundary and has no
 backward-compatibility promise before 1.0.
 
-## What ClearText is intended to protect
+## What Scheda is intended to protect
 
 - **Deterministic source checking:** only source accepted by the grammar, type system, and loaded
   library contracts is compiled; unsupported patterns are refused with diagnostics rather than
   approximated.
-- **Readable output:** generated Python is a thin main importing the shared `cleartext.runtime`
+- **Readable output:** generated Python is a thin main importing the shared `scheda.runtime`
   prelude; generated files state where they came from and are reproducible from the pinned
   compiler version.
 - **Library contracts:** library schemas declare parameter and return types; unsafe or unsupported
@@ -19,11 +19,11 @@ backward-compatibility promise before 1.0.
 
 ## What it does not protect
 
-- **Not a sandbox.** Generated Python runs with the full privileges of the Python process. ClearText
+- **Not a sandbox.** Generated Python runs with the full privileges of the Python process. Scheda
   does not isolate filesystem, network, environment, subprocess, or native-library access.
-- **No audited cryptography.** ClearText does not provide an audited cryptographic implementation
+- **No audited cryptography.** Scheda does not provide an audited cryptographic implementation
   or TLS stack; do not use it as your security boundary.
-- **Third-party code and Python libraries** are outside ClearText's checks. `interop_module`
+- **Third-party code and Python libraries** are outside Scheda's checks. `interop_module`
   imports and `module function` calls execute ordinary Python code.
 - **The Python interpreter, pip/uv, and the operating system** are trusted components.
 - **Not all Python is accepted.** The transpiler refuses unsupported patterns by design; a refusal
@@ -35,7 +35,7 @@ backward-compatibility promise before 1.0.
 
 Please do not open a public issue for a suspected vulnerability. Contact the maintainers privately
 (through the security contact on the public repository once it exists) with a minimal reproducer,
-the compiler version (`cleartext --version`), and the output you expected versus observed. We will
+the compiler version (`scheda --version`), and the output you expected versus observed. We will
 record the issue and coordinate a fix before disclosure.
 
 ## Release verification

@@ -1,8 +1,8 @@
 import pytest
 
-from cleartext import ast_nodes as nodes
-from cleartext.errors import ClearTextError
-from cleartext.parser import parse_source
+from scheda import ast_nodes as nodes
+from scheda.errors import SchedaError
+from scheda.parser import parse_source
 
 
 def test_parses_set_and_show() -> None:
@@ -57,7 +57,7 @@ def test_parses_use_and_export_declarations() -> None:
 
 
 def test_rejects_use_after_statement() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         parse_source(
             "using core.\n"
             "using io.\n\n"
@@ -150,12 +150,12 @@ def test_parses_iterable_expect_type() -> None:
 
 def test_parses_using_with_namespace_and_version() -> None:
     program = parse_source(
-        "using cleartext.core@1.0.0.\n"
+        "using scheda.core@1.0.0.\n"
         "using io.\n\n"
         "Set value to 1.\n"
     )
 
-    assert program.usings[0].name == "cleartext.core"
+    assert program.usings[0].name == "scheda.core"
     assert program.usings[0].version == "1.0.0"
     assert program.usings[1].name == "io"
     assert program.usings[1].version is None
@@ -184,7 +184,7 @@ def test_parses_if_and_repeat_blocks() -> None:
 
 
 def test_rejects_ambiguous_text() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         parse_source("using core.\nPlease show the total somehow.\n")
 
     assert error.value.code == "CT1001"
@@ -542,7 +542,7 @@ def test_parses_map_field_access_expression() -> None:
     program = parse_source(
         "using core.\n"
         "using io.\n\n"
-        "Set payload to {\"name\": \"ClearText\"}.\n"
+        "Set payload to {\"name\": \"Scheda\"}.\n"
         "Set name to payload[\"name\"].\n"
     )
 
@@ -555,11 +555,11 @@ def test_parses_map_field_access_expression() -> None:
 
 
 def test_rejects_non_string_map_access_key() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         parse_source(
             "using core.\n"
             "using io.\n\n"
-            "Set payload to {\"name\": \"ClearText\"}.\n"
+            "Set payload to {\"name\": \"Scheda\"}.\n"
             "Set name to payload[0].\n"
         )
 
@@ -618,7 +618,7 @@ def test_parses_try_otherwise_statement() -> None:
 
 
 def test_rejects_try_without_otherwise_block() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         parse_source(
             "using core.\n"
             "using io.\n\n"
@@ -649,7 +649,7 @@ def test_parses_with_statement() -> None:
 
 
 def test_rejects_with_statement_without_binding_name() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         parse_source(
             "using core.\n"
             "using io.\n\n"

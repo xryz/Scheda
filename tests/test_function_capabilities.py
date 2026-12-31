@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from cleartext import ast_nodes as nodes
-from cleartext.compiler import compile_source
-from cleartext.errors import ClearTextError
-from cleartext.parser import parse_source
+from scheda import ast_nodes as nodes
+from scheda.compiler import compile_source
+from scheda.errors import SchedaError
+from scheda.parser import parse_source
 
 
 def test_function_needs_declaration_parses_and_compiles() -> None:
@@ -40,7 +40,7 @@ def test_unknown_function_capability_is_rejected() -> None:
         '  Needs teleportation.\n'
         '  return 1.\n'
     )
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         parse_source(source)
     assert "Unknown capability" in str(error.value)
 
@@ -56,7 +56,7 @@ def test_function_call_requires_declared_capability() -> None:
         '  return read file as text using path.\n\n'
         'Show load config using "config.txt".\n'
     )
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(body.format(needs="  Needs clock.\n"))
     assert "needs capability `filesystem`" in str(error.value)
 
@@ -74,7 +74,7 @@ def test_strict_needs_requires_declaration_even_when_none_given() -> None:
         'Show load config using "config.txt".\n'
     )
     compile_source(source)
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(source, strict_needs=True)
     assert "needs capability `filesystem`" in str(error.value)
 
@@ -82,7 +82,7 @@ def test_strict_needs_requires_declaration_even_when_none_given() -> None:
 def test_libraries_json_reports_function_capabilities(capsys) -> None:
     import json
 
-    from cleartext.cli import main
+    from scheda.cli import main
 
     assert main(["libraries", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
@@ -94,10 +94,10 @@ def test_libraries_json_reports_function_capabilities(capsys) -> None:
 
 
 def test_project_manifest_can_enable_strict_needs(tmp_path: Path) -> None:
-    from cleartext.compiler import validate_file
-    from cleartext.packages import load_packages_config
+    from scheda.compiler import validate_file
+    from scheda.packages import load_packages_config
 
-    manifest = tmp_path / "cleartext.packages.toml"
+    manifest = tmp_path / "scheda.packages.toml"
     manifest.write_text(
         'schema_version = "1"\n'
         "strict_needs = true\n\n"
@@ -123,7 +123,7 @@ def test_project_manifest_can_enable_strict_needs(tmp_path: Path) -> None:
         'Show load config using "config.txt".\n',
         encoding="utf-8",
     )
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         validate_file(program)
     assert "needs capability `filesystem`" in str(error.value)
 
@@ -131,7 +131,7 @@ def test_project_manifest_can_enable_strict_needs(tmp_path: Path) -> None:
 def test_run_examples_strict_needs_flag(tmp_path: Path, capsys) -> None:
     import json
 
-    from cleartext.cli import main
+    from scheda.cli import main
 
     examples = tmp_path / "examples"
     examples.mkdir()
@@ -153,7 +153,7 @@ def test_run_examples_strict_needs_flag(tmp_path: Path, capsys) -> None:
 
 
 def test_transpiler_injects_needs_for_capability_calls() -> None:
-    from cleartext.transpile_python import transpile_python_source
+    from scheda.transpile_python import transpile_python_source
 
     source = (
         'import pathlib\n\n'
@@ -163,5 +163,5 @@ def test_transpiler_injects_needs_for_capability_calls() -> None:
     )
     result = transpile_python_source(source, verify=True)
     assert result.unsupported == ()
-    assert "Needs filesystem." in result.cleartext
-    compile_source(result.cleartext, strict_needs=True)
+    assert "Needs filesystem." in result.scheda
+    compile_source(result.scheda, strict_needs=True)

@@ -8,7 +8,7 @@ assignees: ""
 
 ## What you tried
 
-Describe the task and why you picked ClearText.
+Describe the task and why you picked Scheda.
 
 ## Time to first success
 
@@ -27,7 +27,7 @@ What one change would remove the biggest friction?
 
 - OS:
 - Python version:
-- ClearText version:
+- Scheda version:
 
 ## Optional artifacts
 

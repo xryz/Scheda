@@ -55,8 +55,8 @@ jobs:
 
       - name: Example smoke tests
         run: |
-          PYTHONPATH=src uv run python -m cleartext.cli run-examples examples/foundations --strict-skips --json
-          PYTHONPATH=src uv run python -m cleartext.cli run-examples examples/literals --strict-skips --json
+          PYTHONPATH=src uv run python -m scheda.cli run-examples examples/foundations --strict-skips --json
+          PYTHONPATH=src uv run python -m scheda.cli run-examples examples/literals --strict-skips --json
 
       - name: Release preflight
         run: python scripts/release_preflight.py --tag "${{ inputs.tag }}"
@@ -72,13 +72,13 @@ jobs:
       - name: Checksums
         run: |
           cd dist
-          sha256sum cleartext-*.whl cleartext-*.tar.gz install.sh RELEASE_NOTES.md > SHA256SUMS.txt
+          sha256sum scheda-*.whl scheda-*.tar.gz install.sh RELEASE_NOTES.md > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: cleartext-release-${{ inputs.tag }}
+          name: scheda-release-${{ inputs.tag }}
           path: dist/
           if-no-files-found: error
 
@@ -99,7 +99,7 @@ jobs:
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
-          name: cleartext-release-${{ inputs.tag }}
+          name: scheda-release-${{ inputs.tag }}
           path: dist
 
       - name: Verify checksums
@@ -116,5 +116,5 @@ jobs:
           fi
           gh release create "$TAG" dist/* \
             --target "$GITHUB_SHA" \
-            --title "ClearText ${TAG#v} (pre-alpha)" \
+            --title "Scheda ${TAG#v} (pre-alpha)" \
             --notes-file dist/RELEASE_NOTES.md

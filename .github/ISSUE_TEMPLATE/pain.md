@@ -23,5 +23,5 @@ What you tried instead, and why it was worse (if you found a way around it).
 
 - OS:
 - Python version:
-- ClearText version (`cleartext --version`):
+- Scheda version (`scheda --version`):
 - Commit or release:

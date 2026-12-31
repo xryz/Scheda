@@ -28,7 +28,7 @@ What happened instead. Include exact error output when possible.
 
 - OS:
 - Python version:
-- ClearText version:
+- Scheda version:
 
 ## Additional context
 

@@ -5,14 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from cleartext import ir
-from cleartext.cli import main
-from cleartext.compiler import compile_file, compile_source, lower_source_to_ir
-from cleartext.errors import ClearTextError
-from cleartext.formatter import format_source
-from cleartext.libraries import get_library as get_library_contract
-from cleartext.libraries import resolve_library as resolve_library_contract
-from cleartext.libraries.contracts import FunctionContract, LibraryContract
+from scheda import ir
+from scheda.cli import main
+from scheda.compiler import compile_file, compile_source, lower_source_to_ir
+from scheda.errors import SchedaError
+from scheda.formatter import format_source
+from scheda.libraries import get_library as get_library_contract
+from scheda.libraries import resolve_library as resolve_library_contract
+from scheda.libraries.contracts import FunctionContract, LibraryContract
 
 
 def test_compiles_set_show_and_arithmetic() -> None:
@@ -60,7 +60,7 @@ def test_multi_file_project_example_compiles() -> None:
 
 
 def test_packages_dictionary_alias_resolves_and_auto_loads_library(tmp_path: Path) -> None:
-    (tmp_path / "cleartext.packages.toml").write_text(
+    (tmp_path / "scheda.packages.toml").write_text(
         'schema_version = "1"\n'
         "\n"
         "[resolver]\n"
@@ -101,7 +101,7 @@ def test_packages_dictionary_alias_resolves_and_auto_loads_library(tmp_path: Pat
 def test_packages_dictionary_precedence_prefers_third_party_over_first_party(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "cleartext.packages.toml").write_text(
+    (tmp_path / "scheda.packages.toml").write_text(
         'schema_version = "1"\n'
         "\n"
         "[resolver]\n"
@@ -133,7 +133,7 @@ def test_packages_dictionary_precedence_prefers_third_party_over_first_party(
     (dictionary_dir / "org_terms.toml").write_text(
         "[[entry]]\n"
         'source_name = "gaussian score"\n'
-        'target_name = "not a real cleartext function"\n',
+        'target_name = "not a real scheda function"\n',
         encoding="utf-8",
     )
     source_path = tmp_path / "main.ct"
@@ -153,7 +153,7 @@ def test_packages_dictionary_precedence_prefers_third_party_over_first_party(
 def test_packages_dictionary_precedence_can_prefer_first_party_over_third_party(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "cleartext.packages.toml").write_text(
+    (tmp_path / "scheda.packages.toml").write_text(
         'schema_version = "1"\n'
         "\n"
         "[resolver]\n"
@@ -206,7 +206,7 @@ def test_packages_dictionary_precedence_can_prefer_first_party_over_third_party(
 def test_packages_dictionary_namespace_qualified_word_resolves_ambiguity(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "cleartext.packages.toml").write_text(
+    (tmp_path / "scheda.packages.toml").write_text(
         'schema_version = "1"\n'
         "\n"
         "[resolver]\n"
@@ -367,7 +367,7 @@ def test_compile_file_entrypoint_export_requires_export(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(ClearTextError, match="no `Export ...` function is declared"):
+    with pytest.raises(SchedaError, match="no `Export ...` function is declared"):
         compile_file(source_path, entrypoint_from_export=True)
 
 
@@ -391,7 +391,7 @@ def test_compiles_flask_callback_route_with_explicit_callback_reference() -> Non
 
 
 def test_rejects_unknown_callback_reference() -> None:
-    with pytest.raises(ClearTextError, match="Unknown function"):
+    with pytest.raises(SchedaError, match="Unknown function"):
         compile_source(
             "using core.\n"
             "using io.\n"
@@ -411,7 +411,7 @@ def test_compiles_flask_serve_app_on_port_call() -> None:
     )
 
     assert ".run(host=\"127.0.0.1\", port=int(5000), debug=False)" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_fasthtml_serve_app_on_port_call() -> None:
@@ -424,7 +424,7 @@ def test_compiles_fasthtml_serve_app_on_port_call() -> None:
     )
 
     assert ".serve(host=\"127.0.0.1\", port=int(5001))" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_flask_serve_modes_on_port_calls() -> None:
@@ -438,7 +438,7 @@ def test_compiles_flask_serve_modes_on_port_calls() -> None:
 
     assert ".run(host=\"127.0.0.1\", port=int(5000), debug=True, use_reloader=True)" in python
     assert ".run(host=\"127.0.0.1\", port=int(5000), debug=False, use_reloader=False)" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_fasthtml_serve_modes_on_port_calls() -> None:
@@ -452,7 +452,7 @@ def test_compiles_fasthtml_serve_modes_on_port_calls() -> None:
 
     assert ".serve(host=\"127.0.0.1\", port=int(5001), reload=True)" in python
     assert ".serve(host=\"127.0.0.1\", port=int(5001), reload=False)" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_serial_open_send_expect_response_flow() -> None:
@@ -464,7 +464,7 @@ def test_compiles_serial_open_send_expect_response_flow() -> None:
         "  Show response.\n"
     )
 
-    assert "with _cleartext_interop_guard(" in python
+    assert "with _scheda_interop_guard(" in python
     assert "serial.serial_for_url(" in python
     assert "loop://" in python
     assert "baudrate=int(115200)" in python
@@ -501,7 +501,7 @@ def test_compiles_dry_run_serial_command_call() -> None:
 
     assert "dry-run serial command port=" in python
     assert ".get(\"port\", \"\")" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_serial_capability_guarded_send_call() -> None:
@@ -519,7 +519,7 @@ def test_compiles_serial_capability_guarded_send_call() -> None:
     assert "serial capability blocked: write disabled" in python
     assert "serial capability blocked: read response disabled" in python
     assert "serial.serial_for_url(" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_serial_policy_guarded_send_call() -> None:
@@ -537,7 +537,7 @@ def test_compiles_serial_policy_guarded_send_call() -> None:
     assert "serial policy blocked: command not in allowlist" in python
     assert "serial policy blocked: command too long" in python
     assert "serial.serial_for_url(" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_serial_trust_profile_guarded_send_call() -> None:
@@ -555,7 +555,7 @@ def test_compiles_serial_trust_profile_guarded_send_call() -> None:
     assert "serial trust blocked: command not in allowlist" in python
     assert "serial trust blocked: command too long" in python
     assert "serial.serial_for_url(" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_serial_rate_limit_and_audit_flow() -> None:
@@ -575,7 +575,7 @@ def test_compiles_serial_rate_limit_and_audit_flow() -> None:
     assert "serial trust blocked: rate limit active" in python
     assert "serial_audit port=" in python
     assert "open(\"a\", encoding=\"utf-8\")" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_serial_policy_bundle_roundtrip_flow() -> None:
@@ -600,7 +600,7 @@ def test_compiles_serial_policy_bundle_roundtrip_flow() -> None:
     assert "serial policy bundle blocked: invalid bundle format" in python
     assert "serial policy bundle blocked: missing trust profile" in python
     assert "serial policy bundle blocked: invalid trust profile" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_serial_attestation_policy_guarded_send_call() -> None:
@@ -624,7 +624,7 @@ def test_compiles_serial_attestation_policy_guarded_send_call() -> None:
     assert "serial trust blocked: vendor id not allowed" in python
     assert "serial trust blocked: product id not allowed" in python
     assert "serial trust blocked: serial prefix not allowed" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_serial_attestation_policy_denied_flow() -> None:
@@ -648,7 +648,7 @@ def test_compiles_serial_attestation_policy_denied_flow() -> None:
     assert "serial trust blocked: vendor id not allowed" in python
     assert "serial trust blocked: product id not allowed" in python
     assert "serial trust blocked: serial prefix not allowed" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_capture_serial_device_attestation_call() -> None:
@@ -662,7 +662,7 @@ def test_compiles_capture_serial_device_attestation_call() -> None:
     assert "serial.tools.list_ports.comports()" in python
     assert "\"serial trust blocked: attestation unavailable\"" in python
     assert "\"captured_at_epoch_seconds\"" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_select_serial_port_matching_text_call() -> None:
@@ -675,7 +675,7 @@ def test_compiles_select_serial_port_matching_text_call() -> None:
 
     assert "serial.tools.list_ports.comports()" in python
     assert ".lower()" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_diagnose_serial_port_permissions_call() -> None:
@@ -688,7 +688,7 @@ def test_compiles_diagnose_serial_port_permissions_call() -> None:
 
     assert "sys.platform" in python
     assert "serial diagnostics:" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_convert_midi_notes_to_frequency_samples_call() -> None:
@@ -700,7 +700,7 @@ def test_compiles_convert_midi_notes_to_frequency_samples_call() -> None:
     )
 
     assert "2.0 ** ((float(note) - 69.0) / 12.0)" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_generate_waveform_from_note_names_call() -> None:
@@ -714,7 +714,7 @@ def test_compiles_generate_waveform_from_note_names_call() -> None:
     assert "pitch_map" in python
     assert "to_midi" in python
     assert "np.concatenate" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_dashboard_page_from_table_and_chart_flow() -> None:
@@ -733,7 +733,7 @@ def test_compiles_dashboard_page_from_table_and_chart_flow() -> None:
     assert ".to_html(full_html=False, include_plotlyjs=\"cdn\")" in python
     assert "<table><thead><tr>" in python
     assert "write_text(str(dashboard), encoding=\"utf-8\")" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_artifact_metadata_probe_flow() -> None:
@@ -763,7 +763,7 @@ def test_compiles_artifact_metadata_probe_flow() -> None:
     assert "\"bytes\"" in python
     assert "\"producer_library\": \"data_apps\"" in python
     assert "\"extra\"" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_artifact_metadata_normalization_flow() -> None:
@@ -781,7 +781,7 @@ def test_compiles_artifact_metadata_normalization_flow() -> None:
     assert "\"producer_library\"" in python
     assert "\"producer_symbol\"" in python
     assert "\"extra\"" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_compiles_artifact_metadata_merge_flow() -> None:
@@ -800,7 +800,7 @@ def test_compiles_artifact_metadata_merge_flow() -> None:
     assert "\"sha256\"" in python
     assert "\"mime_type\"" in python
     assert "\"exists\"" in python
-    assert "_cleartext_interop_guard" in python
+    assert "_scheda_interop_guard" in python
 
 
 def test_callback_reference_marks_function_as_used(tmp_path: Path, capsys) -> None:
@@ -846,7 +846,7 @@ def test_compiles_property_and_method_access_expressions() -> None:
 
 
 def test_rejects_method_call_on_non_object_value() -> None:
-    with pytest.raises(ClearTextError, match="Method calls require an object value"):
+    with pytest.raises(SchedaError, match="Method calls require an object value"):
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -871,7 +871,7 @@ def test_compiles_with_statement_to_python_with_block() -> None:
 
 
 def test_rejects_with_statement_for_non_object_manager() -> None:
-    with pytest.raises(ClearTextError, match="`With` requires an object context manager value"):
+    with pytest.raises(SchedaError, match="`With` requires an object context manager value"):
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -881,7 +881,7 @@ def test_rejects_with_statement_for_non_object_manager() -> None:
 
 
 def test_with_binding_name_does_not_escape_scope() -> None:
-    with pytest.raises(ClearTextError, match="Unknown variable"):
+    with pytest.raises(SchedaError, match="Unknown variable"):
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -1042,7 +1042,7 @@ def test_compiles_repeat_with_core_iterable_contract() -> None:
         "  Show item.\n"
     )
 
-    assert "from cleartext.runtime import *" in python
+    assert "from scheda.runtime import *" in python
     assert "range_numbers(1, 3)" in python
     assert "items = range_numbers(1, 3)" in python
     assert "for item in items:" in python
@@ -1067,11 +1067,11 @@ def test_compiles_map_literal() -> None:
     python = compile_source(
         "using core.\n"
         "using io.\n\n"
-        "Set payload to {\"name\": \"ClearText\", \"value\": 5}.\n"
+        "Set payload to {\"name\": \"Scheda\", \"value\": 5}.\n"
         "Show payload.\n"
     )
 
-    assert "payload = {'name': 'ClearText', 'value': 5}" in python
+    assert "payload = {'name': 'Scheda', 'value': 5}" in python
     assert "print(payload)" in python
 
 
@@ -1114,11 +1114,11 @@ def test_compiles_standard_result_envelope_flow() -> None:
         "Show result error using failed_payload.\n"
     )
 
-    assert "payload = _cleartext_interop_guard(" in python
+    assert "payload = _scheda_interop_guard(" in python
     assert '{"ok": True, "value": \'cached value\', "error": ""}' in python
-    assert "if _cleartext_interop_guard(" in python
-    assert "print(_cleartext_interop_guard(" in python
-    assert "failed_payload = _cleartext_interop_guard(" in python
+    assert "if _scheda_interop_guard(" in python
+    assert "print(_scheda_interop_guard(" in python
+    assert "failed_payload = _scheda_interop_guard(" in python
     assert '{"ok": False, "value": None, "error": str(\'request timed out\')}' in python
 
 
@@ -1167,7 +1167,7 @@ def test_compiles_map_field_access_syntax() -> None:
     python = compile_source(
         "using core.\n"
         "using io.\n\n"
-        "Set payload to {\"name\": \"ClearText\", \"status\": {\"ok\": true}}.\n"
+        "Set payload to {\"name\": \"Scheda\", \"status\": {\"ok\": true}}.\n"
         "Set name to payload[\"name\"].\n"
         "Set ok to payload[\"status\"][\"ok\"].\n"
         "Show name.\n"
@@ -1182,7 +1182,7 @@ def test_compiles_map_field_access_syntax() -> None:
 
 def test_rejects_map_field_access_on_non_object_values() -> None:
     with pytest.raises(
-        ClearTextError,
+        SchedaError,
         match="Map field access requires an object value.",
     ):
         compile_source(
@@ -1228,7 +1228,7 @@ def test_compiles_function_with_iterable_expect_contract() -> None:
 
 def test_rejects_mixed_list_when_iterable_number_is_required() -> None:
     with pytest.raises(
-        ClearTextError,
+        SchedaError,
         match="Expected `iterable\\[number\\]` but got `iterable\\[object\\]`",
     ):
         compile_source(
@@ -1570,7 +1570,7 @@ def test_compiler_emits_python_imports_for_used_library(monkeypatch) -> None:
             return io_with_import
         return get_library_contract(name)
 
-    monkeypatch.setattr("cleartext.compiler.get_library", _patched_get_library)
+    monkeypatch.setattr("scheda.compiler.get_library", _patched_get_library)
     python = compile_source(
         "using core.\n"
         "using io.\n\n"
@@ -1757,7 +1757,7 @@ def test_lowers_library_function_call_to_contract_symbol() -> None:
     assert isinstance(assignment.expression, ir.IRCall)
     assert assignment.expression.source_name == "range numbers"
     assert assignment.expression.symbol_name == "range_numbers"
-    assert assignment.expression.target_id == "cleartext.core@1.0.0:range_numbers"
+    assert assignment.expression.target_id == "scheda.core@1.0.0:range_numbers"
     assert assignment.expression.expected_parameter_types == ("number", "number")
     assert assignment.expression.declared_return_type == "iterable[number]"
     assert assignment.expression.resolved_type == "iterable[number]"
@@ -1768,7 +1768,7 @@ def test_lowers_library_function_alias_to_contract_symbol() -> None:
         "using core.\n"
         "using io.\n"
         "using stdlib.\n\n"
-        "Set response to \"{\\\"name\\\":\\\"ClearText\\\"}\".\n"
+        "Set response to \"{\\\"name\\\":\\\"Scheda\\\"}\".\n"
         "Set name to json field using response and \"name\".\n"
     )
 
@@ -1777,7 +1777,7 @@ def test_lowers_library_function_alias_to_contract_symbol() -> None:
     assert isinstance(assignment.expression, ir.IRCall)
     assert assignment.expression.source_name == "json field"
     assert assignment.expression.symbol_name == "stdlib.parse_json_field"
-    assert assignment.expression.target_id == "cleartext.stdlib@0.2.0:stdlib.parse_json_field"
+    assert assignment.expression.target_id == "scheda.stdlib@0.2.0:stdlib.parse_json_field"
 
 
 def test_compiler_emits_schema_python_expression_template() -> None:
@@ -1792,8 +1792,8 @@ def test_compiler_emits_schema_python_expression_template() -> None:
         "Show total.\n"
     )
 
-    assert "from cleartext.stdlib_helpers" not in python
-    assert "from cleartext.runtime import *" in python
+    assert "from scheda.stdlib_helpers" not in python
+    assert "from scheda.runtime import *" in python
     assert "csv.DictReader" in python
     assert "pathlib.Path('examples/data/quality.csv')" in python
     assert "float(row['throughput'])" in python
@@ -1804,7 +1804,7 @@ def test_compiler_resolves_library_function_alias() -> None:
         "using core.\n"
         "using io.\n"
         "using stdlib.\n\n"
-        "Set response to \"{\\\"name\\\":\\\"ClearText\\\"}\".\n"
+        "Set response to \"{\\\"name\\\":\\\"Scheda\\\"}\".\n"
         "Set project_name to json field using response and \"name\".\n"
         "Show project_name.\n"
     )
@@ -1812,14 +1812,14 @@ def test_compiler_resolves_library_function_alias() -> None:
     assert "str(functools.reduce(" in python
     assert "json.loads(response)" in python
     assert "project_name =" in python
-    assert "_cleartext_interop_guard(" in python
+    assert "_scheda_interop_guard(" in python
 
 
 def test_compiles_optional_library_parameters_with_default_arguments(monkeypatch) -> None:
     optional_library = LibraryContract(
         name="optlib",
         description="Optional parameter test library",
-        namespace="cleartext.optlib",
+        namespace="scheda.optlib",
         version="0.1.0",
         functions=(
             FunctionContract(
@@ -1839,8 +1839,8 @@ def test_compiles_optional_library_parameters_with_default_arguments(monkeypatch
             return optional_library
         return resolve_library_contract(name, version)
 
-    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
-    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.ir.resolve_library", _patched_resolve_library)
 
     python = compile_source(
         "using core.\n"
@@ -1850,7 +1850,7 @@ def test_compiles_optional_library_parameters_with_default_arguments(monkeypatch
         "Show row.\n"
     )
 
-    assert "row = _cleartext_interop_guard(" in python
+    assert "row = _scheda_interop_guard(" in python
     assert "\"value=%s unit=%s\" % (5, 'ms')" in python
 
 
@@ -1858,7 +1858,7 @@ def test_compiles_library_function_named_arguments(monkeypatch) -> None:
     optional_library = LibraryContract(
         name="optlib",
         description="Optional parameter test library",
-        namespace="cleartext.optlib",
+        namespace="scheda.optlib",
         version="0.1.0",
         functions=(
             FunctionContract(
@@ -1879,8 +1879,8 @@ def test_compiles_library_function_named_arguments(monkeypatch) -> None:
             return optional_library
         return resolve_library_contract(name, version)
 
-    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
-    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.ir.resolve_library", _patched_resolve_library)
 
     python = compile_source(
         "using core.\n"
@@ -1890,7 +1890,7 @@ def test_compiles_library_function_named_arguments(monkeypatch) -> None:
         "Show row.\n"
     )
 
-    assert "row = _cleartext_interop_guard(" in python
+    assert "row = _scheda_interop_guard(" in python
     assert "\"value=%s unit=%s\" % (5, 's')" in python
 
 
@@ -1898,7 +1898,7 @@ def test_unknown_parameter_type_accepts_any_argument_type(monkeypatch) -> None:
     unknown_library = LibraryContract(
         name="unknownlib",
         description="Unknown parameter type test library",
-        namespace="cleartext.unknownlib",
+        namespace="scheda.unknownlib",
         version="0.1.0",
         functions=(
             FunctionContract(
@@ -1918,8 +1918,8 @@ def test_unknown_parameter_type_accepts_any_argument_type(monkeypatch) -> None:
             return unknown_library
         return resolve_library_contract(name, version)
 
-    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
-    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.ir.resolve_library", _patched_resolve_library)
 
     python = compile_source(
         "using core.\n"
@@ -1931,9 +1931,9 @@ def test_unknown_parameter_type_accepts_any_argument_type(monkeypatch) -> None:
         "Show two.\n"
     )
 
-    assert "one = _cleartext_interop_guard(" in python
+    assert "one = _scheda_interop_guard(" in python
     assert '{"value": 1}' in python
-    assert "two = _cleartext_interop_guard(" in python
+    assert "two = _scheda_interop_guard(" in python
     assert '{"value": \'text\'}' in python
 
 
@@ -1941,7 +1941,7 @@ def test_compiles_object_typed_library_flow(monkeypatch) -> None:
     object_library = LibraryContract(
         name="objlib",
         description="Object flow test library",
-        namespace="cleartext.objlib",
+        namespace="scheda.objlib",
         version="0.1.0",
         functions=(
             FunctionContract(
@@ -1970,8 +1970,8 @@ def test_compiles_object_typed_library_flow(monkeypatch) -> None:
             return object_library
         return resolve_library_contract(name, version)
 
-    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
-    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.ir.resolve_library", _patched_resolve_library)
 
     python = compile_source(
         "using core.\n"
@@ -1982,9 +1982,9 @@ def test_compiles_object_typed_library_flow(monkeypatch) -> None:
         "Show value.\n"
     )
 
-    assert "item = _cleartext_interop_guard(" in python
+    assert "item = _scheda_interop_guard(" in python
     assert '{"value": 5}' in python
-    assert "value = _cleartext_interop_guard(" in python
+    assert "value = _scheda_interop_guard(" in python
     assert "float(item['value'])" in python
 
 
@@ -1992,7 +1992,7 @@ def test_object_typed_library_argument_rejects_non_object(monkeypatch) -> None:
     object_library = LibraryContract(
         name="objlib",
         description="Object flow test library",
-        namespace="cleartext.objlib",
+        namespace="scheda.objlib",
         version="0.1.0",
         functions=(
             FunctionContract(
@@ -2012,10 +2012,10 @@ def test_object_typed_library_argument_rejects_non_object(monkeypatch) -> None:
             return object_library
         return resolve_library_contract(name, version)
 
-    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
-    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.ir.resolve_library", _patched_resolve_library)
 
-    with pytest.raises(ClearTextError, match="Expected `object` but got `integer`"):
+    with pytest.raises(SchedaError, match="Expected `object` but got `integer`"):
         compile_source(
             "using core.\n"
             "using io.\n"
@@ -2029,7 +2029,7 @@ def test_optional_library_parameters_reject_too_many_arguments(monkeypatch) -> N
     optional_library = LibraryContract(
         name="optlib",
         description="Optional parameter test library",
-        namespace="cleartext.optlib",
+        namespace="scheda.optlib",
         version="0.1.0",
         functions=(
             FunctionContract(
@@ -2048,10 +2048,10 @@ def test_optional_library_parameters_reject_too_many_arguments(monkeypatch) -> N
             return optional_library
         return resolve_library_contract(name, version)
 
-    monkeypatch.setattr("cleartext.typesys.resolve_library", _patched_resolve_library)
-    monkeypatch.setattr("cleartext.ir.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.typesys.resolve_library", _patched_resolve_library)
+    monkeypatch.setattr("scheda.ir.resolve_library", _patched_resolve_library)
 
-    with pytest.raises(ClearTextError, match="expects between 1 and 2 argument\\(s\\), but got 3"):
+    with pytest.raises(SchedaError, match="expects between 1 and 2 argument\\(s\\), but got 3"):
         compile_source(
             "using core.\n"
             "using io.\n"
@@ -2063,7 +2063,7 @@ def test_optional_library_parameters_reject_too_many_arguments(monkeypatch) -> N
 
 def test_named_arguments_reject_positional_after_named() -> None:
     with pytest.raises(
-        ClearTextError,
+        SchedaError,
         match="Positional arguments cannot appear after named arguments",
     ):
         compile_source(
@@ -2363,7 +2363,7 @@ def test_cli_libraries_lists_loaded_contracts(capsys) -> None:
     output = capsys.readouterr().out
     assert exit_code == 0
     assert "Loaded libraries:" in output
-    assert "- core (cleartext.core@1.0.0):" in output
+    assert "- core (scheda.core@1.0.0):" in output
     assert "Schema load errors: none" in output
 
 
@@ -2387,7 +2387,7 @@ def test_cli_libraries_returns_error_if_schema_load_fails(monkeypatch, capsys) -
         schema_path = Path("broken.toml")
         message = "missing `name`"
 
-    monkeypatch.setattr("cleartext.cli.list_library_load_errors", lambda: [_FakeError()])
+    monkeypatch.setattr("scheda.cli.list_library_load_errors", lambda: [_FakeError()])
 
     exit_code = main(["libraries"])
 
@@ -2414,7 +2414,7 @@ def test_cli_libraries_json_output(capsys) -> None:
     assert len(payload["summary"]["registry_fingerprint"]) == 64
     assert "libraries" in payload
     core = next(library for library in payload["libraries"] if library["name"] == "core")
-    assert core["namespace"] == "cleartext.core"
+    assert core["namespace"] == "scheda.core"
     assert core["version"] == "1.0.0"
     assert core["reading_level"] == "general literacy with basic arithmetic"
     assert "functions" in core["assumed_knowledge"]
@@ -2464,11 +2464,11 @@ def test_cli_resolve_word_json_resolves_core_stdlib_without_manifest(capsys) -> 
     assert payload["resolution"]["step"] == "core_stdlib"
     assert payload["resolution"]["source_kind"] == "library"
     assert payload["resolution"]["target_name"] == "range numbers"
-    assert payload["resolution"]["library_id"] == "cleartext.core@1.0.0"
+    assert payload["resolution"]["library_id"] == "scheda.core@1.0.0"
 
 
 def test_cli_resolve_word_json_resolves_dictionary_precedence(tmp_path: Path, capsys) -> None:
-    (tmp_path / "cleartext.packages.toml").write_text(
+    (tmp_path / "scheda.packages.toml").write_text(
         'schema_version = "1"\n'
         "\n"
         "[resolver]\n"
@@ -2499,7 +2499,7 @@ def test_cli_resolve_word_json_resolves_dictionary_precedence(tmp_path: Path, ca
             "gaussian score",
             "--json",
             "--path",
-            str(tmp_path / "cleartext.packages.toml"),
+            str(tmp_path / "scheda.packages.toml"),
         ]
     )
 
@@ -2515,7 +2515,7 @@ def test_cli_resolve_word_json_resolves_dictionary_precedence(tmp_path: Path, ca
 def test_cli_resolve_word_json_errors_on_ambiguous_dictionary_entry(
     tmp_path: Path, capsys
 ) -> None:
-    (tmp_path / "cleartext.packages.toml").write_text(
+    (tmp_path / "scheda.packages.toml").write_text(
         'schema_version = "1"\n'
         "\n"
         "[resolver]\n"
@@ -2548,7 +2548,7 @@ def test_cli_resolve_word_json_errors_on_ambiguous_dictionary_entry(
             "quality score",
             "--json",
             "--path",
-            str(tmp_path / "cleartext.packages.toml"),
+            str(tmp_path / "scheda.packages.toml"),
         ]
     )
 
@@ -2565,7 +2565,7 @@ def test_cli_resolve_word_json_errors_on_ambiguous_dictionary_entry(
 def test_cli_resolve_word_json_errors_on_unknown_namespace_word_with_suggestions(
     tmp_path: Path, capsys
 ) -> None:
-    (tmp_path / "cleartext.packages.toml").write_text(
+    (tmp_path / "scheda.packages.toml").write_text(
         'schema_version = "1"\n'
         "\n"
         "[resolver]\n"
@@ -2596,7 +2596,7 @@ def test_cli_resolve_word_json_errors_on_unknown_namespace_word_with_suggestions
             "vendor.unknown::gaussian score",
             "--json",
             "--path",
-            str(tmp_path / "cleartext.packages.toml"),
+            str(tmp_path / "scheda.packages.toml"),
         ]
     )
 
@@ -2625,7 +2625,7 @@ def test_cli_readability_plain_output(capsys) -> None:
     assert "Readability profile for examples/foundations/hello.ct:" in output
     assert "- level:" in output
     assert "- score:" in output
-    assert "cleartext.core@1.0.0" in output
+    assert "scheda.core@1.0.0" in output
 
 
 def test_cli_readability_json_output(capsys) -> None:
@@ -2646,7 +2646,7 @@ def test_cli_readability_json_output(capsys) -> None:
         "Post-secondary",
     }
     assert any(
-        item["library_id"] == "cleartext.core@1.0.0"
+        item["library_id"] == "scheda.core@1.0.0"
         for item in payload["readability"]["library_profiles"]
     )
     assert payload["readability"]["assumed_knowledge"]
@@ -2658,7 +2658,7 @@ def test_cli_libraries_json_error_output(monkeypatch, capsys) -> None:
         schema_path = Path("broken.toml")
         message = "invalid contract"
 
-    monkeypatch.setattr("cleartext.cli.list_library_load_errors", lambda: [_FakeError()])
+    monkeypatch.setattr("scheda.cli.list_library_load_errors", lambda: [_FakeError()])
 
     exit_code = main(["libraries", "--json"])
 
@@ -2689,10 +2689,10 @@ def test_cli_libraries_check_deps_plain_output(monkeypatch, capsys) -> None:
             self.missing = missing
 
     monkeypatch.setattr(
-        "cleartext.cli.inspect_library_dependencies",
+        "scheda.cli.inspect_library_dependencies",
         lambda: [
-            _Status("scientific", "cleartext.scientific@0.2.0", ("numpy", "pandas"), ("pandas",)),
-            _Status("stdlib", "cleartext.stdlib@0.2.0", (), ()),
+            _Status("scientific", "scheda.scientific@0.2.0", ("numpy", "pandas"), ("pandas",)),
+            _Status("stdlib", "scheda.stdlib@0.2.0", (), ()),
         ],
     )
 
@@ -2701,8 +2701,8 @@ def test_cli_libraries_check_deps_plain_output(monkeypatch, capsys) -> None:
     output = capsys.readouterr().out
     assert exit_code == 0
     assert "Dependency checks:" in output
-    assert "- scientific (cleartext.scientific@0.2.0): missing pandas" in output
-    assert "- stdlib (cleartext.stdlib@0.2.0): ok" in output
+    assert "- scientific (scheda.scientific@0.2.0): missing pandas" in output
+    assert "- stdlib (scheda.stdlib@0.2.0): ok" in output
 
 
 def test_cli_libraries_check_deps_json_output(monkeypatch, capsys) -> None:
@@ -2720,10 +2720,10 @@ def test_cli_libraries_check_deps_json_output(monkeypatch, capsys) -> None:
             self.missing = missing
 
     monkeypatch.setattr(
-        "cleartext.cli.inspect_library_dependencies",
+        "scheda.cli.inspect_library_dependencies",
         lambda: [
-            _Status("scientific", "cleartext.scientific@0.2.0", ("numpy", "pandas"), ("pandas",)),
-            _Status("stdlib", "cleartext.stdlib@0.2.0", (), ()),
+            _Status("scientific", "scheda.scientific@0.2.0", ("numpy", "pandas"), ("pandas",)),
+            _Status("stdlib", "scheda.stdlib@0.2.0", (), ()),
         ],
     )
 
@@ -2744,7 +2744,7 @@ def test_cli_search_functions_plain_output(capsys) -> None:
     output = capsys.readouterr().out
     assert exit_code == 0
     assert 'Search results for "json field":' in output
-    assert "parse json field (cleartext.stdlib@0.2.0) -> stdlib.parse_json_field" in output
+    assert "parse json field (scheda.stdlib@0.2.0) -> stdlib.parse_json_field" in output
     assert "aliases: json field, read json field" in output
 
 
@@ -2809,7 +2809,7 @@ def test_cli_search_functions_json_error_output(monkeypatch, capsys) -> None:
         schema_path = Path("broken.toml")
         message = "invalid contract"
 
-    monkeypatch.setattr("cleartext.cli.list_library_load_errors", lambda: [_FakeError()])
+    monkeypatch.setattr("scheda.cli.list_library_load_errors", lambda: [_FakeError()])
 
     exit_code = main(["search-functions", "json field", "--json"])
     payload = json.loads(capsys.readouterr().out)
@@ -2828,7 +2828,7 @@ def test_cli_search_functions_library_filter_plain_output(capsys) -> None:
     output = capsys.readouterr().out
     assert exit_code == 0
     assert 'Search results for "json field" in libraries: stdlib' in output
-    assert "parse json field (cleartext.stdlib@0.2.0) -> stdlib.parse_json_field" in output
+    assert "parse json field (scheda.stdlib@0.2.0) -> stdlib.parse_json_field" in output
 
 
 def test_cli_search_functions_library_filter_json_output(capsys) -> None:
@@ -2837,14 +2837,14 @@ def test_cli_search_functions_library_filter_json_output(capsys) -> None:
             "search-functions",
             "json field",
             "--library",
-            "cleartext.stdlib@0.2.0",
+            "scheda.stdlib@0.2.0",
             "--json",
         ]
     )
 
     payload = json.loads(capsys.readouterr().out)
     assert exit_code == 0
-    assert payload["library_filters"] == ["cleartext.stdlib@0.2.0"]
+    assert payload["library_filters"] == ["scheda.stdlib@0.2.0"]
     assert payload["results"]
     assert all(item["library_name"] == "stdlib" for item in payload["results"])
 
@@ -2922,7 +2922,7 @@ def test_cli_vocabulary_plain_output_grouped_by_category(capsys) -> None:
     assert exit_code == 0
     assert "Vocabulary grouped by category:" in output
     assert "- data parsing:" in output
-    assert "parse json field (cleartext.stdlib@0.2.0) -> stdlib.parse_json_field" in output
+    assert "parse json field (scheda.stdlib@0.2.0) -> stdlib.parse_json_field" in output
     assert "aliases: json field, read json field" in output
 
 
@@ -2967,7 +2967,7 @@ def test_cli_vocabulary_json_error_output(monkeypatch, capsys) -> None:
         schema_path = Path("broken.toml")
         message = "invalid contract"
 
-    monkeypatch.setattr("cleartext.cli.list_library_load_errors", lambda: [_FakeError()])
+    monkeypatch.setattr("scheda.cli.list_library_load_errors", lambda: [_FakeError()])
 
     exit_code = main(["vocabulary", "--json"])
 
@@ -2985,7 +2985,7 @@ def test_cli_vocabulary_markdown_stdout(capsys) -> None:
 
     output = capsys.readouterr().out
     assert exit_code == 0
-    assert "# ClearText Vocabulary" in output
+    assert "# Scheda Vocabulary" in output
     assert "Grouped by category" in output
     assert "## data parsing" in output
     assert "`parse json field` -> `stdlib.parse_json_field`" in output
@@ -3000,7 +3000,7 @@ def test_cli_vocabulary_markdown_writes_file(tmp_path: Path, capsys) -> None:
     assert exit_code == 0
     assert f"Wrote {output_path}" in stdout_text
     text = output_path.read_text(encoding="utf-8")
-    assert "# ClearText Vocabulary" in text
+    assert "# Scheda Vocabulary" in text
     assert "## data parsing" in text
 
 
@@ -3042,8 +3042,8 @@ def test_cli_run_examples_plain_skips_missing_dependencies(
             self.missing = missing
 
     monkeypatch.setattr(
-        "cleartext.cli.inspect_library_dependencies",
-        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+        "scheda.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "scheda.scientific@0.2.0", ("pandas",))],
     )
 
     exit_code = main(["run-examples", str(tmp_path)])
@@ -3072,8 +3072,8 @@ def test_cli_run_examples_json_strict_skips_exit_code(monkeypatch, tmp_path: Pat
             self.missing = missing
 
     monkeypatch.setattr(
-        "cleartext.cli.inspect_library_dependencies",
-        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+        "scheda.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "scheda.scientific@0.2.0", ("pandas",))],
     )
 
     exit_code = main(["run-examples", str(tmp_path), "--json", "--strict-skips"])
@@ -3469,7 +3469,7 @@ def test_cli_compile_json_interop_math_example_imports_module(capsys) -> None:
     assert exit_code == 0
     assert payload["ok"] is True
     assert payload["warnings"] == []
-    assert "from cleartext.runtime import *" in payload["output"]
+    assert "from scheda.runtime import *" in payload["output"]
     assert "math.sqrt" in payload["output"]
     assert "side = math.sqrt(area)" in payload["output"]
     assert "buckets = math.ceil(3.2)" in payload["output"]
@@ -3901,13 +3901,13 @@ def test_cli_validate_success_plain_and_json(tmp_path: Path, capsys) -> None:
         {
             "selector": "core",
             "resolved_name": "core",
-            "namespace": "cleartext.core",
+            "namespace": "scheda.core",
             "version": "1.0.0",
         },
         {
             "selector": "io",
             "resolved_name": "io",
-            "namespace": "cleartext.io",
+            "namespace": "scheda.io",
             "version": "1.0.0",
         },
     ]
@@ -4275,8 +4275,8 @@ def test_cli_validate_check_deps_json_reports_missing_dependency(
             self.missing = missing
 
     monkeypatch.setattr(
-        "cleartext.cli.inspect_library_dependencies",
-        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+        "scheda.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "scheda.scientific@0.2.0", ("pandas",))],
     )
 
     exit_code = main(["validate", str(source_path), "--json", "--check-deps"])
@@ -4288,7 +4288,7 @@ def test_cli_validate_check_deps_json_reports_missing_dependency(
     assert payload["dependency_issues"]
     issue = payload["dependency_issues"][0]
     assert issue["selector"] == "scientific"
-    assert issue["library_id"] == "cleartext.scientific@0.2.0"
+    assert issue["library_id"] == "scheda.scientific@0.2.0"
     assert issue["missing"] == ["pandas"]
     assert payload["summary"]["dependency_issue_count"] == 1
 
@@ -4314,8 +4314,8 @@ def test_cli_validate_check_deps_strict_warnings_json_fails(
             self.missing = missing
 
     monkeypatch.setattr(
-        "cleartext.cli.inspect_library_dependencies",
-        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+        "scheda.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "scheda.scientific@0.2.0", ("pandas",))],
     )
 
     exit_code = main(
@@ -4349,8 +4349,8 @@ def test_cli_validate_check_deps_plain_reports_stderr(monkeypatch, tmp_path: Pat
             self.missing = missing
 
     monkeypatch.setattr(
-        "cleartext.cli.inspect_library_dependencies",
-        lambda: [_Status("scientific", "cleartext.scientific@0.2.0", ("pandas",))],
+        "scheda.cli.inspect_library_dependencies",
+        lambda: [_Status("scientific", "scheda.scientific@0.2.0", ("pandas",))],
     )
 
     exit_code = main(["validate", str(source_path), "--check-deps"])
@@ -4839,7 +4839,7 @@ def test_repeat_while_zero_iterations_and_type_error() -> None:
     exec(python, namespace)
     assert namespace["done"](0) == 0
     assert namespace["done"](3) == 0
-    with pytest.raises(ClearTextError):
+    with pytest.raises(SchedaError):
         compile_source(
             "using core.\n\n"
             "To bad:\n"
@@ -4848,7 +4848,7 @@ def test_repeat_while_zero_iterations_and_type_error() -> None:
             "    Set n to n minus 1.\n"
             "  return n.\n"
         )
-    with pytest.raises(ClearTextError):
+    with pytest.raises(SchedaError):
         compile_source(
             "using core.\n\n"
             "To loose:\n"
@@ -5114,7 +5114,7 @@ def test_comments_and_runtime_error_spans() -> None:
     with pytest.raises(RuntimeError) as excinfo:
         namespace["boom"]()
     message = str(excinfo.value)
-    assert "ClearText runtime error in boom at line" in message
+    assert "Scheda runtime error in boom at line" in message
     assert "line 10" in message
 
 
@@ -5311,7 +5311,7 @@ def test_module_exports_class_and_values(tmp_path: Path) -> None:
     assert "class Point:" in python
     assert "SCALE = 2" in python
     namespace: dict[str, object] = {}
-    exec(compile(python, "<cleartext>", "exec"), namespace)
+    exec(compile(python, "<scheda>", "exec"), namespace)
     assert namespace["run"]() == 7
 
 
@@ -5339,10 +5339,10 @@ def test_module_root_resolves_imports_from_project_root(tmp_path: Path) -> None:
 
     python = compile_file(entry_path, module_root=tmp_path)
     namespace: dict[str, object] = {}
-    exec(compile(python, "<cleartext>", "exec"), namespace)
+    exec(compile(python, "<scheda>", "exec"), namespace)
     assert namespace["run"]() == 15
 
-    no_root = pytest.raises(ClearTextError)
+    no_root = pytest.raises(SchedaError)
     with no_root as error:
         compile_file(entry_path)
     assert "not found" in str(error.value).lower()
@@ -5361,7 +5361,7 @@ def test_module_export_rejects_unknown_class_and_value(tmp_path: Path) -> None:
         "using core.\nuse mod.\n\nTo start:\n  return run.\n",
         encoding="utf-8",
     )
-    with pytest.raises(ClearTextError) as class_error:
+    with pytest.raises(SchedaError) as class_error:
         compile_file(main_path)
     assert "exports unknown class `Missing`" in str(class_error.value)
 
@@ -5372,7 +5372,7 @@ def test_module_export_rejects_unknown_class_and_value(tmp_path: Path) -> None:
         "Export value missing.\n",
         encoding="utf-8",
     )
-    with pytest.raises(ClearTextError) as value_error:
+    with pytest.raises(SchedaError) as value_error:
         compile_file(main_path)
     assert "exports unknown value `missing`" in str(value_error.value)
 
@@ -5405,5 +5405,5 @@ def test_nested_function_can_be_passed_as_a_callback() -> None:
         "  return x.\n",
     )
     namespace: dict[str, object] = {}
-    exec(compile(python, "<cleartext>", "exec"), namespace)
+    exec(compile(python, "<scheda>", "exec"), namespace)
     assert namespace["outer"]() == 1

@@ -1,8 +1,8 @@
 import pytest
 
-from cleartext.compiler import compile_source
-from cleartext.errors import ClearTextError
-from cleartext.parser import parse_source
+from scheda.compiler import compile_source
+from scheda.errors import SchedaError
+from scheda.parser import parse_source
 
 POINT_CLASS = """using core.
 
@@ -32,7 +32,7 @@ To run:
 def _run(source: str):
     compiled = compile_source(source)
     namespace: dict[str, object] = {}
-    exec(compile(compiled, "<cleartext>", "exec"), namespace)
+    exec(compile(compiled, "<scheda>", "exec"), namespace)
     return namespace
 
 
@@ -122,7 +122,7 @@ To run:
   return property y on p.
 """
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(source)
 
     assert "has no field `y`" in str(error.value)
@@ -139,7 +139,7 @@ To run:
   return method nope on p.
 """
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(source)
 
     assert "has no method `nope`" in str(error.value)
@@ -160,7 +160,7 @@ To run:
   Call method set_x on p with "one".
 """
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(source)
 
     assert "Expected `number` but got `string`." in str(error.value)
@@ -176,20 +176,20 @@ Class Point:
     return 1.
 """
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(source)
 
     assert "must not return a value" in str(error.value)
 
 
 def test_class_duplicate_members_are_rejected() -> None:
-    with pytest.raises(ClearTextError) as field_error:
+    with pytest.raises(SchedaError) as field_error:
         compile_source(
             "using core.\n\nClass Box:\n  Field size as number.\n  Field size as number.\n"
         )
     assert "Duplicate field `size`" in str(field_error.value)
 
-    with pytest.raises(ClearTextError) as method_error:
+    with pytest.raises(SchedaError) as method_error:
         compile_source(
             "using core.\n\nClass Box:\n  Field size as number.\n\n"
             "  To grow:\n    return 1.\n\n  To grow:\n    return 2.\n"
@@ -198,14 +198,14 @@ def test_class_duplicate_members_are_rejected() -> None:
 
 
 def test_class_name_may_not_collide_with_builtin_type() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source("using core.\n\nClass string:\n  Field x as number.\n")
 
     assert "collides with a built-in type" in str(error.value)
 
 
 def test_set_property_requires_object_target() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n\nTo run:\n  Set property x on 5 to 1.\n  return 0.\n"
         )
@@ -228,7 +228,7 @@ To run:
   Call method set_x on p.
 """
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(source)
 
     assert "missing required argument `value`" in str(error.value)
@@ -267,7 +267,7 @@ To run:
 
 def _run_class_source(source: str) -> dict[str, object]:
     namespace: dict[str, object] = {}
-    exec(compile(compile_source(source), "<cleartext>", "exec"), namespace)
+    exec(compile(compile_source(source), "<scheda>", "exec"), namespace)
     return namespace
 
 
@@ -307,7 +307,7 @@ Class Dog from Animal:
     Call base constructor on self with 1, 2.
 """
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(source)
 
     assert "expects 1 argument(s), but got 2." in str(error.value)
@@ -353,13 +353,13 @@ To run:
 
 
 def test_class_inheritance_rejects_unknown_base_and_order() -> None:
-    with pytest.raises(ClearTextError) as unknown_error:
+    with pytest.raises(SchedaError) as unknown_error:
         compile_source(
             "using core.\n\nClass Dog from Animal:\n  Field x as number.\n"
         )
     assert "Unknown base class `Animal`" in str(unknown_error.value)
 
-    with pytest.raises(ClearTextError) as order_error:
+    with pytest.raises(SchedaError) as order_error:
         compile_source(
             "using core.\n\n"
             "Class Dog from Animal:\n  Field x as number.\n\n"
@@ -367,13 +367,13 @@ def test_class_inheritance_rejects_unknown_base_and_order() -> None:
         )
     assert "must be declared before" in str(order_error.value)
 
-    with pytest.raises(ClearTextError) as self_error:
+    with pytest.raises(SchedaError) as self_error:
         compile_source("using core.\n\nClass Dog from Dog:\n  Field x as number.\n")
     assert "cannot inherit from itself" in str(self_error.value)
 
 
 def test_class_inheritance_rejects_field_shadowing_and_bad_override() -> None:
-    with pytest.raises(ClearTextError) as shadow_error:
+    with pytest.raises(SchedaError) as shadow_error:
         compile_source(
             "using core.\n\n"
             "Class Animal:\n  Field name as unknown.\n\n"
@@ -381,7 +381,7 @@ def test_class_inheritance_rejects_field_shadowing_and_bad_override() -> None:
         )
     assert "already declared in base class `Animal`" in str(shadow_error.value)
 
-    with pytest.raises(ClearTextError) as override_error:
+    with pytest.raises(SchedaError) as override_error:
         compile_source(
             "using core.\n\n"
             "Class Animal:\n  To speak:\n    expect times as number.\n    return times.\n\n"
@@ -509,8 +509,8 @@ To run:
 
 
 def test_multiple_inheritance_parses_compiles_and_runs() -> None:
-    from cleartext.compiler import compile_source
-    from cleartext.parser import parse_source
+    from scheda.compiler import compile_source
+    from scheda.parser import parse_source
 
     source = (
         "using core.\n"
@@ -541,7 +541,7 @@ def test_multiple_inheritance_parses_compiles_and_runs() -> None:
 
 
 def test_class_field_override_requires_override_marker() -> None:
-    from cleartext.compiler import compile_source
+    from scheda.compiler import compile_source
 
     source = """using core.
 

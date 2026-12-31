@@ -1,6 +1,6 @@
 # Proof and contract gate (policy before implementation)
 
-Status: policy/architecture note, 2026-12-28. ClearText has adopted formal proofs and contracts as a
+Status: policy/architecture note, 2026-12-28. Scheda has adopted formal proofs and contracts as a
 direction (2026-12-21) but **does not yet claim any program is proved**. This note fixes the gate
 rules before the proof stage is implemented, borrowing the fail-closed pattern from Blood's
 `VerifiedUnit` gate.
@@ -9,7 +9,7 @@ rules before the proof stage is implemented, borrowing the fail-closed pattern f
 
 1. **A proof is checked, not produced by the compiler.** A separate small kernel checks the proof
    obligations; the compiler that produced the obligations is not the trust anchor. A successful
-   `cleartext compile` or a passing test is never a proof.
+   `scheda compile` or a passing test is never a proof.
 2. **A token gates emission of proved claims.** When a proof stage lands, the IR/backend accepts a
    verified product object (minted only by the checker for a checked obligation and named contract),
    not a raw IR plus a boolean. There is no public API to construct the verified product directly.
@@ -34,8 +34,8 @@ rules before the proof stage is implemented, borrowing the fail-closed pattern f
   `tests/test_proof_gate.py` (CLI parser option audit).
 - `docs/compiler-architecture.md` lists the stages; the proof stage will be added as its own
   module/stage when implemented, not bolted onto the emitter.
-- See the PKB decision note `30-projects/cleartext-re/2026-12-21-adopt-formal-proofs-and-contracts.md`
-  for the staged plan (contracts → obligation format → separate kernel → `cleartext prove`).
+- See the PKB decision note `30-projects/scheda-re/2026-12-21-adopt-formal-proofs-and-contracts.md`
+  for the staged plan (contracts → obligation format → separate kernel → `scheda prove`).
 
 ## Tests to add with the implementation
 

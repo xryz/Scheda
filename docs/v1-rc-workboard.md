@@ -1,4 +1,4 @@
-# ClearText v1.0 RC Workboard
+# Scheda v1.0 RC Workboard
 
 Last updated: 2026-05-28
 
@@ -25,7 +25,7 @@ Meaning:
 | --- | --- | --- | --- |
 | Interop/literals/foundations curated examples compile and validate cleanly | Done | `tests/test_compiler.py` matrices (`test_examples_compile_and_validate_clean_json`, `test_examples_emit_ir_json_stdout_clean`, `test_richer_examples_compile_and_validate`) | Covered in regression suite |
 | Serial safety policy baseline (capability + allowlist + trust profile + rate-limit + audit hooks) | Done | `test_compiles_serial_trust_profile_guarded_send_call`, `test_compiles_serial_rate_limit_and_audit_flow` | Baseline policy depth available |
-| Interop error boundaries and fallback controls | Done | `test_compiles_try_otherwise_statement`, `_cleartext_interop_guard` compiler assertions | Explicit failure handling path exists |
+| Interop error boundaries and fallback controls | Done | `test_compiles_try_otherwise_statement`, `_scheda_interop_guard` compiler assertions | Explicit failure handling path exists |
 | Discoverability and dependency diagnostics (`search-functions`, `libraries --check-deps`, `run-examples`) | Done | CLI tests in `tests/test_compiler.py` | Tooling visibility path present |
 | Entrypoint/export and callback wiring for app flows | Done | `test_compile_file_entrypoint_export_uses_first_export`, `test_compiles_flask_callback_route_with_explicit_callback_reference`, parser callback reference tests | Callback registration not helper-hidden |
 | Full regression suite green on current branch | Done | `uv run pytest -q` -> `447 passed in 1.28s`; `uv run ruff check .` -> `All checks passed!` on 2026-05-28 | Keep this line current when rerunning |
@@ -221,7 +221,7 @@ Use these checklists for RC gate closure decisions. Mark blocker `Done` only whe
 ### [A] Persistent serial policy storage/lookup vocabulary
 
 - [x] Schema vocabulary present for policy declare/save/load/select flows.
-  Target files: `src/cleartext/libraries/schemas/hardware.toml`, related schema docs.
+  Target files: `src/scheda/libraries/schemas/hardware.toml`, related schema docs.
 - [x] Example added for reusable serial policy bundle flow.
   Target files: `examples/interop/*serial*policy*bundle*.ct` (or equivalent naming).
 - [x] Compiler coverage added for policy bundle compile output.
@@ -305,7 +305,7 @@ Acceptance invariants:
 ### [B] Hardware identity attestation hooks
 
 - [x] Schema vocabulary present for attestation read/validate primitives.
-  Target files: `src/cleartext/libraries/schemas/hardware.toml`.
+  Target files: `src/scheda/libraries/schemas/hardware.toml`.
 - [x] Trust-profile send path integrates attestation check hooks.
   Target files: schema expressions and any related compiler expectations.
 - [x] Example coverage includes both allowed and blocked attestation flows.
@@ -390,7 +390,7 @@ Acceptance invariants:
 ### [C] Standardized cross-library artifact metadata contracts
 
 - [x] Shared metadata schema shape defined and named for media/data outputs.
-  Target files: schema TOML files under `src/cleartext/libraries/schemas/`.
+  Target files: schema TOML files under `src/scheda/libraries/schemas/`.
 - [x] Existing artifact metadata examples migrated to shared shape.
   Target files: `examples/interop/artifact_metadata_probe.ct` and related examples.
 - [x] Compiler tests assert stable shared metadata keys and structure.
@@ -464,7 +464,7 @@ Acceptance invariants:
 | --- | --- | --- | --- | --- |
 | G1 | Curated interop examples compile/validate | `tests/test_compiler.py` matrices | Matrix tests pass | Done |
 | G2 | Serial policy baseline | `hardware.toml`, serial examples, compiler tests | Serial policy tests pass | Done |
-| G3 | Interop fallback + guard boundaries | compiler + tests | `_cleartext_interop_guard` assertions | Done |
+| G3 | Interop fallback + guard boundaries | compiler + tests | `_scheda_interop_guard` assertions | Done |
 | G4 | Discoverability + dependency diagnostics | CLI + tests | `search-functions`, `libraries --check-deps`, `run-examples` tests | Done |
 | G5 | Callback/entrypoint flow | parser/compiler/tests | callback + entrypoint tests | Done |
 | G6 | Full regression health | full suite | `uv run pytest -q` | Done |
@@ -508,7 +508,7 @@ Run these on RC candidate commit before final decision.
 | --- | --- | --- |
 | G1 | `uv run pytest -q tests/test_compiler.py -k "examples_compile_and_validate_clean_json or examples_emit_ir_json_stdout_clean or richer_examples_compile_and_validate"` | Example matrices pass and include current curated interop set. |
 | G2 | `uv run pytest -q tests/test_compiler.py -k "serial_policy_guard or serial_trust_profile_guard or serial_rate_limit_audit"` | Baseline serial policy/trust/rate tests pass without changed blocked strings. |
-| G3 | `uv run pytest -q tests/test_compiler.py -k "try_otherwise or interop_guard"` | Guard/fallback tests pass with `_cleartext_interop_guard` behavior intact. |
+| G3 | `uv run pytest -q tests/test_compiler.py -k "try_otherwise or interop_guard"` | Guard/fallback tests pass with `_scheda_interop_guard` behavior intact. |
 | G4 | `uv run pytest -q tests/test_compiler.py -k "search_functions or check_deps or run_examples"` | Discoverability and dependency diagnostics tests pass. |
 | G5 | `uv run pytest -q tests/test_compiler.py -k "callback_route or callback_reference or entrypoint_export"` | Callback/entrypoint tests pass on candidate commit. |
 | G6 | `uv run pytest -q` | Full suite pass on candidate commit. |
@@ -643,7 +643,7 @@ These are working slots for implementation. Replace `TBD` fields with concrete e
 - Gate status update: `Open -> Done` (completed)
 - Date: `2026-05-27`
 - Commit/branch reference: `current local worktree`
-- Checklist completion proof: `[A] DoD checklist checked in this file; schema at src/cleartext/libraries/schemas/hardware.toml; type updates at src/cleartext/typesys.py; example at examples/interop/serial_policy_bundle_roundtrip.ct; tests in tests/test_compiler.py`
+- Checklist completion proof: `[A] DoD checklist checked in this file; schema at src/scheda/libraries/schemas/hardware.toml; type updates at src/scheda/typesys.py; example at examples/interop/serial_policy_bundle_roundtrip.ct; tests in tests/test_compiler.py`
 - Commands run:
   - `uv run pytest -q tests/test_compiler.py -k "serial and policy and bundle"` -> `4 passed, 319 deselected in 0.13s`
   - `uv run pytest -q tests/test_compiler.py -k "serial_rate_limit_audit or serial_trust_profile_guard"` -> `7 passed, 316 deselected in 0.14s`
@@ -662,7 +662,7 @@ These are working slots for implementation. Replace `TBD` fields with concrete e
 - Gate status update: `Open -> Done` (completed)
 - Date: `2026-05-27`
 - Commit/branch reference: `current local worktree`
-- Checklist completion proof: `[B] DoD checklist checked in this file; schema/type updates at src/cleartext/libraries/schemas/hardware.toml + src/cleartext/typesys.py; examples at examples/interop/serial_attestation_guard_allowed.ct and examples/interop/serial_attestation_guard_denied.ct; tests in tests/test_compiler.py`
+- Checklist completion proof: `[B] DoD checklist checked in this file; schema/type updates at src/scheda/libraries/schemas/hardware.toml + src/scheda/typesys.py; examples at examples/interop/serial_attestation_guard_allowed.ct and examples/interop/serial_attestation_guard_denied.ct; tests in tests/test_compiler.py`
 - Commands run:
   - `uv run pytest -q tests/test_compiler.py -k "serial and attest"` -> `9 passed, 325 deselected in 0.21s`
   - `uv run pytest -q tests/test_compiler.py -k "serial_trust_profile_guard or serial_rate_limit_audit"` -> `7 passed, 327 deselected in 0.17s`
@@ -681,7 +681,7 @@ These are working slots for implementation. Replace `TBD` fields with concrete e
 - Gate status update: `Open -> Done` (completed)
 - Date: `2026-05-27`
 - Commit/branch reference: `current local worktree`
-- Checklist completion proof: `[C] DoD checklist checked in this file; schema updates at src/cleartext/libraries/schemas/data_apps.toml + src/cleartext/libraries/schemas/media.toml; migrated example at examples/interop/artifact_metadata_probe.ct; tests in tests/test_compiler.py`
+- Checklist completion proof: `[C] DoD checklist checked in this file; schema updates at src/scheda/libraries/schemas/data_apps.toml + src/scheda/libraries/schemas/media.toml; migrated example at examples/interop/artifact_metadata_probe.ct; tests in tests/test_compiler.py`
 - Commands run:
   - `uv run pytest -q tests/test_compiler.py -k "artifact_metadata or metadata"` -> `6 passed, 328 deselected in 0.18s`
   - `uv run pytest -q tests/test_compiler.py -k "artifact_metadata_probe"` -> `4 passed, 330 deselected in 0.14s`

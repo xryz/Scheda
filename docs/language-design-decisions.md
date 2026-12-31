@@ -1,4 +1,4 @@
-# ClearText Language Design Decisions (Accepted)
+# Scheda Language Design Decisions (Accepted)
 
 Status: accepted direction for next implementation slices  
 Updated: 2026-05-26
@@ -48,7 +48,7 @@ Picked:
 Decision:
 - Split role keywords:
   - `using` for library/schema contracts.
-  - `use` for ClearText module imports.
+  - `use` for Scheda module imports.
   - `Export` for module export surface.
 
 Options reviewed:
@@ -133,11 +133,11 @@ Decision:
 Picked:
 - Capability model (not open runtime by default).
 
-## 9) Python -> ClearText Transpilation Goal
+## 9) Python -> Scheda Transpilation Goal
 
 Decision:
 - Add reverse transpilation as a first-class design goal.
-- ClearText should support taking Python source and emitting equivalent ClearText files when semantics are representable.
+- Scheda should support taking Python source and emitting equivalent Scheda files when semantics are representable.
 
 Scope intent:
 - Best-effort semantic lifting, not opaque AI rewriting.
@@ -148,7 +148,7 @@ Options reviewed:
   - Advantages: smaller compiler scope.
   - Disadvantages: blocks migration/adoption from existing Python code.
 - Reverse transpiler:
-  - Advantages: improves adoption, documentation generation, and refactoring into ClearText modules.
+  - Advantages: improves adoption, documentation generation, and refactoring into Scheda modules.
   - Disadvantages: requires strict subset boundaries and fallback diagnostics.
 
 Picked:
@@ -162,7 +162,7 @@ Decision:
 
 Canonical multiline form:
 
-```cleartext
+```scheda
 Set result to input:
   -> normalize text.
   -> extract keywords.
@@ -178,10 +178,10 @@ Notes:
 - Step lines still require terminal `.`.
 - Formatter should normalize to canonical delimiter (`->`) unless configured otherwise.
 
-## Proposed Manifest: `cleartext.packages.toml`
+## Proposed Manifest: `scheda.packages.toml`
 
 Candidate location:
-- Project root: `cleartext.packages.toml`
+- Project root: `scheda.packages.toml`
 
 Candidate shape:
 
@@ -231,15 +231,15 @@ Ambiguity rule:
 
 ## Initial Implementation Slices
 
-1. Add manifest loader and validation (`cleartext.packages.toml`).
+1. Add manifest loader and validation (`scheda.packages.toml`).
 2. Add resolver precedence engine with deterministic tie handling.
 3. Add ambiguity diagnostics with suggested namespace-qualified forms.
 4. Add undefined-word diagnostics pointing to candidate dictionaries.
 5. Add CLI inspection:
-   - `cleartext resolve-word "<phrase>" --json`
-   - `cleartext packages --json`
+   - `scheda resolve-word "<phrase>" --json`
+   - `scheda packages --json`
 6. Add reverse transpiler scaffold:
-   - `cleartext transpile-python <path> --to cleartext`
+   - `scheda transpile-python <path> --to scheda`
    - deterministic subset support with unsupported-pattern reports.
 7. Extend parser for multiline delimited chain steps (`->` canonical, `|>` optional).
 8. Add formatter rules for chain normalization and readability stability.

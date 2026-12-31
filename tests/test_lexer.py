@@ -1,4 +1,4 @@
-from cleartext.lexer import TokenKind, tokenize
+from scheda.lexer import TokenKind, tokenize
 
 
 def test_tokenizes_basic_program_with_spans() -> None:

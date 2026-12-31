@@ -1,5 +1,5 @@
-from cleartext.compiler import compile_source
-from cleartext.parser import parse_source
+from scheda.compiler import compile_source
+from scheda.parser import parse_source
 
 DECORATED_PROGRAM = """using core.
 
@@ -22,7 +22,7 @@ To run:
 def _run(source: str):
     compiled = compile_source(source)
     namespace: dict[str, object] = {}
-    exec(compile(compiled, "<cleartext>", "exec"), namespace)
+    exec(compile(compiled, "<scheda>", "exec"), namespace)
     return namespace
 
 

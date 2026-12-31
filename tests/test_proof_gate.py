@@ -1,7 +1,7 @@
 """Proof/contract gate policy checks (docs/proof-gate.md)."""
 from __future__ import annotations
 
-from cleartext.cli import build_parser
+from scheda.cli import build_parser
 
 
 def _option_strings(parser) -> set[str]:

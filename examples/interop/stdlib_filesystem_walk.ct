@@ -4,6 +4,6 @@ using stdlib.
 
 Set files to walk filesystem paths using "examples".
 Repeat for each file in files:
-  Set is_cleartext to path contains text using file and ".ct".
-  If is_cleartext:
+  Set is_scheda to path contains text using file and ".ct".
+  If is_scheda:
     Show file.

@@ -1,14 +1,14 @@
 import pytest
 
-import cleartext.typesys as typesys
-from cleartext.compiler import compile_file, compile_source
-from cleartext.errors import ClearTextError
+import scheda.typesys as typesys
+from scheda.compiler import compile_file, compile_source
+from scheda.errors import SchedaError
 
 
 def test_unknown_variable_error_has_span_and_possible_fixes() -> None:
     source = "using core.\nusing io.\n\nShow total.\n"
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(source)
 
     rendered = error.value.render(source)
@@ -19,25 +19,25 @@ def test_unknown_variable_error_has_span_and_possible_fixes() -> None:
 
 
 def test_unknown_function_is_compile_error() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source("using core.\n\nSet tax to calculate sales tax using 24.99 and 0.06.\n")
 
     assert error.value.code == "CT1003"
 
 
 def test_library_function_requires_declared_library() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source("using io.\n\nSet items to range numbers using 1 and 3.\n")
 
     assert error.value.code == "CT1003"
 
 
 def test_unknown_library_is_compile_error() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source("using magic.\n\nSet value to 1.\n")
 
     assert error.value.code == "CT2001"
-    assert "core (cleartext.core@1.0.0)" in error.value.possible_fixes[0]
+    assert "core (scheda.core@1.0.0)" in error.value.possible_fixes[0]
 
 
 def test_unknown_library_uses_dynamic_available_list(monkeypatch) -> None:
@@ -45,7 +45,7 @@ def test_unknown_library_uses_dynamic_available_list(monkeypatch) -> None:
     monkeypatch.setattr(typesys, "list_library_names", lambda: ["alpha", "beta"])
     monkeypatch.setattr(typesys, "resolve_library", lambda _selector, _version=None: None)
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source("using mystery.\n\nSet value to 1.\n")
 
     assert error.value.code == "CT2001"
@@ -53,7 +53,7 @@ def test_unknown_library_uses_dynamic_available_list(monkeypatch) -> None:
 
 
 def test_duplicate_using_is_compile_error() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source("using core.\nusing core.\n\nSet value to 1.\n")
 
     assert error.value.code == "CT2005"
@@ -61,18 +61,18 @@ def test_duplicate_using_is_compile_error() -> None:
 
 
 def test_duplicate_using_by_namespace_version_is_compile_error() -> None:
-    with pytest.raises(ClearTextError) as error:
-        compile_source("using core.\nusing cleartext.core@1.0.0.\n\nSet value to 1.\n")
+    with pytest.raises(SchedaError) as error:
+        compile_source("using core.\nusing scheda.core@1.0.0.\n\nSet value to 1.\n")
 
     assert error.value.code == "CT2005"
 
 
 def test_unknown_library_version_is_compile_error() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source("using core@9.9.9.\n\nSet value to 1.\n")
 
     assert error.value.code == "CT2001"
-    assert "core (cleartext.core@1.0.0)" in error.value.possible_fixes[0]
+    assert "core (scheda.core@1.0.0)" in error.value.possible_fixes[0]
 
 
 def test_invalid_library_schema_is_compile_error(monkeypatch) -> None:
@@ -81,7 +81,7 @@ def test_invalid_library_schema_is_compile_error(monkeypatch) -> None:
     monkeypatch.setattr(typesys, "get_library_load_error", lambda _name: load_error)
     monkeypatch.setattr(typesys, "list_library_names", lambda: [])
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source("using broken.\n\nSet value to 1.\n")
 
     assert error.value.code == "CT2004"
@@ -89,7 +89,7 @@ def test_invalid_library_schema_is_compile_error(monkeypatch) -> None:
 
 
 def test_show_requires_io_library() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source("using core.\n\nSet value to 1.\nShow value.\n")
 
     assert error.value.code == "CT2002"
@@ -97,7 +97,7 @@ def test_show_requires_io_library() -> None:
 
 
 def test_if_condition_must_be_boolean() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -111,7 +111,7 @@ def test_if_condition_must_be_boolean() -> None:
 
 
 def test_expect_rejects_unknown_declared_type() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n\n"
             "To build label:\n"
@@ -124,7 +124,7 @@ def test_expect_rejects_unknown_declared_type() -> None:
 
 
 def test_function_returns_must_be_consistent() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -139,7 +139,7 @@ def test_function_returns_must_be_consistent() -> None:
 
 
 def test_equality_requires_compatible_types() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -152,7 +152,7 @@ def test_equality_requires_compatible_types() -> None:
 
 
 def test_repeat_requires_explicit_iterable_contract() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -169,7 +169,7 @@ def test_repeat_requires_explicit_iterable_contract() -> None:
 
 
 def test_contract_composition_rejects_incompatible_composed_argument() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -188,7 +188,7 @@ def test_contract_composition_rejects_incompatible_composed_argument() -> None:
 
 
 def test_contract_composition_rejects_non_iterable_argument() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -203,7 +203,7 @@ def test_contract_composition_rejects_non_iterable_argument() -> None:
 
 
 def test_then_composition_requires_single_argument_function() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -219,7 +219,7 @@ def test_then_composition_requires_single_argument_function() -> None:
 
 
 def test_then_composition_requires_function_name_segment() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -232,7 +232,7 @@ def test_then_composition_requires_function_name_segment() -> None:
 
 
 def test_arrow_composition_requires_function_name_segment_with_hint() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -245,7 +245,7 @@ def test_arrow_composition_requires_function_name_segment_with_hint() -> None:
 
 
 def test_semicolon_composition_requires_function_name_segment_with_hint() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -258,7 +258,7 @@ def test_semicolon_composition_requires_function_name_segment_with_hint() -> Non
 
 
 def test_pipe_composition_requires_function_name_segment_with_hint() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -271,7 +271,7 @@ def test_pipe_composition_requires_function_name_segment_with_hint() -> None:
 
 
 def test_colon_composition_requires_function_name_segment_with_hint() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -284,7 +284,7 @@ def test_colon_composition_requires_function_name_segment_with_hint() -> None:
 
 
 def test_use_requires_file_path_context() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n"
@@ -315,7 +315,7 @@ def test_module_requires_exported_functions(tmp_path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_file(main_path)
 
     assert error.value.code == "CT2002"
@@ -352,7 +352,7 @@ def test_module_import_cycle_is_compile_error(tmp_path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_file(main_path)
 
     assert error.value.code == "CT2002"
@@ -360,7 +360,7 @@ def test_module_import_cycle_is_compile_error(tmp_path) -> None:
 
 
 def test_packages_dictionary_ambiguity_in_same_step_is_compile_error(tmp_path) -> None:
-    (tmp_path / "cleartext.packages.toml").write_text(
+    (tmp_path / "scheda.packages.toml").write_text(
         'schema_version = "1"\n'
         "\n"
         "[resolver]\n"
@@ -404,7 +404,7 @@ def test_packages_dictionary_ambiguity_in_same_step_is_compile_error(tmp_path) -
         encoding="utf-8",
     )
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_file(source_path)
 
     assert error.value.code == "CT2002"
@@ -412,7 +412,7 @@ def test_packages_dictionary_ambiguity_in_same_step_is_compile_error(tmp_path) -
 
 
 def test_unknown_namespace_qualified_word_is_compile_error(tmp_path) -> None:
-    (tmp_path / "cleartext.packages.toml").write_text(
+    (tmp_path / "scheda.packages.toml").write_text(
         'schema_version = "1"\n'
         "\n"
         "[resolver]\n"
@@ -430,7 +430,7 @@ def test_unknown_namespace_qualified_word_is_compile_error(tmp_path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_file(source_path)
 
     assert error.value.code == "CT2002"
@@ -438,7 +438,7 @@ def test_unknown_namespace_qualified_word_is_compile_error(tmp_path) -> None:
 
 
 def test_composition_block_steps_require_terminal_period() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"
@@ -454,7 +454,7 @@ def test_composition_block_steps_require_terminal_period() -> None:
 
 
 def test_composition_block_steps_require_function_name() -> None:
-    with pytest.raises(ClearTextError) as error:
+    with pytest.raises(SchedaError) as error:
         compile_source(
             "using core.\n"
             "using io.\n\n"

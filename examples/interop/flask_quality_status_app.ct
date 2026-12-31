@@ -1,8 +1,8 @@
 using io.
 using webapps.
 
-Set app to make flask app using "ClearText Quality Status".
-Set app to add flask text page using app, "/", "Factory status", "ClearText generated this Flask route through semantic Python interop.".
+Set app to make flask app using "Scheda Quality Status".
+Set app to add flask text page using app, "/", "Factory status", "Scheda generated this Flask route through semantic Python interop.".
 Set app to add flask text page using app, "/health", "Health check", "The route exists; run the generated Python inside a Flask host to serve it.".
 Set routes to describe flask routes using app.
 Show routes.

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from cleartext.compiler import lower_source_to_ir, validate_source_with_summary
+from scheda.compiler import lower_source_to_ir, validate_source_with_summary
 
 
 def _fingerprints(source: str) -> tuple[str, str]:

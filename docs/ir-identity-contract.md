@@ -1,4 +1,4 @@
-# ClearText IR identity contract
+# Scheda IR identity contract
 
 Status: **current implemented behaviour**, locked by `tests/test_ir_identity.py` (2026-12-28).
 This is a *descriptive* contract, not the name-independent `DefHash` Blood uses. If the contract
@@ -15,7 +15,7 @@ changes, update this file and the tests in the same commit.
 - **`ir_fingerprint`** — the same canonical JSON hashing over `ir.serialize_program(program)`.
   It includes IR node IDs, resolved type names, module names, and source spans.
 
-All three are returned by `cleartext validate --json` in the `summary` object and are deterministic
+All three are returned by `scheda validate --json` in the `summary` object and are deterministic
 for the same source and compiler version.
 
 ## IR node IDs

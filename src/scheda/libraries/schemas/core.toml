@@ -1,0 +1,21 @@
+name = "core"
+namespace = "scheda.core"
+version = "1.0.0"
+description = "Core language types, arithmetic, comparisons, functions, and control flow."
+reading_level = "general literacy with basic arithmetic"
+assumed_knowledge = ["variables", "functions", "conditionals", "loops"]
+domain_knowledge = ["general programming"]
+python_imports = []
+
+[[functions]]
+source_name = "range numbers"
+symbol_name = "range_numbers"
+parameter_types = ["number", "number"]
+return_type = "iterable[number]"
+
+[[functions]]
+source_name = "range numbers step"
+symbol_name = "range_numbers_step"
+parameter_types = ["number", "number", "number"]
+return_type = "iterable[number]"
+python_expression = "range({arg0}, {arg1}, {arg2})"

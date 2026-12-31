@@ -1,6 +1,6 @@
 # Web, media, and hardware experiments
 
-These examples push ClearText beyond text output while keeping the `.ct` programs readable and compile-safe.
+These examples push Scheda beyond text output while keeping the `.ct` programs readable and compile-safe.
 
 Canonical RC tracking board: `docs/v1-rc-workboard.md`.
 
@@ -39,7 +39,7 @@ Canonical RC tracking board: `docs/v1-rc-workboard.md`.
 
 ## Runtime dependency notes
 
-These examples compile directly from schema `python_expression` contracts (no separate `cleartext.experimental` helper module). `cleartext run-examples` skips examples whose declared schema dependencies are unavailable.
+These examples compile directly from schema `python_expression` contracts (no separate `scheda.experimental` helper module). `scheda run-examples` skips examples whose declared schema dependencies are unavailable.
 
 Optional packages for the new experiments:
 

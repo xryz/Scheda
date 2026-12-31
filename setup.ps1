@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$EnvName = "cleartext-py312",
+    [string]$EnvName = "scheda-py312",
     [string]$PythonVersion = "3.12",
     [switch]$Recreate,
     [switch]$SkipVenv,

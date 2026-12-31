@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from cleartext.cli import main
-from cleartext.packages import load_packages_config
+from scheda.cli import main
+from scheda.packages import load_packages_config
 
 
 def test_load_packages_config_returns_none_when_missing(tmp_path: Path) -> None:
@@ -12,7 +12,7 @@ def test_load_packages_config_returns_none_when_missing(tmp_path: Path) -> None:
 
 
 def test_load_packages_config_parses_valid_manifest(tmp_path: Path) -> None:
-    manifest_path = tmp_path / "cleartext.packages.toml"
+    manifest_path = tmp_path / "scheda.packages.toml"
     manifest_path.write_text(
         'schema_version = "1"\n'
         "\n"
@@ -44,7 +44,7 @@ def test_load_packages_config_parses_valid_manifest(tmp_path: Path) -> None:
 
 
 def test_load_packages_config_rejects_invalid_precedence(tmp_path: Path) -> None:
-    manifest_path = tmp_path / "cleartext.packages.toml"
+    manifest_path = tmp_path / "scheda.packages.toml"
     manifest_path.write_text(
         'schema_version = "1"\n'
         "\n"
@@ -73,7 +73,7 @@ def test_cli_packages_json_reports_not_found(tmp_path: Path, monkeypatch, capsys
 
 
 def test_cli_packages_json_reports_manifest(tmp_path: Path, monkeypatch, capsys) -> None:
-    manifest_path = tmp_path / "cleartext.packages.toml"
+    manifest_path = tmp_path / "scheda.packages.toml"
     manifest_path.write_text(
         'schema_version = "1"\n'
         "\n"

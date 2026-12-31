@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.12"
 
 [[package]]
-name = "cleartext"
+name = "scheda"
 version = "0.7.0b1"
 source = { editable = "." }
 

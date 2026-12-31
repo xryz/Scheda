@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$EnvName = "cleartext-py312",
+    [string]$EnvName = "scheda-py312",
     [switch]$UseVenv,
     [string]$Exec,
     [Parameter(ValueFromRemainingArguments = $true)]

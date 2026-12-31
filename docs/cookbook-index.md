@@ -1,4 +1,4 @@
-# ClearText Cookbook Index (`v0.7.x`)
+# Scheda Cookbook Index (`v0.7.x`)
 
 Status: curated public beta examples for practical automation tasks.
 
@@ -7,13 +7,13 @@ Use this index to find stable, test-covered examples by job-to-be-done.
 ## Quick run
 
 ```bash
-cleartext compile examples/foundations/hello.ct --stdout
-cleartext run-examples examples --json
+scheda compile examples/foundations/hello.ct --stdout
+scheda run-examples examples --json
 ```
 
 ## Internal-tools reference
 
-- Real tools and reproducible benchmark paper: `cleartext-tools` repository (`tools/*.ct`, `PAPER.md`).
+- Real tools and reproducible benchmark paper: `scheda-tools` repository (`tools/*.ct`, `PAPER.md`).
 - Runtime typing helpers example: `examples/showcases/typing_runtime_contract.ct`.
 
 ## Foundations

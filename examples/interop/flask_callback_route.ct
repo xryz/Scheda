@@ -3,7 +3,7 @@ using io.
 using webapps.
 
 To render status:
-  return "<h1>Factory OK</h1><p>Callback route wired from ClearText.</p>".
+  return "<h1>Factory OK</h1><p>Callback route wired from Scheda.</p>".
 
 Set app to make flask app using "Callback Route Demo".
 Set app to add flask callback page using app, "/status", callback render status.

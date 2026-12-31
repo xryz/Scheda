@@ -19,4 +19,4 @@ Each `.ct` here defines a self-contained `To main:` that calls its functions wit
 - `literals/set_collection.ct` — deduplicating `set from` / `set with`, `main` prints `3`
 - `literals/property_assignment.ct` — `update_property(SimpleNamespace(status='pending')) == 'ready'` (sets `payload.status`)
 
-Run one directly after compiling with `PYTHONPATH=/opt/cleartext-core/src python3 -m cleartext.cli compile <file> --stdout`.
+Run one directly after compiling with `PYTHONPATH=/opt/scheda-core/src python3 -m scheda.cli compile <file> --stdout`.

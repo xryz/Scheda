@@ -1,7 +1,7 @@
 using io.
 using stdlib.
 
-Set response to "{\"project\": {\"name\": \"ClearText\"}, \"metrics\": {\"passes\": 12}}".
+Set response to "{\"project\": {\"name\": \"Scheda\"}, \"metrics\": {\"passes\": 12}}".
 Set project_name to json field using response and "project.name".
 Set passes to read json field using response and "metrics.passes".
 Show project_name.
