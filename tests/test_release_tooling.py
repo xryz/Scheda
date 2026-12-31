@@ -35,7 +35,7 @@ def test_release_notes_are_capped_and_marked_pre_alpha(tmp_path: Path) -> None:
 
 def test_release_preflight_accepts_matching_tag() -> None:
     result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "release_preflight.py"), "--tag", "v0.7.0b2"],
+        [sys.executable, str(ROOT / "scripts" / "release_preflight.py"), "--tag", "v0.7.0b3"],
         cwd=ROOT,
         capture_output=True,
         text=True,

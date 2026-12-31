@@ -1,7 +1,7 @@
 # Known limitations (pre-alpha)
 
 Measured on 2026-12-26/27 against `/opt/hermes-agent` (2,935 non-test Python files), compiler
-`0.7.0b2`:
+`0.7.0b3`:
 
 - **Project compile coverage:** 738 compile OK, 11 cyclic-import failures of 749 attempted (98.5%);
   2,179 files skipped because their import closure exceeds 25 modules; 8 deliberate refusals

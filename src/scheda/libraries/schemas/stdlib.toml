@@ -9,20 +9,28 @@ python_imports = ["import argparse", "import asyncio", "import base64", "import 
 
 python_helpers = """
 class _CtInotifyWatch:
-    _libc = ctypes.CDLL(None, use_errno=True)
-    _libc.inotify_init1.argtypes = [ctypes.c_int]
-    _libc.inotify_init1.restype = ctypes.c_int
-    _libc.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
-    _libc.inotify_add_watch.restype = ctypes.c_int
     _MASK = 2 | 8 | 64 | 128 | 256 | 512
+
+    @classmethod
+    def _libc(cls):
+        libc = getattr(cls, "_libc_instance", None)
+        if libc is None:
+            libc = ctypes.CDLL(None, use_errno=True)
+            libc.inotify_init1.argtypes = [ctypes.c_int]
+            libc.inotify_init1.restype = ctypes.c_int
+            libc.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
+            libc.inotify_add_watch.restype = ctypes.c_int
+            cls._libc_instance = libc
+        return libc
 
     def __init__(self, path):
         self.path = str(path)
-        fd = self._libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        libc = self._libc()
+        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         if fd < 0:
             err = ctypes.get_errno()
             raise OSError(err, "inotify_init1 failed: " + os.strerror(err))
-        wd = self._libc.inotify_add_watch(fd, self.path.encode("utf-8"), self._MASK)
+        wd = libc.inotify_add_watch(fd, self.path.encode("utf-8"), self._MASK)
         if wd < 0:
             err = ctypes.get_errno()
             os.close(fd)

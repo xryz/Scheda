@@ -12,4 +12,4 @@ def test_version_flag_prints_package_version(capsys: pytest.CaptureFixture[str])
     assert excinfo.value.code == 0
     output = capsys.readouterr().out.strip()
     assert output.startswith("scheda ")
-    assert output.endswith("0.7.0b2")
+    assert output.endswith("0.7.0b3")

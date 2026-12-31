@@ -8,7 +8,7 @@ description: Use when writing, compiling, testing, or debugging Scheda (.ct) pro
 Scheda is a deterministic controlled-English language that compiles to readable Python.
 This repository contains the compiler, language contracts, examples, and the shared runtime.
 
-**Status:** early pre-alpha (0.7.0b2). No backward-compatibility promise before 1.0. Read
+**Status:** early pre-alpha (0.7.0b3). No backward-compatibility promise before 1.0. Read
 `SECURITY.md` and `docs/known-limitations.md` before making security or production claims.
 
 ## Setup prompt for a coding agent

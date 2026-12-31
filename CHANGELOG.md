@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file.
 - Core language: `#` comments in core syntax (full-line and inline, quote-aware so `#` inside strings is kept). Generated Python wraps function bodies so runtime errors name the function and Scheda line, and interop-call errors include the call line:column.\r\n- Library: `stdlib` - listen tcp, accept connection, socket local port, set socket timeout, peer address; directory snapshot and changed paths between (watch-tick helpers).\r\n- Library: `stdlib` - kernel inotify watch bridge (`watch directory`, `poll watch`, `close watch`) via embedded library `python_helpers` (ctypes inotify_init1/add_watch, select with timeout; generated output stays standalone).\r\n- Library: `stdlib` - `run tasks together` (asyncio.gather over callback references running in worker threads via embedded library `python_helpers`; generated output stays standalone).
 \r\n- Library schema: optional `python_helpers` code emitted into generated Python when the library is used (keeps `.ct` output standalone).
 - Language: checked `byte` type (0..255). Byte arithmetic promotes to integer; storing/passing/returning out of range raises a runtime error with function and line; `byte` params accept integer arguments and are range-checked at entry.\r\n
+## 0.7.0b3 — browser runtime fix
+
+- Made the `_CtInotifyWatch` libc binding lazy so `scheda.runtime` imports on platforms without `inotify_init1` (Pyodide/WASM); inotify helpers still fail explicitly when called there.
+- Added the live browser playground (`try.html`) and the `docs/` proof/launch pages to the GitHub Pages site.
+
 ## 0.7.0b2 — pre-alpha rename release
 
 - Renamed the project from ClearText to Scheda across the compiler package (`scheda`), CLI (`scheda`), environment variables (`SCHEDA_*`), schemas, docs, tests and all six repositories; release assets now use the `scheda-*` name.

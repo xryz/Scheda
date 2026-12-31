@@ -1,6 +1,6 @@
 # Launch: Scheda — readable by construction
 
-**Pre-alpha, 0.7.0b2.** Scheda is a deterministic controlled-English programming language that
+**Pre-alpha, 0.7.0b3.** Scheda is a deterministic controlled-English programming language that
 compiles to readable Python. It is not an AI prompt interpreter, and it does not guess what you
 meant.
 
@@ -16,7 +16,7 @@ emits Python you can read and run. Generated files are thin mains importing a sh
 
 ```sh
 curl -fsSLO https://github.com/xryz/Scheda/releases/latest/download/install.sh
-sh install.sh --repo xryz/Scheda --version 0.7.0b2
+sh install.sh --repo xryz/Scheda --version 0.7.0b3
 scheda --version
 scheda new hello
 scheda run hello/main.ct

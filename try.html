@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheda — live playground</title>
+<style>
+  :root { color-scheme: dark; --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --err:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; }
+  header { padding:22px 24px 12px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0 0 4px; font-size:22px; }
+  header p { margin:0; color:var(--muted); }
+  header a { color:var(--accent); }
+  main { display:grid; grid-template-columns: 1.1fr .9fr; gap:16px; padding:16px 24px 24px; max-width:1400px; margin:0 auto; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; display:flex; flex-direction:column; min-height:420px; }
+  .bar { display:flex; align-items:center; gap:10px; padding:8px 10px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .bar label { color:var(--muted); font-size:13px; }
+  select, button { background:#21262d; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:14px inherit; }
+  button.primary { background:#238636; border-color:#2ea043; font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  textarea { flex:1; width:100%; border:0; outline:none; resize:none; padding:14px; background:var(--panel); color:var(--fg); font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; tab-size:2; min-height:340px; }
+  pre { margin:0; padding:14px; overflow:auto; white-space:pre-wrap; word-break:break-word; font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  #status { font-size:13px; color:var(--muted); margin-left:auto; }
+  #status.ready { color:var(--ok); }
+  #status.error { color:var(--err); }
+  #output { flex:1; background:#0b0f14; min-height:300px; }
+  #output.error { color:var(--err); }
+  details { border-top:1px solid var(--line); }
+  summary { padding:8px 14px; cursor:pointer; color:var(--muted); font-size:13px; }
+  #python { background:#0b0f14; border-top:1px solid var(--line); max-height:220px; }
+  .hint { padding:0 24px 20px; color:var(--muted); font-size:13px; max-width:1400px; margin:0 auto; }
+  kbd { border:1px solid var(--line); border-radius:4px; padding:1px 5px; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scheda — live playground</h1>
+  <p>Runs in your browser with <a href="https://pyodide.org/">Pyodide</a> (CPython in WebAssembly). No server, no telemetry. <a href="/">Back to Scheda</a></p>
+</header>
+<main>
+  <section class="panel">
+    <div class="bar">
+      <label for="examples">Example</label>
+      <select id="examples">
+        <option value="hello">Hello</option>
+        <option value="control_flow">If / otherwise</option>
+        <option value="repeat_numbers">Repeat over numbers</option>
+        <option value="functions">Functions</option>
+      </select>
+      <button id="run" class="primary" disabled>Run</button>
+      <span id="status">Loading Python runtime…</span>
+    </div>
+    <textarea id="code" spellcheck="false" aria-label="Scheda source"></textarea>
+  </section>
+  <section class="panel">
+    <div class="bar"><span>Output</span><button id="clear">Clear</button></div>
+    <pre id="output" aria-live="polite">Press Run to compile and execute.</pre>
+    <details>
+      <summary>Generated Python</summary>
+      <pre id="python"></pre>
+    </details>
+  </section>
+</main>
+<p class="hint">Press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to run. The compiler and `scheda.runtime` are loaded from the pinned pre-alpha wheel. Scheda refuses what it cannot compile; errors are shown instead of guesses.</p>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.8/full/pyodide.js"></script>
+<script>
+const EXAMPLES = {
+  hello: `using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n`,
+  control_flow: `using core.\nusing io.\n\nSet threshold to 10.\nSet current to 12.\n\nIf current is greater than threshold:\n  Show current.\nOtherwise:\n  Show threshold.\n`,
+  repeat_numbers: `using core.\nusing io.\n\nSet items to range numbers using 1 and 3.\nRepeat for each item in items:\n  Show item.\n`,
+  functions: `using core.\nusing io.\n\nTo calculate sales tax:\n  expect price as number.\n  expect rate as number.\n  return price times rate.\n\nSet tax to calculate sales tax using 24.99 and 0.06.\nShow tax.\n`
+};
+
+const codeEl = document.getElementById("code");
+const runEl = document.getElementById("run");
+const statusEl = document.getElementById("status");
+const outputEl = document.getElementById("output");
+const pythonEl = document.getElementById("python");
+const examplesEl = document.getElementById("examples");
+
+let pyodide = null;
+let ready = false;
+
+function setStatus(text, cls = "") {
+  statusEl.textContent = text;
+  statusEl.className = cls;
+}
+
+function loadExample() {
+  codeEl.value = EXAMPLES[examplesEl.value] || EXAMPLES.hello;
+  pythonEl.textContent = "";
+  outputEl.textContent = "Press Run to compile and execute.";
+  outputEl.className = "";
+}
+
+examplesEl.addEventListener("change", loadExample);
+document.getElementById("clear").addEventListener("click", () => {
+  outputEl.textContent = "";
+  pythonEl.textContent = "";
+});
+
+async function boot() {
+  try {
+    setStatus("Loading Python runtime…");
+    pyodide = await loadPyodide({ indexURL: "https://cdn.jsdelivr.net/pyodide/v0.27.8/full/" });
+    setStatus("Installing Scheda…");
+    await pyodide.loadPackage("micropip");
+    const micropip = pyodide.pyimport("micropip");
+    const wheelUrl = new URL("assets/scheda-0.7.0b3-py3-none-any.whl", window.location.href).href;
+    await micropip.install(wheelUrl);
+    pyodide.runPython(`
+import io
+import json
+import contextlib
+import sys
+import types
+
+# Pyodide's WASM CPython lacks a few POSIX-only modules that scheda.runtime imports
+# for unused stdlib helpers. Empty placeholders satisfy the import; calling those
+# helpers still fails explicitly if they touch the missing module.
+for _name in ("fcntl", "grp", "pwd", "sqlite3", "ssl", "ctypes"):
+    if _name not in sys.modules:
+        try:
+            __import__(_name)
+        except ImportError:
+            sys.modules[_name] = types.ModuleType(_name)
+
+from scheda.compiler import compile_source
+
+def run_scheda(source):
+    python = ""
+    out = io.StringIO()
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            python = compile_source(source)
+            exec(compile(python, "<scheda>", "exec"), {"__name__": "__main__"})
+        return json.dumps({"ok": True, "output": out.getvalue(), "stderr": err.getvalue(), "error": "", "python": python})
+    except Exception as exc:
+        return json.dumps({"ok": False, "output": out.getvalue(), "stderr": err.getvalue(), "error": str(exc), "python": python})
+`);
+    ready = true;
+    runEl.disabled = false;
+    setStatus("Ready", "ready");
+  } catch (err) {
+    setStatus("Runtime failed to load", "error");
+    outputEl.textContent = "Could not load Pyodide or the Scheda wheel:\n" + (err && err.message ? err.message : String(err));
+    outputEl.className = "error";
+  }
+}
+
+function runCode() {
+  if (!ready) return;
+  runEl.disabled = true;
+  setStatus("Running…");
+  try {
+    pyodide.globals.set("scheda_source", codeEl.value);
+    const raw = pyodide.runPython("run_scheda(scheda_source)");
+    const result = JSON.parse(raw);
+    pythonEl.textContent = result.python || "";
+    if (result.ok) {
+      outputEl.textContent = (result.output || "") + (result.stderr ? "\n[stderr]\n" + result.stderr : "");
+      if (!outputEl.textContent) outputEl.textContent = "(no output)";
+      outputEl.className = "";
+      setStatus("Ready", "ready");
+    } else {
+      outputEl.textContent = (result.output ? result.output + "\n" : "") + (result.stderr ? "[stderr]\n" + result.stderr + "\n" : "") + "Error: " + result.error;
+      outputEl.className = "error";
+      setStatus("Compile/runtime error", "error");
+    }
+  } catch (err) {
+    outputEl.textContent = "Error: " + (err && err.message ? err.message : String(err));
+    outputEl.className = "error";
+    setStatus("Error", "error");
+  } finally {
+    runEl.disabled = false;
+  }
+}
+
+runEl.addEventListener("click", runCode);
+codeEl.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    event.preventDefault();
+    runCode();
+  }
+});
+loadExample();
+boot();
+</script>
+</body>
+</html>

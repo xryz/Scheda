@@ -11,7 +11,7 @@ die() { printf 'scheda-install: %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
 usage: install.sh [options]
-  --version VER      Version to install (default: 0.7.0b2 or SCHEDA_VERSION)
+  --version VER      Version to install (default: 0.7.0b3 or SCHEDA_VERSION)
   --repo OWNER/REPO  GitHub repository for release downloads (or SCHEDA_RELEASE_REPO)
   --archive FILE     Install a local wheel instead of downloading
   --checksums FILE   SHA256SUMS.txt for --archive (required with --archive)
@@ -22,7 +22,7 @@ usage: install.sh [options]
 EOF
 }
 
-VERSION="${SCHEDA_VERSION:-0.7.0b2}"
+VERSION="${SCHEDA_VERSION:-0.7.0b3}"
 REPO="${SCHEDA_RELEASE_REPO:-}"
 ROOT="${SCHEDA_HOME:-$HOME/.scheda}"
 BIN_DIR="${SCHEDA_BIN_DIR:-$HOME/.local/bin}"
