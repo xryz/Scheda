@@ -1,6 +1,7 @@
 # Changelog
 
 All notable changes to this project are documented in this file.
+- Playground: expanded the live `try.html` examples from 4 to 10 (FizzBuzz, inventory total, word count, temperature table, safe divide, Collatz) and made the runner call `main()` when a program declares `To main:`.
 - Library: `stdlib` group 2 binary helpers - read file as bytes, write bytes to file, bytes from text, text from bytes, hex from bytes, bytes from hex, little endian bytes/integer, byte value, signed byte value (byte buffers are represented as Scheda lists of 0..255 integers).
 - Library: `stdlib` group 3 - parse toml text, toml text from value (nested tables, primitives, arrays; no arrays-of-tables), matches/full matches/find/replace regular expression, glob match, glob paths matching.
 - Library: `stdlib` group 4 - change file mode/owner, user/group id lookup, file owner/group id, lock file/unlock file (flock), start task/wait for task (threading with callback references), send signal, install signal handler, connect tcp/tls, send/receive text on socket, close socket.

@@ -48,6 +48,12 @@
         <option value="control_flow">If / otherwise</option>
         <option value="repeat_numbers">Repeat over numbers</option>
         <option value="functions">Functions</option>
+        <option value="fizzbuzz">FizzBuzz</option>
+        <option value="inventory">Inventory total</option>
+        <option value="wordcount">Word count</option>
+        <option value="temperature">Temperature table</option>
+        <option value="safedivide">Safe divide (try)</option>
+        <option value="collatz">Collatz steps (while)</option>
       </select>
       <button id="run" class="primary" disabled>Run</button>
       <span id="status">Loading Python runtime…</span>
@@ -68,10 +74,16 @@
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.8/full/pyodide.js"></script>
 <script>
 const EXAMPLES = {
-  hello: `using core.\nusing io.\n\nSet name to "Kris".\nShow name.\n`,
+  hello: `using core.\nusing io.\n\nSet name to "world".\nShow "Hello, " plus name.\n`,
   control_flow: `using core.\nusing io.\n\nSet threshold to 10.\nSet current to 12.\n\nIf current is greater than threshold:\n  Show current.\nOtherwise:\n  Show threshold.\n`,
   repeat_numbers: `using core.\nusing io.\n\nSet items to range numbers using 1 and 3.\nRepeat for each item in items:\n  Show item.\n`,
-  functions: `using core.\nusing io.\n\nTo calculate sales tax:\n  expect price as number.\n  expect rate as number.\n  return price times rate.\n\nSet tax to calculate sales tax using 24.99 and 0.06.\nShow tax.\n`
+  functions: `using core.\nusing io.\n\nTo calculate sales tax:\n  expect price as number.\n  expect rate as number.\n  return price times rate.\n\nSet tax to calculate sales tax using 24.99 and 0.06.\nShow tax.\n`,
+  fizzbuzz: `using core.\nusing io.\nusing reverse.\n\nTo fizzbuzz label:\n  expect n as number.\n  Set by_three to modulo using n and 3.\n  Set by_five to modulo using n and 5.\n  If by_three is equal to 0:\n    If by_five is equal to 0:\n      return "FizzBuzz".\n    Otherwise:\n      return "Fizz".\n  Otherwise:\n    If by_five is equal to 0:\n      return "Buzz".\n    Otherwise:\n      return text of using n.\n\nTo main:\n  Set numbers to range numbers using 1 and 16.\n  Repeat for each n in numbers:\n    Set label to fizzbuzz label using n.\n    Show label.\n`,
+  inventory: `using core.\nusing io.\nusing reverse.\n\nTo main:\n  Set parts to [{"name": "PETG spool", "price": 24.99}, {"name": "Nozzle 0.4", "price": 12.5}, {"name": "Bed mesh", "price": 0.0}].\n  Set total to 0.\n  Repeat for each part in parts:\n    Set price to part["price"].\n    Set total to total plus price.\n    Set line to join text using [part["name"], ": ", format value using price and ".2f"] and "".\n    Show line.\n  Set summary to join text using ["Total: ", format value using total and ".2f"] and "".\n  Show summary.\n`,
+  wordcount: `using core.\nusing io.\nusing reverse.\n\nTo main:\n  Set text to "the quick brown fox jumps over the lazy dog the end".\n  Set words to split whitespace using text.\n  Set counts to {}.\n  Repeat for each word in words:\n    Set key to lowercase text using word.\n    Set seen to map get using counts and key and 0.\n    Set count to integer from number using seen.\n    Set next to count plus 1.\n    Set counts to map put key using counts and key and next.\n  Set dog to map get using counts and "dog" and 0.\n  Show dog.\n  Show counts.\n`,
+  temperature: `using core.\nusing io.\nusing reverse.\n\nTo main:\n  Set celsius to [0, 20, 100].\n  Repeat for each c in celsius:\n    Set f to c times 9 divided by 5 plus 32.\n    Set label to join text using ["C: ", text of using c, " -> F: ", format value using f and ".1f"] and "".\n    Show label.\n`,
+  safedivide: `using core.\nusing io.\n\nTo main:\n  Set numerator to 10.\n  Set denominator to 0.\n  Try:\n    Set ratio to numerator divided by denominator.\n    Show ratio.\n  Otherwise:\n    Show "cannot divide by zero".\n`,
+  collatz: `using core.\nusing io.\nusing reverse.\n\nTo main:\n  Set n to 27.\n  Set steps to 0.\n  Repeat while n is greater than 1:\n    Set r to modulo using n and 2.\n    If r is equal to 0:\n      Set n to n divided by 2.\n    Otherwise:\n      Set n to n times 3 plus 1.\n    Set steps to steps plus 1.\n  Show steps.\n`
 };
 
 const codeEl = document.getElementById("code");
@@ -137,7 +149,11 @@ def run_scheda(source):
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             python = compile_source(source)
-            exec(compile(python, "<scheda>", "exec"), {"__name__": "__main__"})
+            module = {"__name__": "__main__"}
+            exec(compile(python, "<scheda>", "exec"), module)
+            entry = module.get("main")
+            if callable(entry):
+                entry()
         return json.dumps({"ok": True, "output": out.getvalue(), "stderr": err.getvalue(), "error": "", "python": python})
     except Exception as exc:
         return json.dumps({"ok": False, "output": out.getvalue(), "stderr": err.getvalue(), "error": str(exc), "python": python})
