@@ -77,7 +77,7 @@ def _package_version() -> str:
     try:
         return importlib.metadata.version("scheda")
     except importlib.metadata.PackageNotFoundError:
-        return "0.7.0b1"
+        return "0.7.0b2"
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -39,7 +39,7 @@ def test_manifest_rejects_bad_toolchain(tmp_path: Path) -> None:
 
 
 def test_cli_toolchain_show_and_check(tmp_path: Path, monkeypatch, capsys) -> None:
-    _write_manifest(tmp_path, "0.7.0b1")
+    _write_manifest(tmp_path, "0.7.0b2")
     monkeypatch.chdir(tmp_path)
 
     exit_code = main(["toolchain", "show", "--json"])
@@ -47,8 +47,8 @@ def test_cli_toolchain_show_and_check(tmp_path: Path, monkeypatch, capsys) -> No
     assert exit_code == 0
     assert payload["command"] == "toolchain"
     assert payload["compat"] == "toolchain_json_v1"
-    assert payload["pinned"] == "0.7.0b1"
-    assert payload["current"] == "0.7.0b1"
+    assert payload["pinned"] == "0.7.0b2"
+    assert payload["current"] == "0.7.0b2"
 
     exit_code = main(["toolchain", "check"])
     assert exit_code == 0

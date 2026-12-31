@@ -1,6 +1,6 @@
 # Scheda
 
-> **Pre-alpha — v0.7.0b1.** Scheda will change, with **no backward-compatibility promise before
+> **Pre-alpha — v0.7.0b2.** Scheda will change, with **no backward-compatibility promise before
 > 1.0**. It is not production-certified. Read [`SECURITY.md`](SECURITY.md) for the trust boundary
 > and [`docs/known-limitations.md`](docs/known-limitations.md) for measured limits before relying
 > on it.
@@ -11,7 +11,7 @@ It is a compiler project, not an AI prompt interpreter. Scheda only accepts sour
 
 Development history: this project started with Codex as a compiler engineering copilot, had some Claude Code work, and now runs inside the Bionic Jarvis cabinet/PKB with DeepSeek running the agent sessions.
 
-Status: **pre-alpha** (`v0.7.0-beta.1` / `0.7.0b1`, contributor-first). Public release uses GitHub
+Status: **pre-alpha** (`v0.7.0-beta.1` / `0.7.0b2`, contributor-first). Public release uses GitHub
 tags and releases; release policy is in `docs/release-plan.md`.
 
 ## Support Scheda
@@ -32,9 +32,9 @@ Install from a GitHub release:
 
 ```sh
 curl -fsSLO https://github.com/xryz/Scheda/releases/latest/download/install.sh
-sh install.sh --repo xryz/Scheda --version 0.7.0b1
+sh install.sh --repo xryz/Scheda --version 0.7.0b2
 # or from a checkout:
-sh scripts/install.sh --archive dist/scheda-0.7.0b1-py3-none-any.whl --checksums dist/SHA256SUMS.txt
+sh scripts/install.sh --archive dist/scheda-0.7.0b2-py3-none-any.whl --checksums dist/SHA256SUMS.txt
 ```
 
 The installer verifies the wheel SHA-256 fail-closed before creating an isolated venv and

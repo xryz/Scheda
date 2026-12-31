@@ -1,6 +1,6 @@
 # Scheda proof surface
 
-This page collects the measurements and reproducible commands behind the **Scheda 0.7.0b1
+This page collects the measurements and reproducible commands behind the **Scheda 0.7.0b2
 pre-alpha** claims. If a claim is not backed by a file, command or number here, treat it as
 unverified.
 

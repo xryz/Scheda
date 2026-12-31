@@ -9,7 +9,7 @@
   the lead public name **Scheda** (`scheda.dev` primary, `scheda-lang.org` defensive); the code
   rename follows a separate slice, so this repository and CLI are still `Scheda` / `scheda`
   until then.
-- **Status:** early pre-alpha (`0.7.0b1`). No backward-compatibility promise before 1.0; see
+- **Status:** early pre-alpha (`0.7.0b2`). No backward-compatibility promise before 1.0; see
   `SECURITY.md` and `docs/known-limitations.md`.
 - **Versioning:** one version per immutable tag (`v<version>`); existing tags and releases are never
   moved or overwritten. Fixes ship as new versions.
