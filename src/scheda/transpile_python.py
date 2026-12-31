@@ -51,6 +51,7 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "__import__": "import module",
     "globals": "module globals",
     "vars": "attributes of",
+    "dir": "attribute names",
     "setattr": "set property",
     "object": "blank",
     "tuple": "tuple from",
@@ -62,6 +63,8 @@ _FUNCTION_NAME_MAP: dict[str, str] = {
     "print": "print value",
     "pow": "power",
     "hex": "hex representation",
+    "format": "format value",
+    "slice": "slice object",
 }
 
 _ISINSTANCE_HELPERS: dict[str, str] = {
@@ -132,7 +135,7 @@ _TRANSLATED_MODULES: frozenset[str] = frozenset({
     "tiktoken", "jwt", "playwright", "ruamel", "fire", "uvicorn",
     "slack_sdk", "packaging", "boto3", "httpcore", "cryptography",
     "truststore", "http", "unittest", "curses", "plistlib", "wave", "site",
-    "gc", "zlib", "faulthandler", "email", "pydantic", "enum",
+    "gc", "zlib", "faulthandler", "email", "pydantic", "enum", "typing",
     "argparse", "sqlite3", "hmac", "socket", "collections", "urllib",
     "copy", "stat", "secrets", "types", "io", "queue", "itertools",
     "signal", "fcntl", "importlib", "inspect", "concurrent", "psutil", "httpx",
@@ -218,7 +221,7 @@ _MODULE_KNOWN_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("dataclasses", "is_dataclass"), ("dataclasses", "fields"),
     ("dataclasses", "astuple"),
     ("dataclasses", "field"),
-    ("typing", "get_args"), ("typing", "get_type_hints"),
+    ("typing", "get_args"), ("typing", "get_origin"), ("typing", "get_type_hints"),
     ("urllib.parse", "urlparse"), ("urllib.parse", "urlsplit"),
     ("urllib.parse", "quote"), ("urllib.parse", "unquote"),
     ("urllib.parse", "urlencode"), ("urllib.parse", "parse_qs"),
@@ -1006,6 +1009,8 @@ def _module_call_shape(
         return "new ordered map from", arguments
     if key == ("typing", "get_args") and count == 1:
         return "typing get args", arguments
+    if key == ("typing", "get_origin") and count == 1:
+        return "typing get origin", arguments
     if key == ("typing", "get_type_hints") and count == 1:
         return "typing get type hints", arguments
     if key == ("typing", "get_type_hints") and count == 2:
@@ -1206,8 +1211,7 @@ def _collect_path_names_in_block(
         path_iterable_names.update(
             name
             for name, value in assignments
-            if isinstance(value, (ast.List, ast.Tuple))
-            and _path_iterable_expression(value)
+            if _path_iterable_expression(value)
         )
         for name, iterable in loops:
             if name in _PATH_NAMES:
@@ -1606,6 +1610,19 @@ def _path_iterable_expression(node: ast.expr) -> bool:
                 and node.args
                 and _path_iterable_expression(node.args[0])):
             return True
+    if isinstance(node, (ast.GeneratorExp, ast.ListComp, ast.SetComp)):
+        added: list[str] = []
+        for generator in node.generators:
+            if (isinstance(generator.target, ast.Name)
+                    and _path_iterable_expression(generator.iter)
+                    and generator.target.id not in _PATH_NAMES):
+                _PATH_NAMES.add(generator.target.id)
+                added.append(generator.target.id)
+        try:
+            return _path_like_expression(node.elt)
+        finally:
+            for name in added:
+                _PATH_NAMES.discard(name)
     return _path_sequence_expression(node)
 
 
@@ -2211,6 +2228,7 @@ _BUILTIN_VALUE_HELPERS: dict[str, tuple[int, str]] = {
 _BUILTIN_HELPER_LINES: list[str] = []
 _BUILTIN_HELPER_REFS: dict[str, str] = {}
 _ASSIGNED_NAMES: set[str] = set()
+_ACTIVE_ASSIGNED_NAMES: set[str] = set()
 _PARAMETER_NAMES: set[str] = set()
 _ACTIVE_PARAMETER_NAMES: set[str] = set()
 _CLASS_METHOD_NAMES: set[str] = set()
@@ -2640,6 +2658,8 @@ def transpile_python_source(
     _LAMBDA_SLUG = _lambda_slug
     _ASSIGNED_NAMES.clear()
     _ASSIGNED_NAMES.update(_collect_assigned_names(tree))
+    _ACTIVE_ASSIGNED_NAMES.clear()
+    _ACTIVE_ASSIGNED_NAMES.update(_collect_scope_assigned_names(tree.body))
     _CLASS_METHOD_NAMES.clear()
     _CLASS_MEMBER_METHODS.clear()
     _CLASS_MEMBER_FIELDS.clear()
@@ -3088,6 +3108,10 @@ def transpile_python_source(
             and any(keyword.arg is not None for keyword in name_node.keywords))
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
+            and name_node.func.id == "print"
+            and any(keyword.arg == "file" for keyword in name_node.keywords))
+        or (isinstance(name_node, ast.Call)
+            and isinstance(name_node.func, ast.Name)
             and name_node.func.id == "locals"
             and not name_node.args and not name_node.keywords)
         or (isinstance(name_node, ast.Call)
@@ -3159,7 +3183,7 @@ def transpile_python_source(
             and any(keyword.arg is None for keyword in name_node.keywords))
         or (isinstance(name_node, ast.Call)
             and isinstance(name_node.func, ast.Name)
-            and (name_node.func.id in {"open", "SystemExit", "__import__", "globals", "vars", "input", "map", "filter"}
+            and (name_node.func.id in {"open", "SystemExit", "__import__", "globals", "vars", "dir", "input", "map", "filter"}
                  or (name_node.func.id in _BUILTIN_EXCEPTION_BASES
                      and id(name_node) not in raised_exception_calls)))
         or (isinstance(name_node, ast.Assign)
@@ -4123,16 +4147,6 @@ def _render_dataclass_field_default(
             return None
         return None
     return _render_expression(node, local_function_signatures)
-
-
-def _is_super_method_call(expression: ast.Call) -> bool:
-    if not isinstance(expression.func, ast.Attribute):
-        return False
-    receiver = expression.func.value
-    return (isinstance(receiver, ast.Call)
-            and isinstance(receiver.func, ast.Name)
-            and receiver.func.id == "super"
-            and not receiver.args and not receiver.keywords)
 
 
 def _render_super_method_call_direct(
@@ -5286,7 +5300,9 @@ def _render_class_statement(
         member for member in members if member is not constructor
     ] + list(properties) + list(class_methods)
     if synthetic_exception:
-        if constructor is None:
+        if constructor is None and not (
+            dataclass_mode and _DATACLASS_FIELDS.get(statement.name)
+        ):
             lines.append(f"{member_prefix}When created:")
             lines.append(f"{member_prefix}  expect message as unknown.")
             lines.append(
@@ -5392,6 +5408,8 @@ def _render_class_statement(
             _ACTIVE_PARAMETER_NAMES.add(member.args.vararg.arg)
         if member.args.kwarg is not None:
             _ACTIVE_PARAMETER_NAMES.add(member.args.kwarg.arg)
+        previous_member_assigned = set(_ACTIVE_ASSIGNED_NAMES)
+        _ACTIVE_ASSIGNED_NAMES.update(_collect_scope_assigned_names(member.body))
         body_lines.extend(
             _nonlocal_cell_init_lines(member, member_prefix + "  ")
         )
@@ -5418,6 +5436,8 @@ def _render_class_statement(
             _ACTIVE_CELL_NAMES.update(previous_member_cells)
             _ACTIVE_PARAMETER_NAMES.clear()
             _ACTIVE_PARAMETER_NAMES.update(previous_member_parameters)
+            _ACTIVE_ASSIGNED_NAMES.clear()
+            _ACTIVE_ASSIGNED_NAMES.update(previous_member_assigned)
         if not body_lines:
             body_lines.append(f"{member_prefix}  Set __ct_noop_{member.lineno} to 0.")
         lines.extend(body_lines)
@@ -8075,7 +8095,8 @@ def _render_statement(
         _ACTIVE_CELL_NAMES.clear()
         _ACTIVE_CELL_NAMES.update(_function_active_cell_names(statement))
         previous_active_parameters = set(_ACTIVE_PARAMETER_NAMES)
-        _ACTIVE_PARAMETER_NAMES.clear()
+        if not in_function:
+            _ACTIVE_PARAMETER_NAMES.clear()
         _ACTIVE_PARAMETER_NAMES.update(
             argument.arg
             for argument in [
@@ -8088,6 +8109,8 @@ def _render_statement(
             _ACTIVE_PARAMETER_NAMES.add(statement.args.vararg.arg)
         if statement.args.kwarg is not None:
             _ACTIVE_PARAMETER_NAMES.add(statement.args.kwarg.arg)
+        previous_assigned_names = set(_ACTIVE_ASSIGNED_NAMES)
+        _ACTIVE_ASSIGNED_NAMES.update(_collect_scope_assigned_names(statement.body))
         body_lines.extend(
             _nonlocal_cell_init_lines(statement, prefix + "  ")
         )
@@ -8111,6 +8134,8 @@ def _render_statement(
             _ACTIVE_CELL_NAMES.update(previous_cell_context)
             _ACTIVE_PARAMETER_NAMES.clear()
             _ACTIVE_PARAMETER_NAMES.update(previous_active_parameters)
+            _ACTIVE_ASSIGNED_NAMES.clear()
+            _ACTIVE_ASSIGNED_NAMES.update(previous_assigned_names)
         if not body_lines:
             body_lines.append(f"{prefix}  Set __ct_noop_{statement.lineno} to 0.")
         lines.extend(body_lines)
@@ -9846,6 +9871,8 @@ def _render_expression(
             return "false"
         if expression.id == "NotImplemented":
             return "not implemented"
+        if expression.id == "Ellipsis":
+            return "ellipsis value"
         if expression.id == "__doc__":
             return "module documentation"
         if expression.id == "__package__":
@@ -9862,8 +9889,9 @@ def _render_expression(
                 )
             return "class value using " + json.dumps(runtime_name)
         if expression.id in _TYPING_ONLY_NAMES or expression.id in _TYPING_CAST_NAMES:
-            if expression.id == "Any" and expression.id in _TYPING_ONLY_NAMES:
-                return 'module attribute using "typing" and "Any"'
+            if (expression.id in {"Any", "Union", "IO", "TextIO", "BinaryIO"}
+                    and expression.id in _TYPING_ONLY_NAMES):
+                return 'module attribute using "typing" and ' + json.dumps(expression.id)
             return None
         if expression.id == "__name__":
             return "modulename"
@@ -10210,7 +10238,13 @@ def _render_expression(
     if isinstance(expression, ast.Set):
         rendered_items: list[str] = []
         for item in expression.elts:
-            rendered = _render_expression(item, local_function_signatures)
+            if (isinstance(item, ast.Name)
+                    and item.id in _BUILTIN_CLASS_BASES
+                    and item.id not in _ASSIGNED_NAMES
+                    and item.id not in _PARAMETER_NAMES):
+                rendered = "class value using " + json.dumps(item.id)
+            else:
+                rendered = _render_expression(item, local_function_signatures)
             if rendered is None:
                 return None
             rendered_items.append(rendered)
@@ -10962,6 +10996,13 @@ def _render_expression(
                 )
             if function_id == "locals" and not expression.args and not expression.keywords:
                 return "current locals"
+            if function_id == "super" and len(expression.args) == 2 and not expression.keywords:
+                rendered_cls = _render_expression(expression.args[0], local_function_signatures)
+                rendered_inst = _render_expression(expression.args[1], local_function_signatures)
+                if (rendered_cls is not None and rendered_inst is not None
+                        and not _has_nesting_hazard(rendered_cls)
+                        and not _has_nesting_hazard(rendered_inst)):
+                    return f"super object using {rendered_cls} and {rendered_inst}"
             if (function_id in _TYPING_CAST_NAMES
                     or (function_id == "cast"
                         and function_id not in _PARAMETER_NAMES
@@ -11658,12 +11699,13 @@ def _binop_word(operator: ast.operator) -> str | None:
 
 def _augassign_word(operator: ast.operator) -> str | None:
     if isinstance(operator, (ast.Add, ast.Sub, ast.Mult, ast.Div)) or isinstance(
-        operator, (ast.Mod, ast.FloorDiv, ast.Pow, ast.BitAnd, ast.BitOr, ast.BitXor,
-                   ast.LShift, ast.RShift)
+        operator, (ast.Mod, ast.FloorDiv, ast.Pow, ast.MatMult, ast.BitAnd, ast.BitOr,
+                   ast.BitXor, ast.LShift, ast.RShift)
     ):
         basic = {
             ast.Add: "plus", ast.Sub: "minus", ast.Mult: "times", ast.Div: "divided by",
             ast.Mod: "modulo", ast.FloorDiv: "floor divide", ast.Pow: "power of",
+            ast.MatMult: "matrix multiply",
             ast.BitAnd: "bitwise and", ast.BitOr: "bitwise or",
             ast.BitXor: "bitwise xor", ast.LShift: "shift left",
             ast.RShift: "shift right",
@@ -13192,6 +13234,7 @@ def _render_expression_with_prelude(
             ast.Mod: "modulo",
             ast.FloorDiv: "floor divide",
             ast.Pow: "power of",
+            ast.MatMult: "matrix multiply",
             ast.BitAnd: "bitwise and",
             ast.BitOr: "bitwise or",
             ast.BitXor: "bitwise xor",
@@ -15071,6 +15114,23 @@ def _render_expression_with_prelude(
                 helper = ("largest of list default" if function_id == "max"
                           else "smallest of list default")
                 return prelude, f"{helper} using {max_arg_temp}, and {max_default_text}"
+            if function_id == "super" and len(expression.args) == 2 and not expression.keywords:
+                super_cls = _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[0],
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                super_inst = _render_expression_with_prelude(
+                    statement=statement, expression=expression.args[1],
+                    prefix=prefix, indent=indent, in_function=in_function,
+                    local_function_signatures=local_function_signatures,
+                )
+                if super_cls is not None and super_inst is not None:
+                    cls_prelude, cls_text = super_cls
+                    inst_prelude, inst_text = super_inst
+                    prelude.extend(cls_prelude)
+                    prelude.extend(inst_prelude)
+                    return prelude, f"super object using {cls_text} and {inst_text}"
             if _is_callback_call_name(function_id, local_function_signatures):
                 has_starred = any(
                     isinstance(argument, ast.Starred) for argument in expression.args
@@ -16612,7 +16672,7 @@ def _is_callback_call_name(
     if name in _ACTIVE_PARAMETER_NAMES:
         return True
     if name in local_function_signatures:
-        if (name in _ASSIGNED_NAMES
+        if (name in _ACTIVE_ASSIGNED_NAMES
                 and name not in _TOP_LEVEL_FUNCTION_NAMES
                 and name not in _IMPORTED_MODULE_NAMES):
             return True
@@ -17028,6 +17088,10 @@ def _render_print_lines_with_prelude(
                         return None
                     star_prelude, star_text = lowered_star
                     prelude.extend(star_prelude)
+                    if _has_nesting_hazard(star_text):
+                        star_value_temp = f"__ct_print_starval_{line}_{arg_index}"
+                        prelude.append(f"{prefix}Set {star_value_temp} to {star_text}.")
+                        star_text = star_value_temp
                     star_temp = f"__ct_print_star_{line}_{arg_index}"
                     prelude.append(f"{prefix}Set {star_temp} to list from using {star_text}.")
                     prelude.append(
@@ -17104,6 +17168,10 @@ def _render_print_lines_with_prelude(
                     return None
                 star_prelude, star_text = lowered_star
                 prelude.extend(star_prelude)
+                if _has_nesting_hazard(star_text):
+                    star_value_temp = f"__ct_print_starval_{line}_{arg_index}"
+                    prelude.append(f"{prefix}Set {star_value_temp} to {star_text}.")
+                    star_text = star_value_temp
                 star_temp = f"__ct_print_star_{line}_{arg_index}"
                 prelude.append(f"{prefix}Set {star_temp} to list from using {star_text}.")
                 item_temp = f"__ct_print_item_{line}_{arg_index}"
@@ -18200,7 +18268,7 @@ def _collect_imported_libraries(
                 if alias.name == "cast":
                     _TYPING_CAST_NAMES.add(local_name)
                     continue
-                if alias.name in {"get_args", "get_type_hints"}:
+                if alias.name in {"get_args", "get_origin", "get_type_hints"}:
                     _FROM_IMPORTS[local_name] = ("typing", alias.name)
                     imported.add("stdlib")
                     continue
@@ -18538,7 +18606,9 @@ def _collect_class_signatures(
             )
             for decorator in node.decorator_list
         )
-        if _class_is_exception(node) and not has_constructor:
+        if (_class_is_exception(node)
+                and not has_constructor
+                and not (is_dataclass_node and _DATACLASS_FIELDS.get(node.name))):
             constructors.setdefault(
                 node.name,
                 LocalFunctionSignature(
@@ -19371,6 +19441,50 @@ def _collect_assigned_names(tree: ast.Module) -> set[str]:
     return names
 
 
+def _collect_scope_assigned_names(statements: list[ast.stmt]) -> set[str]:
+    names: set[str] = set()
+
+    def add_target(target: ast.expr) -> None:
+        if isinstance(target, ast.Name):
+            names.add(target.id)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for element in target.elts:
+                add_target(element)
+        elif isinstance(target, ast.Starred):
+            add_target(target.value)
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                add_target(target)
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+            add_target(node.target)
+        elif isinstance(node, ast.For):
+            add_target(node.target)
+        elif isinstance(node, ast.With):
+            for item in node.items:
+                if item.optional_vars is not None:
+                    add_target(item.optional_vars)
+        elif isinstance(node, ast.ExceptHandler):
+            if node.name:
+                names.add(node.name)
+        elif isinstance(node, ast.NamedExpr):
+            add_target(node.target)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                names.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.comprehension):
+            add_target(node.target)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    for statement in statements:
+        visit(statement)
+    return names
+
+
 def _builtin_callback_reference(function_id: str) -> str:
     existing = _BUILTIN_HELPER_REFS.get(function_id)
     if existing is not None:
@@ -19518,6 +19632,16 @@ def _render_string_method_call(
         )
     if method_name == "index" and len(rendered_args) == 1:
         return f"index of item using {receiver} and {rendered_args[0]}"
+    if method_name == "index" and len(rendered_args) == 2:
+        return (
+            f"index of item from using {receiver} and {rendered_args[0]} "
+            f"and {rendered_args[1]}"
+        )
+    if method_name == "index" and len(rendered_args) == 3:
+        return (
+            f"index of item from to using {receiver} and {rendered_args[0]} "
+            f"and {rendered_args[1]} and {rendered_args[2]}"
+        )
     if method_name == "isprintable" and not rendered_args:
         return f"text is printable using {receiver}"
     if method_name == "removeprefix" and len(rendered_args) == 1:

@@ -8248,6 +8248,17 @@ return_type = "unknown"
 python_expression = "_ct_typing_get_args({arg0})"
 
 [[functions]]
+source_name = "typing get origin"
+category = "module story"
+concepts = ["typing.get_origin runtime origin"]
+keywords = ["typing", "get_origin", "generic"]
+examples = ["Set origin to typing get origin using alias."]
+symbol_name = "stdlib.typing_get_origin"
+parameter_types = ["unknown"]
+return_type = "unknown"
+python_expression = "__import__('typing').get_origin({arg0})"
+
+[[functions]]
 source_name = "typing generic"
 category = "module story"
 concepts = ["python typing generic subscription at runtime"]
@@ -8678,3 +8689,15 @@ parameter_names = ["items", "default"]
 parameter_types = ["iterable[unknown]", "unknown"]
 return_type = "unknown"
 python_expression = "_ct_smallest_of_list_default({arg0}, {arg1})"
+
+[[functions]]
+source_name = "attribute names"
+category = "module story"
+concepts = ["python builtin dir attribute name list"]
+keywords = ["dir", "attributes", "names", "introspection"]
+examples = ["Set names to attribute names using value."]
+symbol_name = "stdlib.attribute_names"
+parameter_types = ["unknown"]
+return_type = "iterable[string]"
+python_expression = "dir({arg0})"
+

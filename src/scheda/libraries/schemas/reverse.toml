@@ -415,6 +415,28 @@ return_type = "integer"
 python_expression = "({arg0}).index({arg1})"
 
 [[functions]]
+source_name = "index of item from"
+category = "collections"
+concepts = ["position of a value in a sequence starting at an index"]
+keywords = ["index", "position", "find", "start"]
+examples = ["Set position to index of item from using items and value and 1."]
+symbol_name = "reverse.index_of_item_from"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "integer"
+python_expression = "({arg0}).index({arg1}, {arg2})"
+
+[[functions]]
+source_name = "index of item from to"
+category = "collections"
+concepts = ["position of a value in a sequence within a slice range"]
+keywords = ["index", "position", "find", "start", "end"]
+examples = ["Set position to index of item from to using items and value and 1 and 5."]
+symbol_name = "reverse.index_of_item_from_to"
+parameter_types = ["unknown", "unknown", "unknown", "unknown"]
+return_type = "integer"
+python_expression = "({arg0}).index({arg1}, {arg2}, {arg3})"
+
+[[functions]]
 source_name = "count text"
 category = "text"
 concepts = ["count occurrences in text"]
@@ -2067,6 +2089,54 @@ symbol_name = "reverse.not_implemented"
 parameter_types = []
 return_type = "unknown"
 python_expression = "NotImplemented"
+
+
+[[functions]]
+source_name = "ellipsis value"
+category = "objects"
+concepts = ["python Ellipsis singleton"]
+keywords = ["Ellipsis", "singleton"]
+examples = ["return ellipsis value."]
+symbol_name = "reverse.ellipsis_value"
+parameter_types = []
+return_type = "unknown"
+python_expression = "Ellipsis"
+
+
+[[functions]]
+source_name = "matrix multiply"
+category = "arithmetic"
+concepts = ["matrix multiplication operator"]
+keywords = ["matrix", "matmul", "@"]
+examples = ["Set out to matrix multiply using left and right."]
+symbol_name = "reverse.matrix_multiply"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "({arg0}) @ ({arg1})"
+
+
+[[functions]]
+source_name = "super object"
+category = "objects"
+concepts = ["python two-argument super proxy"]
+keywords = ["super", "base", "inheritance"]
+examples = ["Set proxy to super object using target_class and instance."]
+symbol_name = "reverse.super_object"
+parameter_types = ["unknown", "unknown"]
+return_type = "unknown"
+python_expression = "super({arg0}, {arg1})"
+
+
+[[functions]]
+source_name = "slice object"
+category = "collections"
+concepts = ["python slice object"]
+keywords = ["slice", "range", "bounds"]
+examples = ["Set s to slice object using lower and upper and step."]
+symbol_name = "reverse.slice_object"
+parameter_types = ["unknown", "unknown", "unknown"]
+return_type = "unknown"
+python_expression = "slice({arg0}, {arg1}, {arg2})"
 
 
 [[functions]]

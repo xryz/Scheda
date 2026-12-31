@@ -7978,3 +7978,237 @@ def test_transpile_python_renames_conflicting_project_module_exports(
     assert "To __ct_export_pkg_b_load:" in module_text
     assert "__ct_export_pkg_a_load" in result.scheda
     assert "__ct_export_pkg_b_load" in result.scheda
+
+
+def test_transpile_python_dataclass_exception_emits_single_constructor() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "from dataclasses import dataclass\n"
+        "\n"
+        "@dataclass\n"
+        "class MyError(Exception):\n"
+        "    code: str\n"
+        "    message: str\n"
+        "    detail: str = ''\n"
+        "\n"
+        "def make():\n"
+        "    return MyError('E1', 'boom')\n"
+        "\n"
+        "def describe():\n"
+        "    err = make()\n"
+        "    return err.code + ':' + err.message + ':' + err.detail\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert result.scheda.count("When created:") == 1
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["describe"]() == "E1:boom:"
+
+
+def test_transpile_python_tracks_path_names_through_sorted_generator() -> None:
+    source = (
+        "from pathlib import Path\n"
+        "\n"
+        "def scan(root: Path):\n"
+        "    files = sorted(\n"
+        "        path\n"
+        "        for path in root.rglob('*')\n"
+        "        if path.is_file()\n"
+        "        and '__pycache__' not in path.parts\n"
+        "        and path.suffix in {'.py', '.toml'}\n"
+        "    )\n"
+        "    out = []\n"
+        "    for path in files:\n"
+        "        out.append(path.relative_to(root).as_posix())\n"
+        "    return out\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "path parts using path" in result.scheda
+    assert "path suffix using path" in result.scheda
+    assert "property parts on path" not in result.scheda
+    assert "property suffix on path" not in result.scheda
+
+
+def test_transpile_python_lowers_index_with_start_and_stop() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "def find_positions(text: str, needle: str):\n"
+        "    first = text.index(needle)\n"
+        "    second = text.index(needle, first + 1)\n"
+        "    bounded = text.index(needle, first + 1, len(text))\n"
+        "    return first + second + bounded\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "index of item from using " in result.scheda
+    assert "index of item from to using " in result.scheda
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["find_positions"]("ababa", "a") == 4
+
+
+def test_transpile_python_has_no_duplicate_top_level_definitions() -> None:
+    import ast
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "src" / "scheda" / "transpile_python.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    seen: dict[str, int] = {}
+    duplicates: list[str] = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node.name in seen:
+                duplicates.append(node.name)
+            seen[node.name] = node.lineno
+    assert duplicates == []
+
+
+def test_transpile_python_nested_function_preserves_enclosing_parameter() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "def other():\n"
+        "    def hoist(v):\n"
+        "        return v + 1\n"
+        "    return hoist(2)\n"
+        "\n"
+        "def use_param(hoist):\n"
+        "    def read(index):\n"
+        "        if hoist is None:\n"
+        "            return 0\n"
+        "        return hoist[index]\n"
+        "    return read(0)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "callback hoist" not in result.scheda
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["use_param"](None) == 0
+    assert namespace["use_param"]((7,)) == 7
+
+
+def test_transpile_python_lowers_dir_builtin() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "def has_upper(value: str):\n"
+        "    return 'upper' in set(dir(value))\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "attribute names using value" in result.scheda
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["has_upper"]("abc") is True
+
+
+def test_transpile_python_nested_function_call_ignores_other_function_local() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "def make_bindings():\n"
+        "    def new_temp(kind: str) -> str:\n"
+        "        return kind\n"
+        "    return new_temp('v')\n"
+        "\n"
+        "def other():\n"
+        "    new_temp = 'x'\n"
+        "    return new_temp\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "invoke callback using new_temp" not in result.scheda
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["make_bindings"]() == "v"
+    assert namespace["other"]() == "x"
+
+
+def test_transpile_python_lowers_format_builtin_and_ellipsis() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "def fmt(value: float) -> str:\n"
+        "    return format(value, '.2f')\n"
+        "\n"
+        "def is_ellipsis(value) -> bool:\n"
+        "    return value is Ellipsis\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert 'format value using value, ".2f"' in result.scheda
+    assert "ellipsis value" in result.scheda
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["fmt"](3.14159) == "3.14"
+    assert namespace["is_ellipsis"](Ellipsis) is True
+    assert namespace["is_ellipsis"](None) is False
+
+
+def test_transpile_python_lowers_typing_get_origin_and_builtin_set_literals() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "import types\n"
+        "from typing import IO, BinaryIO, TextIO, Union, get_origin\n"
+        "\n"
+        "def is_union_origin(annotation) -> bool:\n"
+        "    origin = get_origin(annotation)\n"
+        "    return origin in {Union, types.UnionType}\n"
+        "\n"
+        "def is_seq_origin(annotation) -> bool:\n"
+        "    origin = get_origin(annotation)\n"
+        "    return origin in {list, tuple, set}\n"
+        "\n"
+        "def is_io_like(candidate) -> bool:\n"
+        "    return candidate in {IO, TextIO, BinaryIO}\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert 'class value using "set"' in result.scheda
+    assert "callback __ctcall_list" not in result.scheda
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["is_union_origin"](int | str) is True
+    assert namespace["is_seq_origin"](list[int]) is True
+    assert namespace["is_seq_origin"](set[str]) is True
+    assert namespace["is_seq_origin"](dict[str, int]) is False
+
+
+def test_transpile_python_lowers_matmul_super_slice_and_starred_print() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "def matmul(left, right):\n"
+        "    return left @ right\n"
+        "\n"
+        "def call_super(target_class, instance, method_name):\n"
+        "    return getattr(super(target_class, instance), method_name)\n"
+        "\n"
+        "def make_slice(lower, upper, step):\n"
+        "    return slice(lower, upper, step)\n"
+        "\n"
+        "def print_list(values, destination):\n"
+        "    print(*list(values), file=destination)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "matrix multiply using " in result.scheda
+    assert "super object using " in result.scheda
+    assert "slice object using " in result.scheda
+    assert "list from using list from" not in result.scheda
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["make_slice"](1, 5, 2) == slice(1, 5, 2)
+
+
+
+
+
+
+
