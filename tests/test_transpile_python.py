@@ -186,8 +186,8 @@ def test_transpile_python_source_normalizes_range_calls_to_core_vocab() -> None:
     )
 
     assert result.unsupported == ()
-    assert "Set numbers to range numbers using 1, 3." in result.scheda
-    assert "Set fallback to range numbers using 0, 3." in result.scheda
+    assert "Set numbers to range numbers step using 1, 3, and 1." in result.scheda
+    assert "Set fallback to range numbers step using 0, 3, and 1." in result.scheda
 
 
 def test_transpile_python_source_supports_range_step_form() -> None:
@@ -742,7 +742,7 @@ def test_transpile_python_source_supports_multi_generator_comprehensions() -> No
 
     assert result.unsupported == ()
     assert "Repeat for each x in items:" in result.scheda
-    assert "Repeat for each y in range numbers using 0, x:" in result.scheda
+    assert "Repeat for each y in range numbers step using 0, x, and 1:" in result.scheda
     assert "If x is greater than 0:" in result.scheda
     assert "If x is less than 10:" in result.scheda
 
@@ -8205,6 +8205,75 @@ def test_transpile_python_lowers_matmul_super_slice_and_starred_print() -> None:
     namespace: dict[str, object] = {}
     exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
     assert namespace["make_slice"](1, 5, 2) == slice(1, 5, 2)
+
+
+def test_transpile_python_global_dict_mutation_and_half_open_range() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "OWNERS = {}\n"
+        "\n"
+        "def register(key, value):\n"
+        "    if key in OWNERS:\n"
+        "        return OWNERS[key]\n"
+        "    OWNERS[key] = value\n"
+        "    return value\n"
+        "\n"
+        "def indices(n):\n"
+        "    return [i for i in range(n)]\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["register"](("a", "1"), "first") == "first"
+    assert namespace["register"](("a", "1"), "second") == "first"
+    assert namespace["indices"](3) == [0, 1, 2]
+
+
+def test_transpile_python_lowers_path_boolop_or_join() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "from pathlib import Path\n"
+        "\n"
+        "def pkg_path(cwd: Path | None = None) -> Path:\n"
+        "    return (cwd or Path.cwd()) / 'scheda.packages.toml'\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert "path join using " in result.scheda
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["pkg_path"]("/tmp").endswith("/tmp/scheda.packages.toml")
+
+
+def test_transpile_python_preserves_concrete_union_alias() -> None:
+    from scheda.compiler import compile_source
+
+    source = (
+        "from typing import Union\n"
+        "\n"
+        "class Alpha:\n"
+        "    pass\n"
+        "\n"
+        "class Beta:\n"
+        "    pass\n"
+        "\n"
+        "Item = Union[Alpha, Beta]\n"
+        "\n"
+        "def is_item(value) -> bool:\n"
+        "    return isinstance(value, Item)\n"
+    )
+    result = transpile_python_source(source, verify=True)
+    assert result.unsupported == ()
+    assert 'typing generic using "Union"' in result.scheda
+    namespace: dict[str, object] = {}
+    exec(compile(compile_source(result.scheda), "<scheda>", "exec"), namespace)
+    assert namespace["is_item"](namespace["Alpha"]()) is True
+    assert namespace["is_item"]("nope") is False
+
+
 
 
 

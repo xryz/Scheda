@@ -377,6 +377,10 @@ def _module_node_same_origin(left: object, right: object) -> bool:
     )
 
 
+def _extra_statement_key(statement: nodes.Statement) -> str:
+    return re.sub(r"__ct_dup_[A-Za-z0-9_]+?___ct_", "__ct_", repr(statement))
+
+
 def _collect_module_class_defs(statements: list[nodes.Statement]) -> list[nodes.ClassDef]:
     collected: list[nodes.ClassDef] = []
     for statement in statements:
@@ -557,8 +561,9 @@ def _resolve_program_modules(
                 for statement in resolved_extra_statements
             ]
         for extra_statement in resolved_extra_statements:
-            if repr(extra_statement) not in extra_imported_representations:
-                extra_imported_representations.add(repr(extra_statement))
+            extra_key = _extra_statement_key(extra_statement)
+            if extra_key not in extra_imported_representations:
+                extra_imported_representations.add(extra_key)
                 extra_imported_statements.append(extra_statement)
         for function in resolved_functions:
             existing = known_functions.get(function.name)
@@ -794,8 +799,9 @@ def _resolve_module_path(
                 for statement in nested_extra_statements
             ]
         for extra_statement in nested_extra_statements:
-            if repr(extra_statement) not in extra_imported_representations:
-                extra_imported_representations.add(repr(extra_statement))
+            extra_key = _extra_statement_key(extra_statement)
+            if extra_key not in extra_imported_representations:
+                extra_imported_representations.add(extra_key)
                 imported_statements.append(extra_statement)
         for function in nested_functions:
             existing = known_functions.get(function.name)

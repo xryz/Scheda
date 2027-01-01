@@ -1661,6 +1661,8 @@ def _path_like_expression(node: ast.expr) -> bool:
         if isinstance(node.orelse, ast.Constant) and node.orelse.value is None:
             return _path_like_expression(node.body)
         return _path_like_expression(node.body) and _path_like_expression(node.orelse)
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        return bool(node.values) and all(_path_like_expression(v) for v in node.values)
     if isinstance(node, ast.Name):
         return node.id in _PATH_NAMES
     if isinstance(node, ast.Call):
@@ -2228,6 +2230,7 @@ _BUILTIN_VALUE_HELPERS: dict[str, tuple[int, str]] = {
 _BUILTIN_HELPER_LINES: list[str] = []
 _BUILTIN_HELPER_REFS: dict[str, str] = {}
 _ASSIGNED_NAMES: set[str] = set()
+_MODULE_ASSIGNED_NAMES: set[str] = set()
 _ACTIVE_ASSIGNED_NAMES: set[str] = set()
 _PARAMETER_NAMES: set[str] = set()
 _ACTIVE_PARAMETER_NAMES: set[str] = set()
@@ -2658,8 +2661,11 @@ def transpile_python_source(
     _LAMBDA_SLUG = _lambda_slug
     _ASSIGNED_NAMES.clear()
     _ASSIGNED_NAMES.update(_collect_assigned_names(tree))
+    module_assigned = _collect_scope_assigned_names(tree.body)
+    _MODULE_ASSIGNED_NAMES.clear()
+    _MODULE_ASSIGNED_NAMES.update(module_assigned)
     _ACTIVE_ASSIGNED_NAMES.clear()
-    _ACTIVE_ASSIGNED_NAMES.update(_collect_scope_assigned_names(tree.body))
+    _ACTIVE_ASSIGNED_NAMES.update(module_assigned)
     _CLASS_METHOD_NAMES.clear()
     _CLASS_MEMBER_METHODS.clear()
     _CLASS_MEMBER_FIELDS.clear()
@@ -6159,6 +6165,12 @@ def _render_simple_target_assignment(
         collection_name = target.value.id
         if isinstance(target.slice, ast.Constant) and isinstance(target.slice.value, str):
             key = _json_string_literal(target.slice.value)
+            if (in_function
+                    and collection_name in _MODULE_ASSIGNED_NAMES
+                    and collection_name not in _ACTIVE_PARAMETER_NAMES):
+                return [
+                    f"{prefix}Call map put using {collection_name}, {key}, and {value_text}."
+                ]
             return [
                 f"{prefix}Set {collection_name} to map put using {collection_name} "
                 f"and {key} and {value_text}."
@@ -6188,6 +6200,14 @@ def _render_simple_target_assignment(
         else:
             index_prelude = []
         put_helper = _subscript_put_helper(target.slice)
+        if (in_function
+                and collection_name in _MODULE_ASSIGNED_NAMES
+                and collection_name not in _ACTIVE_PARAMETER_NAMES):
+            return [
+                *index_prelude,
+                f"{prefix}Call {put_helper} using {collection_name}, "
+                f"{rendered_index}, and {value_text}.",
+            ]
         return [
             *index_prelude,
             f"{prefix}Set {collection_name} to {put_helper} using {collection_name} "
@@ -6462,6 +6482,21 @@ def _typing_only_alias_expression(node: ast.expr) -> bool:
     if isinstance(node, ast.Subscript):
         if (isinstance(node.value, ast.Name)
                 and node.value.id in _TYPING_LITERAL_NAMES):
+            return False
+        if (isinstance(node.value, ast.Name)
+                and node.value.id == "Union"
+                and node.value.id in _TYPING_ONLY_NAMES
+                and isinstance(node.slice, ast.Tuple)
+                and node.slice.elts
+                and all(
+                    isinstance(elt, ast.Name)
+                    and (
+                        elt.id in _CLASS_NAMES
+                        or elt.id in _PROJECT_IMPORTED_CLASS_NAMES
+                        or elt.id in _BUILTIN_CLASS_BASES
+                    )
+                    for elt in node.slice.elts
+                )):
             return False
         if (isinstance(node.value, ast.Name)
                 and node.value.id in {"tuple", "list", "dict", "set", "frozenset", "type"}):
@@ -7128,6 +7163,13 @@ def _render_statement(
                 target.slice.value, str
             ):
                 key = _json_string_literal(target.slice.value)
+                if (in_function
+                        and collection_name in _MODULE_ASSIGNED_NAMES
+                        and collection_name not in _ACTIVE_PARAMETER_NAMES):
+                    return [
+                        *prelude,
+                        f"{prefix}Call map put using {collection_name}, {key}, and {expression}.",
+                    ]
                 return [
                     *prelude,
                     f"{prefix}Set {collection_name} to map put using {collection_name} "
@@ -7208,6 +7250,14 @@ def _render_statement(
                 return None
             prelude, rendered_index = lowered_index
             put_helper = _subscript_put_helper(statement.targets[0].slice)
+            if (in_function
+                    and collection_name in _MODULE_ASSIGNED_NAMES
+                    and collection_name not in _ACTIVE_PARAMETER_NAMES):
+                return [
+                    *prelude,
+                    f"{prefix}Call {put_helper} using {collection_name}, "
+                    f"{rendered_index}, and {expression}.",
+                ]
             return [
                 *prelude,
                 f"{prefix}Set {collection_name} to {put_helper} using {collection_name} "
@@ -11420,10 +11470,14 @@ def _render_expression(
                     function_name = "make property using getter"
             if function_id == "range":
                 if len(rendered_args) == 1:
-                    rendered_args = ["0", rendered_args[0]]
+                    function_name = "range numbers step"
+                    rendered_args = ["0", rendered_args[0], "1"]
+                elif len(rendered_args) == 2:
+                    function_name = "range numbers step"
+                    rendered_args = [rendered_args[0], rendered_args[1], "1"]
                 elif len(rendered_args) == 3:
                     function_name = "range numbers step"
-                elif len(rendered_args) != 2:
+                else:
                     return None
             signature = _lookup_call_signature(local_function_signatures, function_id, expression)
             if signature is not None and not expression.keywords:
@@ -15684,10 +15738,14 @@ def _render_expression_with_prelude(
                     function_name = "make property using getter"
             if function_id == "range":
                 if len(rendered_args) == 1:
-                    rendered_args = ["0", rendered_args[0]]
+                    function_name = "range numbers step"
+                    rendered_args = ["0", rendered_args[0], "1"]
+                elif len(rendered_args) == 2:
+                    function_name = "range numbers step"
+                    rendered_args = [rendered_args[0], rendered_args[1], "1"]
                 elif len(rendered_args) == 3:
                     function_name = "range numbers step"
-                elif len(rendered_args) != 2:
+                else:
                     return None
             signature = _lookup_call_signature(local_function_signatures, function_id, expression)
             if signature is not None and not expression.keywords:
