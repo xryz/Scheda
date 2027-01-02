@@ -378,7 +378,21 @@ def _module_node_same_origin(left: object, right: object) -> bool:
 
 
 def _extra_statement_key(statement: nodes.Statement) -> str:
-    return re.sub(r"__ct_dup_[A-Za-z0-9_]+?___ct_", "__ct_", repr(statement))
+    def render(value: object) -> str:
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return repr(value)
+        if isinstance(value, (list, tuple)):
+            return "[" + ",".join(render(item) for item in value) + "]"
+        if hasattr(value, "__dict__"):
+            items = [
+                f"{key}={render(val)}"
+                for key, val in sorted(vars(value).items())
+                if key != "ct_dataclass_marker"
+            ]
+            return type(value).__name__ + "(" + ",".join(items) + ")"
+        return repr(value)
+
+    return re.sub(r"__ct_dup_[A-Za-z0-9_]+?___ct_", "__ct_", render(statement))
 
 
 def _collect_module_class_defs(statements: list[nodes.Statement]) -> list[nodes.ClassDef]:
